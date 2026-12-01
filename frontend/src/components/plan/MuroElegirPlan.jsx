@@ -146,10 +146,17 @@ function TarjetaPlan({ plan, anual, destacado, onElegir }) {
 // ─── Llevarse lo cargado ───────────────────────────────────────────────────
 // ⭐ POR QUÉ ESTÁ ACÁ Y NO EN CONFIGURACIÓN. El muro tapa la app entera, así que
 // quien decide no pagar no llega a Configuración, que es donde vive el botón de
-// descargar. La exportación quedó habilitada para las cuentas en pausa
-// (`EXENTOS_CON_CUENTA_EN_PAUSA` incluye `/api/export/`), pero sin esto no había
-// NADA para apretar: funcionaba y no se podía usar. Y el mail del fin del beta
-// promete, con todas las letras, que puede descargar lo que cargó.
+// descargar. La exportación quedó habilitada para las cuentas en pausa, pero sin
+// esto no había NADA para apretar. Y el mail del fin del beta promete, con todas
+// las letras, que puede descargar lo que cargó.
+//
+// 🔴 En el servidor la descarga pasa por DOS porteros y los dos la tienen que
+// dejar pasar: el de la pausa (`EXENTOS_CON_CUENTA_EN_PAUSA` incluye
+// `/api/export/`) y el del plan (`_gate_export`). Del 15/10 al 01/12 sólo estaba
+// abierto el primero: el segundo contestaba 403 «sólo Plus y Pro» y estos tres
+// links mostraban siempre «No se pudo descargar». Lo cuida
+// `test_paywall_nuevos.py::LlevarseLosPropiosDatos`, que pide el ARCHIVO (200 y
+// con los datos adentro), no sólo «que no sea 402».
 //
 // Y es el momento donde más importa: la pregunta que tiene en la cabeza quien
 // mira esta pantalla es "¿pierdo todo lo que cargué?". Que la respuesta esté acá

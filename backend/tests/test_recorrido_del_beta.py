@@ -207,8 +207,12 @@ class ElCaminoDelBeta(unittest.TestCase):
         self._el_1_de_noviembre()
         self._estamos_en_el_dia(tr.TRIAL_TOTAL_DAYS + 1)
         self.assertTrue(main.cuenta_en_pausa(self.conn, self.uid))
-        r = self.client.get("/api/export/positions.csv", headers=self._headers())
-        self.assertNotEqual(r.status_code, main.CUENTA_EN_PAUSA)
+        # 🔴 200, no «!= 402»: con `assertNotEqual(402)` este test pasaba en
+        # verde mientras el portero del plan contestaba 403 (15/10 → 01/12).
+        for ruta in ("/api/export/positions.csv", "/api/export/operations.csv",
+                     "/api/export/transactions.csv"):
+            r = self.client.get(ruta, headers=self._headers())
+            self.assertEqual(r.status_code, 200, f"{ruta}: {r.text[:200]}")
 
     def test_pagar_levanta_el_muro_en_el_acto(self):
         self._el_1_de_noviembre()

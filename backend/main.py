@@ -5114,7 +5114,11 @@ CUENTA_EN_PAUSA = 402   # "Payment Required". El frontend lo mapea al muro.
 #                    historial de años de varios brokers tipeado a mano. Es sólo
 #                    lectura y son sus datos: el muro es para cobrar, no para
 #                    retener a nadie con sus cosas adentro.
-EXENTOS_CON_CUENTA_EN_PAUSA = ("/api/auth/", "/api/billing/", "/api/plan/",
+#                    ⚠️ Abrir ACÁ no alcanza: la descarga tiene un segundo
+#                    portero, el del plan (`_gate_export`), que tiene que dejar
+#                    pasar a la cuenta en pausa por su cuenta. Del 15/10 al 01/12
+#                    sólo estaba abierto éste y el muro no dejaba bajar nada.
+EXENTOS_CON_CUENTA_EN_PAUSA =("/api/auth/", "/api/billing/", "/api/plan/",
                                "/api/export/")
 
 # Rutas EXACTAS (método + path), no prefijos. Van aparte porque `/api/me` como
@@ -25109,7 +25113,18 @@ def _gate_export(uid: int, request: Request = None):
     Lente del asesor (audit/research): dentro de un cliente free/plus, si el
     que mira es un asesor con vínculo activo (el resolver ya lo validó), el
     export está incluido en SU plan — sin esto el asesor recibía un 403 con
-    upsell sobre clientes reclamados."""
+    upsell sobre clientes reclamados.
+
+    🔴 La cuenta EN PAUSA se lleva lo suyo también por acá. Una descarga pasa
+    por DOS porteros en fila: el de la pausa (`get_effective_user`, que devuelve
+    402) y éste, el del plan. `EXENTOS_CON_CUENTA_EN_PAUSA` abrió sólo el
+    primero, y éste veía una cuenta sin plan —`free`— y la cortaba con el cartel
+    de "sólo Plus y Pro". Resultado (01/12, reportado por un usuario): en el muro
+    los tres links de «llevate lo tuyo» fallaban siempre, del 15/10 en adelante,
+    con los tests en verde porque sólo preguntaban "¿no es 402?".
+
+    Sólo sus PROPIOS datos (`_auth == uid`): la excepción es para irse con lo
+    que cargó, no para mirar la cuenta de otro."""
     from ai import plan
     from billing import plan_textos
     conn = get_db()
@@ -25117,6 +25132,8 @@ def _gate_export(uid: int, request: Request = None):
         if not plan.can_access(conn, uid, "export.csv"):
             _auth = getattr(request.state, "rendi_auth_uid", uid) if request is not None else uid
             if _auth != uid and plan.quota.get_tier(conn, _auth) == "advisor":
+                return
+            if _auth == uid and cuenta_en_pausa(conn, uid):
                 return
             tier = plan.quota.get_tier(conn, uid)
             # Texto y lista derivados de los límites (billing/plan_textos). La

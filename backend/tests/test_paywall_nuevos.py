@@ -66,7 +66,8 @@ class Base(unittest.TestCase):
         except Exception:
             pass
         for t in ("credit_ledger", "subscriptions", "trial_consumed",
-                  "trial_email_log", "ai_usage_daily", "brokers", "users"):
+                  "trial_email_log", "ai_usage_daily", "operations", "positions",
+                  "brokers", "users"):
             try:
                 self.conn.execute(f"DELETE FROM {t}")
             except Exception:
@@ -153,7 +154,7 @@ class ElMuroCorta(Base):
     def test_durante_la_prueba_entra_normal(self):
         uid = self._usuario()
         r = self.client.get(self.RUTA_DE_DATOS, headers=self._headers(uid))
-        self.assertNotEqual(r.status_code, main.CUENTA_EN_PAUSA, r.text)
+        self.assertEqual(r.status_code, 200, r.text)
 
     def test_cuando_se_termina_la_prueba_el_endpoint_de_datos_corta(self):
         """El test que de verdad importa: 402 por el camino del navegador."""
@@ -213,7 +214,7 @@ class ElMuroSePuedeCruzar(Base):
 
     def test_el_estado_de_billing_tampoco(self):
         r = self.client.get("/api/billing/status", headers=self._headers(self.uid))
-        self.assertNotEqual(r.status_code, main.CUENTA_EN_PAUSA, r.text)
+        self.assertEqual(r.status_code, 200, r.text)
 
     def test_pagar_levanta_el_muro_en_el_acto(self):
         """Sin esperar ningún cron: el crédito del pago hace que get_tier
@@ -224,7 +225,7 @@ class ElMuroSePuedeCruzar(Base):
             amount_usd=None, subscription_id="s1", payment_id="p1")
         self.assertFalse(self._en_pausa(self.uid))
         r = self.client.get(ElMuroCorta.RUTA_DE_DATOS, headers=self._headers(self.uid))
-        self.assertNotEqual(r.status_code, main.CUENTA_EN_PAUSA, r.text)
+        self.assertEqual(r.status_code, 200, r.text)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -237,7 +238,7 @@ class LosDeAntesSiguenIgual(Base):
         self.assertEqual(quota.get_tier(self.conn, uid), "free")
         self.assertFalse(self._en_pausa(uid))
         r = self.client.get(ElMuroCorta.RUTA_DE_DATOS, headers=self._headers(uid))
-        self.assertNotEqual(r.status_code, main.CUENTA_EN_PAUSA, r.text)
+        self.assertEqual(r.status_code, 200, r.text)
 
     def test_al_de_antes_que_hizo_la_prueba_le_sigue_quedando_el_plan_gratis(self):
         uid = self._usuario(requires_plan=0)
@@ -417,16 +418,60 @@ class LlevarseLosPropiosDatos(Base):
     Importa especialmente de cara al 1/11/2026, cuando el muro va a alcanzar a
     toda la gente del beta: el mail les promete que pueden descargar lo suyo."""
 
+    RUTAS = ("/api/export/operations.csv", "/api/export/positions.csv",
+             "/api/export/transactions.csv", "/api/export/monthly.csv")
+
+    def _con_algo_cargado(self, uid):
+        """Una operación cerrada y una posición abierta: lo que tiene que
+        aparecer ADENTRO del archivo que se lleva."""
+        self.conn.execute(
+            """INSERT INTO operations (user_id, date, entry_date, asset, broker,
+                                       op_type, quantity, entry_price, exit_price,
+                                       pnl_usd, pnl_pct, commissions)
+               VALUES (?, '2026-08-20', '2026-08-01', 'NVDA', 'Schwab',
+                       'LONG', 10, 120.0, 145.0, 250.0, 20.83, 5.0)""", (uid,))
+        self.conn.execute(
+            """INSERT INTO positions (user_id, asset, broker, is_cash, quantity,
+                                      invested, commissions, entry_date)
+               VALUES (?, 'GGAL', 'Cocos', 0, 35, 4988.0, 0, '2026-08-12')""", (uid,))
+        self.conn.commit()
+
     def test_puede_exportar_estando_en_pausa(self):
+        """🔴 Se pregunta «¿bajó el archivo con sus datos?», NO «¿no es 402?».
+
+        La versión anterior de este test pedía sólo `!= 402`, y del 15/10 al
+        01/12 las cuatro rutas contestaron **403** («sólo Plus y Pro»): el
+        segundo portero, el del plan (`_gate_export`), seguía cortando. Un 403
+        pasa un `assertNotEqual(402)` en verde, así que el test certificaba
+        justo lo contrario de lo que vivía la persona frente al muro."""
         uid = self._usuario()
+        self._con_algo_cargado(uid)
         self._viajar(uid, tr.TRIAL_TOTAL_DAYS + 1)      # se le venció la prueba
         self.assertTrue(self._en_pausa(uid), "el montaje no dejó la cuenta en pausa")
-        for ruta in ("/api/export/operations.csv", "/api/export/positions.csv",
-                     "/api/export/transactions.csv", "/api/export/monthly.csv"):
+        for ruta in self.RUTAS:
             r = self.client.get(ruta, headers=self._headers(uid))
-            self.assertNotEqual(
-                r.status_code, main.CUENTA_EN_PAUSA,
-                f"{ruta} bloqueado: la única salida vuelve a ser borrar la cuenta")
+            self.assertEqual(
+                r.status_code, 200,
+                f"{ruta} no bajó ({r.status_code}): la única salida vuelve a ser "
+                f"borrar la cuenta. {r.text[:200]}")
+            self.assertIn("text/csv", r.headers.get("content-type", ""), ruta)
+        # Y lo que baja es LO SUYO, no un archivo vacío con encabezados.
+        ops = self.client.get("/api/export/operations.csv", headers=self._headers(uid)).text
+        self.assertIn("NVDA", ops)
+        pos = self.client.get("/api/export/positions.csv", headers=self._headers(uid)).text
+        self.assertIn("GGAL", pos)
+
+    def test_la_excepcion_es_de_la_pausa_no_del_plan_gratis(self):
+        """El que sigue usando Rendi con el plan gratis (los de antes) NO gana
+        la exportación por esto: para él sigue siendo de Plus y Pro. La
+        excepción existe porque la cuenta en pausa no tiene OTRA forma de
+        llevarse lo suyo; el plan gratis sí ve sus datos en la app."""
+        uid = self._usuario(requires_plan=0, con_prueba=False)
+        self.assertEqual(quota.get_tier(self.conn, uid), "free")
+        self.assertFalse(self._en_pausa(uid))
+        for ruta in self.RUTAS:
+            r = self.client.get(ruta, headers=self._headers(uid))
+            self.assertEqual(r.status_code, 403, f"{ruta}: {r.text[:200]}")
 
     def test_los_datos_VIVOS_siguen_bloqueados(self):
         """La excepción es para LLEVARSE lo cargado, no para seguir usando
