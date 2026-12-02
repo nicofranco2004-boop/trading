@@ -13961,49 +13961,82 @@ def post_tecnico_lista(body: CarteraTecnicaIn, request: Request, uid: int = Depe
 
 
 def _libro_del_asesor_en_su_nivel(conn, request, uid: int):
-    """Lo que tienen los clientes del asesor ({ticker: [{client_uid, label}]},
-    `_advisor_ticker_holders`, LA lista de tenencias del libro: la de Novedades
-    y Eventos del asesor) si quien pregunta es un asesor EN SU PROPIO NIVEL —
-    sin haber entrado a un cliente: el uid resuelto es el que puso el token, la
-    misma regla del modo libro del chat. Adentro de un cliente, o si no es
-    asesor, None: lo que «tenés» es la cartera de esa cuenta."""
+    """Lo que tienen los clientes del asesor (`_libro_por_lote`) si quien
+    pregunta es un asesor EN SU PROPIO NIVEL — sin haber entrado a un cliente:
+    el uid resuelto es el que puso el token, la misma regla del modo libro del
+    chat. Adentro de un cliente, o si no es asesor, None: lo que «tenés» es la
+    cartera de esa cuenta."""
     from ai import quota as _q
     if uid != _auth_uid_de(request, uid) or _q.get_tier(conn, uid) != "advisor":
         return None
-    return _advisor_ticker_holders(conn, uid)
+    return _libro_por_lote(conn, uid)
+
+
+def _libro_por_lote(conn, uid: int) -> dict:
+    """{(activo, local): {"tipo", "clientes": {client_uid: nombre}}} de los
+    clientes con vínculo ACTIVO, posiciones abiertas, sin efectivo — el mismo
+    universo que `_advisor_ticker_holders` (Novedades y Eventos del asesor).
+
+    De qué panel es cada tenencia (`local`: la acción de BYMA o la de Nueva York)
+    se decide POR LOTE, con su broker y su moneda (`accion_local.es_lote_local`),
+    la regla de «Tu lista» ADENTRO de cada cliente (`senales_semana.cartera`).
+    Antes se decidía por el nombre suelto (`accion_local.seguido`, la regla de la
+    watchlist) y AGRO comprado en Schwab —Adecoagro— se leía como Agrometal de
+    BYMA, con el nombre del cliente al lado; un GGAL ADR en Schwab, como el de
+    BYMA (revisión de la tanda 1, 02/12).
+
+    Los clientes van por su número, no por su nombre: dos clientes cargados como
+    «Juan Pérez» son dos (antes contaban como uno)."""
+    import accion_local
+    from snapshots_job import _broker_name_sets
+    filas = conn.execute(
+        """SELECT p.user_id, p.asset, p.asset_type, p.broker, p.is_cash, ac.label
+           FROM advisor_clients ac
+           JOIN positions p ON p.user_id = ac.client_uid
+           WHERE ac.advisor_uid=? AND ac.status='active'
+             AND p.is_cash=0 AND p.quantity > 0
+             AND p.asset NOT IN ('USDT','USD','ARS')
+           ORDER BY ac.label, p.id""",
+        (uid,),
+    ).fetchall()
+    if not filas:
+        return {}
+    ids = sorted({r["user_id"] for r in filas})
+    ph = ",".join("?" * len(ids))
+    brokers = {}
+    for b in conn.execute(f"SELECT * FROM brokers WHERE user_id IN ({ph})", ids).fetchall():
+        brokers.setdefault(b["user_id"], []).append(dict(b))
+    mercados = {cid: _broker_name_sets(bs) for cid, bs in brokers.items()}
+    libro = {}
+    for r in filas:
+        ars, ar_usd = mercados.get(r["user_id"], (set(), set()))
+        local = accion_local.es_lote_local(dict(r), ars, ar_usd)
+        # La clave con que se nombra lo que tenés: sin «.BA» ni «-USD».
+        activo = accion_local.seguido(r["asset"])[0]
+        e = libro.setdefault((activo, local), {"tipo": None, "clientes": {}})
+        e["clientes"].setdefault(r["user_id"], r["label"] or f"Cliente {r['user_id']}")
+        # El tipo del lote (un bono dice que no se mide; un CEDEAR es el CEDEAR
+        # y no la acción de afuera), como `tipo` en la lista de cualquiera.
+        if not e["tipo"]:
+            e["tipo"] = (r["asset_type"] or "").upper() or None
+    return libro
 
 
 def _lista_tecnica_del_libro(body: CarteraTecnicaIn, libro: dict) -> dict:
     """Lo de /api/tecnico/lista para el asesor en su nivel (pedido de Nico,
-    02/12/2026): «lo que tenés» es lo que tienen sus clientes activos, cada
-    activo con QUIÉNES lo tienen (`clientes`, sus nombres) en vez de un peso —
-    no hay una plata del asesor sobre la cual medir un %. Primero los que más
-    clientes tienen, con el mismo tope de lecturas que la lista de cualquiera.
-
-    De qué panel es cada ticker (`local`: la acción de BYMA o la de Nueva York)
-    sale de la regla de un símbolo suelto (`accion_local.seguido`, la de la
-    watchlist): `_advisor_ticker_holders` junta por ticker, sin el broker de
-    cada lote. Un GGAL comprado como ADR en Schwab se lee como el de BYMA."""
+    02/12/2026): «lo que tenés» es lo que tienen sus clientes activos
+    (`_libro_por_lote`), cada activo con QUIÉNES lo tienen (`clientes`, sus
+    nombres) en vez de un peso — no hay una plata del asesor sobre la cual medir
+    un %. Primero los que más clientes tienen, con el mismo tope de lecturas que
+    la lista de cualquiera."""
     import tecnico
-    import accion_local
-    claves, quienes, tipos = [], {}, {}
-    for a in sorted(libro, key=lambda t: (-len(libro[t]), t)):
-        k = accion_local.seguido(a)
-        if k not in quienes:
-            claves.append(k)
-            quienes[k] = []
-        for c in libro[a]:
-            if c["label"] not in quienes[k]:
-                quienes[k].append(c["label"])
-            # El tipo del lote (un bono dice que no se mide; un CEDEAR es el
-            # CEDEAR y no la acción de afuera), como `tipo` en la lista de cualquiera.
-            if not tipos.get(k):
-                tipos[k] = c.get("tipo")
+    claves = sorted(libro, key=lambda k: (-len(libro[k]["clientes"]), k))
     out = _lecturas_tecnicas(
         body, lambda conn, pedidos: tecnico.para_la_lista(
-            conn, (claves + [k for k in pedidos if k not in quienes])[:MAX_ACTIVOS_CARTERA]))
+            conn, (claves + [k for k in pedidos if k not in libro])[:MAX_ACTIVOS_CARTERA]))
     out["lecturas"] = out["lecturas"][:MAX_ACTIVOS_CARTERA]
-    out["tenencias"] = [{"asset": a, "local": l, "peso": None, "tipo": tipos.get((a, l)), "clientes": quienes[(a, l)]}
+    out["tenencias"] = [{"asset": a, "local": l, "peso": None, "tipo": libro[(a, l)]["tipo"],
+                         "clientes": list(libro[(a, l)]["clientes"].values())}
                         for (a, l) in claves]
     out["sin_medir"] = {"efectivo": None, "plazos_fijos": None}
     return out

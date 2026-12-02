@@ -30,7 +30,8 @@ vi.mock('../contexts/CurrencyContext', () => ({
   pickFinancialRate: (d) => d?.mep?.venta || null,
 }))
 vi.mock('../hooks/usePushNotifications', () => ({ usePushNotifications: () => null }))
-vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { tier: 'pro', email: 'Ana@X.com' } }) }))
+const quien = vi.hoisted(() => ({ tier: 'pro' }))
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { tier: quien.tier, email: 'Ana@X.com' } }) }))
 const asesor = vi.hoisted(() => ({ clientCtx: null }))
 vi.mock('../contexts/AdvisorContext', () => ({ useAdvisorContext: () => ({ clientCtx: asesor.clientCtx }) }))
 vi.mock('../components/asset/LecturaTecnica', () => ({ default: () => null }))
@@ -149,6 +150,7 @@ beforeEach(() => {
   dibujado.lineas.length = 0
   ojito.hidden = false
   asesor.clientCtx = null
+  quien.tier = 'pro'
   simulacion = delServidor
   hoyDelServidor = () => HOY
   sugerencias = () => []
@@ -208,6 +210,16 @@ describe('Backtesting → Una cartera', () => {
     await clic(montado.contenedor, buscarBoton(montado.contenedor, 'Una regla'))
     await esperar()
     expect(deLaCartera()).toEqual([null, null, null])
+  })
+
+  it('el asesor en su cuenta (sin cartera propia) arranca de cero: no ofrece «Mi cartera de hoy» ni la pide', async () => {
+    // Revisión de la tanda 1 (02/12): le pedía al servidor su cartera vacía,
+    // gastando un turno del freno, para decirle que la arme de cero.
+    quien.tier = 'advisor'
+    montado = await abrir('/analisis-tecnico?tab=backtesting&modo=cartera')
+    expect(montado.t()).not.toContain('Mi cartera de hoy')
+    expect(montado.t()).not.toContain('Con qué arranca')
+    expect(pedidos).not.toContain('GET /backtest/cartera/hoy')
   })
 
   it('cambiar un porcentaje llena la barra y dice cuánto falta; repartir vuelve a 100 y pide de nuevo', async () => {

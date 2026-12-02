@@ -62,6 +62,7 @@ import TickerSearch from '../components/fundamentals/TickerSearch'
 import { Aviso, GraficoDeCien, PUNTEADO, QUE_ES_LA_PEOR_CAIDA, Trazo, usePedidoDePrueba, v } from '../components/backtest/piezas'
 import { useAdvisorContext } from '../contexts/AdvisorContext'
 import { usePrivacy } from '../contexts/PrivacyContext'
+import { useAsesorEnSuNivel } from '../hooks/useAsesorEnSuNivel'
 import { useLotesDeLaCuenta } from '../hooks/useLotesDeLaCuenta'
 import { api } from '../utils/api'
 import { PERIODOS_CARTERA, aniosDe, colorDe, porcentaje } from '../utils/backtesting'
@@ -97,7 +98,12 @@ const lineasDe = (res) => [
 
 export default function SimularCartera() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const origen = origenDe(searchParams.get('origen'), searchParams.has('activos'))
+  // El asesor EN SU NIVEL no tiene cartera propia (la de su cuenta está vacía):
+  // «Mi cartera de hoy» le pedía al servidor una cartera vacía (gastando un turno
+  // del freno) para decirle que la arme de cero. Arranca de cero y sin esa opción
+  // (revisión de la tanda 1, 02/12). Adentro de un cliente, «Su cartera de hoy».
+  const asesorEnSuNivel = useAsesorEnSuNivel()
+  const origen = asesorEnSuNivel ? 'cero' : origenDe(searchParams.get('origen'), searchParams.has('activos'))
   const anios = aniosDe(searchParams.get('anios'), PERIODOS_CARTERA)
   const { hidden } = usePrivacy()
   const { clientCtx } = useAdvisorContext()
@@ -262,13 +268,15 @@ export default function SimularCartera() {
           <p className="text-[13px] text-ink-2 mt-0.5">{QUE_SE_SIMULA}</p>
         </div>
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end sm:justify-between gap-3">
-          <div className="flex flex-col gap-1.5">
-            {/* Lo enfoca el «Reintentar» de la cartera de hoy, que desaparece al tocarlo (V7). */}
-            <span ref={origenRef} tabIndex={-1} className="text-[12px] font-medium text-ink-2 focus:outline-none">Con qué arranca</span>
-            <div className="flex">
-              <Segmento etiqueta="Con qué arranca" valor={origen} alElegir={elegirOrigen} opciones={origenes(cliente)} estirar />
+          {!asesorEnSuNivel && (
+            <div className="flex flex-col gap-1.5">
+              {/* Lo enfoca el «Reintentar» de la cartera de hoy, que desaparece al tocarlo (V7). */}
+              <span ref={origenRef} tabIndex={-1} className="text-[12px] font-medium text-ink-2 focus:outline-none">Con qué arranca</span>
+              <div className="flex">
+                <Segmento etiqueta="Con qué arranca" valor={origen} alElegir={elegirOrigen} opciones={origenes(cliente)} estirar />
+              </div>
             </div>
-          </div>
+          )}
           <div className="flex flex-col gap-1.5">
             <span className="text-[12px] font-medium text-ink-2">Período</span>
             <div className="flex">

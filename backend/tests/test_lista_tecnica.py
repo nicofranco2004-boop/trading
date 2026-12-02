@@ -348,15 +348,42 @@ class ListaTecnicaDelAsesorTest(unittest.TestCase):
         d = r.json()
         ten = [(t["asset"], t["local"], t["clientes"], t["peso"], t["tipo"]) for t in d["tenencias"]]
         # Primero el que más clientes tiene; GGAL de un ALyC es la de BYMA. El
-        # tipo del lote viaja (un bono dice en pantalla que no se mide).
+        # tipo del lote viaja (un bono dice en pantalla que no se mide). De qué
+        # panel es cada uno sale POR LOTE (broker y moneda), como adentro de cada
+        # cliente: AL30 en IOL es de BYMA, igual que en la lista de Ana.
         self.assertEqual(ten, [("GGAL", True, ["Ana", "Bruno"], None, "ACCION"),
                                ("AAPL", False, ["Ana"], None, "CEDEAR"),
-                               ("AL30", False, ["Ana"], None, "BONO")])
+                               ("AL30", True, ["Ana"], None, "BONO")])
         lecturas = {(x["asset"], x["local"]): x for x in d["lecturas"]}
         self.assertTrue(lecturas[("GGAL", True)]["disponible"])
         self.assertTrue(lecturas[("AAPL", False)]["disponible"])
         self.assertNotIn(("TSLA", False), lecturas, "un cliente con el vínculo en pausa no entra al libro")
         self.assertEqual(d["sin_medir"], {"efectivo": None, "plazos_fijos": None})
+
+    def test_en_su_nivel_el_panel_sale_de_cada_lote_y_los_clientes_por_numero(self):
+        """Revisión de la tanda 1 (02/12). AGRO está en el panel argentino
+        (Agrometal), pero AGRO comprado en un broker en dólares es Adecoagro de
+        Nueva York: con la regla del nombre suelto, el libro mostraba la lectura
+        de Agrometal con el nombre del cliente al lado. Y dos clientes cargados
+        con el mismo nombre contaban como uno."""
+        with main.db_abierta() as conn:
+            conn.execute("UPDATE advisor_clients SET label='Ana' WHERE client_uid=?",
+                         (self.clientes["Bruno"],))   # dos «Ana»
+            conn.commit()
+        h = self._en("Bruno")
+        r = self.client.post("/api/brokers", json={"name": "Schwab", "currency": "USD"}, headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        r = self.client.post("/api/positions", json={"broker": "Schwab", "asset": "AGRO", "quantity": 10,
+                                                     "buy_price": 10}, headers=h)
+        self.assertIn(r.status_code, (200, 201), r.text)
+        self._cargar("Ana", [("GGAL", "ACCION")])
+        self._cargar("Bruno", [("GGAL", "ACCION")])
+        r = self.client.post("/api/tecnico/lista", json={"activos": []}, headers=self.del_asesor)
+        self.assertEqual(r.status_code, 200, r.text)
+        ten = {(t["asset"], t["local"]): t["clientes"] for t in r.json()["tenencias"]}
+        self.assertEqual(ten[("AGRO", False)], ["Ana"])        # Adecoagro, no Agrometal
+        self.assertNotIn(("AGRO", True), ten)
+        self.assertEqual(ten[("GGAL", True)], ["Ana", "Ana"])  # dos clientes, no uno
 
     def test_adentro_de_un_cliente_la_cartera_de_ese_cliente(self):
         self._armar_libro()
