@@ -109,11 +109,16 @@ export function useListaTecnica({ seguirLaWatchlist = false } = {}) {
 
   const cambiar = useCallback((fn) => setEstado(e => (e ? { ...e, ...fn(e) } : e)), [])
 
+  // Volver a pedir todo (el «Reintentar» del buscador del gráfico, cuando lo
+  // de los clientes del asesor no llegó).
+  const reintentar = useCallback(() => setVuelta(v => v + 1), [])
+
   return {
     cargando: !error && !estado,
     error,
     refrescoFallido,
     cambiar,
+    reintentar,
     banderas: estado?.banderas || [],
     tenencias: estado?.tenencias || [],
     // Qué parte de tu plata es efectivo y plazos fijos (senales_semana.

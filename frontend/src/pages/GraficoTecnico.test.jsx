@@ -29,7 +29,10 @@ vi.mock('../contexts/CurrencyContext', () => ({
   pickFinancialRate: (d) => d?.mep?.venta || null,
 }))
 vi.mock('../hooks/usePushNotifications', () => ({ usePushNotifications: () => null }))
-vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { tier: 'pro', email: 'Ana@X.com' } }) }))
+// Quién entra: una cuenta Pro; la prueba del asesor en su nivel la cambia.
+const PRO = { tier: 'pro', email: 'Ana@X.com' }
+const sesion = vi.hoisted(() => ({ user: null }))
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: sesion.user }) }))
 vi.mock('../contexts/AdvisorContext', () => ({ useAdvisorContext: () => ({ clientCtx: null }) }))
 const recibido = vi.hoisted(() => [])
 vi.mock('../components/asset/LecturaTecnica', () => ({
@@ -42,6 +45,8 @@ let pedidos
 let extra = []
 // Lo que contesta el servidor a /positions y /brokers, si la prueba lo cambia.
 let delServidor = null
+// Lo que contesta a un POST, si la prueba lo cambia.
+let delPost = null
 function servidor() {
   pedidos = []
   api.get.mockImplementation(async (url) => {
@@ -63,6 +68,8 @@ function servidor() {
     throw new Error(`GET inesperado ${url}`)
   })
   api.post.mockImplementation(async (url) => {
+    pedidos.push(`POST ${url}`)
+    if (delPost?.[url]) return delPost[url]()
     if (url === '/tecnico/lista') return { tenencias: [], lecturas: [] }
     throw new Error(`POST inesperado ${url}`)
   })
@@ -113,6 +120,8 @@ beforeEach(() => {
   recibido.length = 0
   extra = []
   delServidor = null
+  delPost = null
+  sesion.user = PRO
   ;({ local: almacen } = instalarNavegadorMinimo())
   // La sesión que guarda la app: de ahí sale el dueño de lo recordado.
   localStorage.setItem('rendi_user', JSON.stringify({ email: 'Ana@X.com' }))
@@ -343,6 +352,82 @@ describe('el buscador del gráfico → «Tu cartera»', () => {
     delServidor = { '/positions': async () => [...cajas, { ...cajas[0], is_cash: 0, asset: 'FCI:Balanz Ahorro', quantity: 100 }] }
     await abrirElFiltroTuCartera()
     expect(montado.t()).toContain('En tu cartera no hay activos con gráfico: los fondos no tienen.')
+  })
+})
+
+// ─── El asesor en su nivel: «De tus clientes» (Nico, 02/12/2026) ────────────
+// No tiene cartera propia: el filtro trae lo que tienen sus clientes, de la
+// lista de la página (POST /api/tecnico/lista, el MISMO pedido de «Tu lista»).
+// Las `tenencias` tienen la forma que fija backend/tests/test_lista_tecnica.py
+// (ListaTecnicaDelAsesorTest), y el servidor de mentira sigue contestando
+// posiciones PROPIAS en /positions: no tienen que aparecer.
+const DEL_LIBRO = [
+  { asset: 'GGAL', local: true, peso: null, tipo: 'ACCION', clientes: ['Ana', 'Bruno'] },
+  { asset: 'AAPL', local: false, peso: null, tipo: 'CEDEAR', clientes: ['Ana'] },
+  { asset: 'AL30', local: false, peso: null, tipo: 'BONO', clientes: ['Ana'] },
+]
+async function abrirElFiltroDeTusClientes(ruta = '/analisis-tecnico?tab=grafico&activo=TSLA') {
+  montado = await abrir(ruta)
+  const antes = pedidos.length
+  await clic(montado.contenedor, botonDelActivo(montado.contenedor))
+  await esperar()
+  expect(buscarBoton(montado.contenedor, 'Tu cartera')).toBeNull()
+  await clic(montado.contenedor, buscarBoton(montado.contenedor, 'De tus clientes'))
+  await esperar()
+  // Lo que pidió el buscador al abrirse: su watchlist, y NO /positions (las
+  // posiciones de la cuenta del asesor no son las de sus clientes).
+  return pedidos.slice(antes)
+}
+
+describe('el buscador del gráfico → «De tus clientes» (el asesor en su nivel)', () => {
+  beforeEach(() => {
+    sesion.user = { tier: 'advisor', email: 'Ana@X.com' }
+    delPost = { '/tecnico/lista': async () => ({ tenencias: DEL_LIBRO, lecturas: [] }) }
+  })
+
+  it('lo que tienen sus clientes, con cuántos; sin el bono ni sus posiciones propias; tocar lo abre', async () => {
+    const delBuscador = await abrirElFiltroDeTusClientes()
+    expect(delBuscador).toEqual(['GET /watchlist'])
+    expect(opcionesDe(montado.contenedor, 'De tus clientes')).toEqual(['GGAL', 'AAPL'])
+    expect(montado.t()).toContain('2 clientes')
+    expect(montado.t()).toContain('1 cliente')
+    expect(montado.t()).not.toContain('NVDA')
+    await clic(montado.contenedor, buscarBoton(montado.contenedor, 'GGAL'))
+    await esperar()
+    expect(activoDe(montado.donde)).toBe('GGAL')
+    expect(recibido.at(-1).asset).toBe('GGAL')
+    // Un solo pedido de la lista: el de la página, que comparten «Tu lista» y el buscador.
+    expect(pedidos.filter(x => x === 'POST /tecnico/lista')).toHaveLength(1)
+  })
+
+  it('si la lista de la página no llegó, lo dice y «Reintentar» la vuelve a pedir', async () => {
+    let falla = true
+    delPost = { '/tecnico/lista': async () => {
+      if (falla) throw Object.assign(new Error('HTTP 500'), { status: 500 })
+      return { tenencias: DEL_LIBRO, lecturas: [] }
+    } }
+    await abrirElFiltroDeTusClientes()
+    expect(montado.t()).toContain('No pudimos traer lo de tus clientes.')
+    expect(montado.t()).not.toContain('tu cartera')
+    falla = false
+    await clic(montado.contenedor, buscarBoton(montado.contenedor, 'Reintentar'))
+    await esperar()
+    expect(montado.t()).not.toContain('No pudimos traer')
+    expect(opcionesDe(montado.contenedor, 'De tus clientes')).toEqual(['GGAL', 'AAPL'])
+  })
+
+  it('en Backtesting, el mismo buscador con el mismo filtro', async () => {
+    await abrirElFiltroDeTusClientes('/analisis-tecnico?tab=backtesting&activo=TSLA')
+    expect(opcionesDe(montado.contenedor, 'De tus clientes')).toEqual(['GGAL', 'AAPL'])
+  })
+
+  it('para una cuenta que no es de asesor, «Tu cartera» como siempre', async () => {
+    sesion.user = PRO
+    montado = await abrir('/analisis-tecnico?tab=grafico&activo=TSLA')
+    await clic(montado.contenedor, botonDelActivo(montado.contenedor))
+    await esperar()
+    expect(buscarBoton(montado.contenedor, 'De tus clientes')).toBeNull()
+    expect(buscarBoton(montado.contenedor, 'Tu cartera')).not.toBeNull()
   })
 })
 

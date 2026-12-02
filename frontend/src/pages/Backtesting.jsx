@@ -63,7 +63,9 @@ const SimularCartera = lazy(() => import('./SimularCartera'))
 const COLOR_REGLA = [v('data-violet'), v('data-cyan'), v('cat-magenta')]
 const COLOR_MANTENER = v('ink-1')
 
-export default function Backtesting() {
+// `lista`: la de la página (useListaTecnica), para el filtro «De tus clientes»
+// del buscador del asesor en su nivel (Encabezado de GraficoTecnico).
+export default function Backtesting({ lista = null }) {
   const { clientCtx } = useAdvisorContext()
   const cliente = nombreDelCliente(clientCtx)
   // El activo abierto, el mismo que el del Gráfico (hooks/useActivoDelGrafico).
@@ -107,7 +109,7 @@ export default function Backtesting() {
         // (los dos `activo`), React perdía el rastro del renglón viejo y lo dejaba
         // en la página, muerto: un renglón más por cada cambio de activo (05/11).
         ? <Encabezado key={`renglon:${activo}`} activo={activo} recientes={recientes} cliente={cliente} enfocar={enfocar}
-            onElegir={elegir} pie={null} />
+            onElegir={elegir} pie={null} lista={lista} />
         : <Skeleton className="h-10 w-48" />}
       <Controles reglas={reglas} anios={anios}
         onReglas={(rs) => cambiar('reglas', rs.join(','))} onAnios={(a) => cambiar('anios', a)} />

@@ -23,7 +23,7 @@
 
 import { normalizar, puntaje, mismoPapel, miradaSinTenencia } from './buscadorRapido'
 import { POPULAR_TICKERS, catalogoDelBuscador, tickerName, inferType, isBondPosition } from './tickers'
-import { isFciSym, isBymaHolding } from './valuation'
+import { isFciSym, isBymaHolding, isFixedIncome } from './valuation'
 import { esLoteLocal } from './accionLocal'
 import { leerDe, guardarDe } from './almacen'
 import { CATALOGO } from './catalogoDelAlmacen'
@@ -97,6 +97,17 @@ export const FILTROS = [
   { id: 'etf', label: 'ETFs', tipos: ['etf'] },
 ]
 
+/** Los filtros como se ven. Adentro de la cuenta de un cliente, «Cartera» y
+ *  «Lista» (son las de ese cliente, no «tuyas»). El asesor en su nivel
+ *  (`libro`) no tiene cartera propia: «lo que tenés» es lo que tienen sus
+ *  clientes, «De tus clientes» (Nico, 02/12/2026), con las filas de
+ *  deTusClientes. */
+export function filtrosDelBuscador({ libro = false, cliente = null } = {}) {
+  const label = (f) => (f.id === 'cartera' ? (libro ? 'De tus clientes' : cliente ? 'Cartera' : f.label)
+    : f.id === 'lista' && cliente ? 'Lista' : f.label)
+  return FILTROS.map(f => ({ ...f, label: label(f) }))
+}
+
 const DEL_CATALOGO = new Map(POPULAR_TICKERS.map(t => [t.symbol.toUpperCase(), t]))
 // El nombre de la empresa: el del catálogo o, con otro nombre del mismo papel
 // (GGAL.BA, BTC-USD), el del papel (Galicia, Bitcoin).
@@ -148,6 +159,32 @@ export function tuyos(posiciones = []) {
   return out
 }
 
+/** Lo que tienen los clientes del asesor en su nivel, con gráfico, para el
+ *  filtro «De tus clientes». Sale de las `tenencias` del libro que arma el
+ *  servidor (POST /api/tecnico/lista → `_lista_tecnica_del_libro`: el activo,
+ *  si es de BYMA, el tipo del lote y quiénes lo tienen), las MISMAS de «Tu
+ *  lista», en su orden: primero lo que tienen más clientes. Cada fila abre el
+ *  activo con el nombre con que lo abre «Tu lista» (tal cual) y lleva
+ *  `clientes`. Los bonos y los fondos no van: el asesor no los tiene, y un bono
+ *  que no tenés no tiene gráfico técnico (la regla de abajo para el catálogo y
+ *  la del ⌘K). */
+export function deTusClientes(tenencias = []) {
+  const vistos = new Set()
+  const out = []
+  for (const t of tenencias || []) {
+    const s = activoValido(t?.asset)
+    const delLote = String(t?.tipo || '').toUpperCase()
+    if (!s || vistos.has(s) || isFciSym(s) || delLote === 'FUND' || delLote === 'FCI') continue
+    if (isFixedIncome(delLote) || isBondPosition({ asset: s }) || inferType(s) === 'bond') continue
+    vistos.add(s)
+    // El tipo, del lote: la acción de BYMA (`local`), el CEDEAR; si no, la regla
+    // de la app para el ticker (inferType).
+    const tipo = t.local ? 'stock_ar' : delLote === 'CEDEAR' ? 'cedear' : null
+    out.push({ ...fila(s, { tipo, origen: 'cartera' }), clientes: Array.isArray(t.clientes) ? t.clientes : [] })
+  }
+  return out
+}
+
 // Una fila del buscador. `tipo`: el del cartelito (si no lo dice tu lote, la
 // regla de la app para un ticker, inferType). `grafico`: qué abre (ver arriba).
 function fila(simbolo, { tipo = null, origen, byma = enByma(simbolo) }) {
@@ -161,9 +198,12 @@ function fila(simbolo, { tipo = null, origen, byma = enByma(simbolo) }) {
  * catálogo; la misma regla de puntaje que el ⌘K) y, si lo escrito tiene forma
  * de ticker y no está, «Abrir XYZ». Los bonos que no tenés no se ofrecen: no
  * tienen gráfico técnico (la misma regla del ⌘K, destinoDeTicker).
+ * `clientes`: el asesor en su nivel — las `tenencias` del libro (ver
+ * deTusClientes); «lo tuyo» es lo de sus clientes y no `posiciones`.
  */
-export function opcionesDelBuscador({ consulta = '', filtro = 'todo', recientes = [], posiciones = [], lista = [], cliente = null }) {
-  const mios = tuyos(posiciones)
+export function opcionesDelBuscador({ consulta = '', filtro = 'todo', recientes = [], posiciones = [], lista = [], cliente = null, clientes = null }) {
+  const libro = Array.isArray(clientes)
+  const mios = libro ? deTusClientes(clientes) : tuyos(posiciones)
   const deMiLista = []
   // Sin dos filas que abren lo mismo: lo tuyo primero, después tu lista, al
   // final el catálogo. Un nombre que ya está (tu GGAL de Schwab) tampoco se
@@ -180,7 +220,10 @@ export function opcionesDelBuscador({ consulta = '', filtro = 'todo', recientes 
   }
   // Un asesor adentro de la cuenta de un cliente: no es «tu» cartera (la
   // misma regla del ⌘K).
-  const titulo = { cartera: cliente ? `Cartera de ${cliente}` : 'Tu cartera', lista: cliente ? `Lista de ${cliente}` : 'Tu lista' }
+  const titulo = {
+    cartera: libro ? 'De tus clientes' : cliente ? `Cartera de ${cliente}` : 'Tu cartera',
+    lista: cliente ? `Lista de ${cliente}` : 'Tu lista',
+  }
   const f = FILTROS.find(x => x.id === filtro) || FILTROS[0]
   const pasa = (x) => (f.id === 'cartera' ? x.origen === 'cartera'
     : f.id === 'lista' ? x.origen === 'lista'
@@ -255,10 +298,13 @@ export function motivoDeLaFalla(err) {
  * «no tenés nada» y el filtro «Tu cartera» quedaba vacío sin decir por qué.
  * `cartera` / `lista`: { estado: 'cargando' | 'listo' | 'error', motivo };
  * `posiciones` y `seguidos`: lo que llegó de cada uno.
+ * `clientes`: el asesor en su nivel (las `tenencias` del libro): `cartera` es
+ * el estado de lo de sus clientes y no hay `posiciones`.
  * → { texto, reintentar, detalle } o null.
  */
-export function avisoDelBuscador({ filtro = 'todo', consulta = '', secciones = [], cartera, lista, posiciones = [], seguidos = [], cliente = null }) {
-  const de = (que) => (cliente ? `la ${que} de ${cliente}` : `tu ${que}`)
+export function avisoDelBuscador({ filtro = 'todo', consulta = '', secciones = [], cartera, lista, posiciones = [], seguidos = [], cliente = null, clientes = null }) {
+  const libro = Array.isArray(clientes)
+  const de = (que) => (libro && que === 'cartera' ? 'lo de tus clientes' : cliente ? `la ${que} de ${cliente}` : `tu ${que}`)
   // Qué filtros muestran cada una: tu cartera, todos menos «Tu lista»; tu
   // lista, todos menos «Tu cartera» (los de tipo también muestran lo que seguís).
   const fallo = []
@@ -282,8 +328,16 @@ export function avisoDelBuscador({ filtro = 'todo', consulta = '', secciones = [
     const Lista = cliente ? `La lista de ${cliente}` : 'Tu lista'
     return {
       texto: !(seguidos || []).length ? `${Lista} está vacía.`
-        : validos.length ? `Lo de ${de('lista')} ya está en ${de('cartera')}.`
+        : validos.length ? (libro ? 'Lo que seguís ya lo tiene alguno de tus clientes.' : `Lo de ${de('lista')} ya está en ${de('cartera')}.`)
           : `${Lista} no tiene activos con gráfico.`,
+      reintentar: false, detalle: null,
+    }
+  }
+  if (libro) {
+    return {
+      texto: clientes.length
+        ? 'Lo que tienen tus clientes no tiene gráfico: los bonos y los fondos no tienen.'
+        : 'Tus clientes todavía no tienen activos cargados.',
       reintentar: false, detalle: null,
     }
   }
