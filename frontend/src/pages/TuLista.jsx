@@ -1,5 +1,7 @@
 // TuLista — la pestaña «Tu lista» de Análisis técnico (pages/AnalisisTecnico.jsx):
-// lo que tenés y lo que seguís (watchlist), con su lectura técnica. También se
+// lo que tenés y lo que seguís (watchlist), con su lectura técnica. Para el
+// asesor en su nivel, «lo que tenés» es lo que tienen sus clientes, con cuántos
+// y quiénes (`libro`, 02/12/2026; el servidor arma esa lista). También se
 // llega desde el inicio → panel Watchlist → «Ver como tablero»
 // (/analisis-tecnico?tab=lista).
 // ════════════════════════════════════════════════════════════════════════════
@@ -37,6 +39,7 @@ import { BotonAvisame, useAvisosTecnicos, senalDeTarjeta } from '../components/a
 import { usePrivacy } from '../contexts/PrivacyContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useAdvisorContext } from '../contexts/AdvisorContext'
+import { useAsesorEnSuNivel } from '../hooks/useAsesorEnSuNivel'
 import { claveDeActivos } from '../utils/buscadorRapido'
 import { pesoVisible, deTuCartera } from '../utils/parteDeTuPlata'
 import { fmtMoney } from '../utils/format'
@@ -45,6 +48,7 @@ import { RSI_CASTIGADO, RSI_ESTIRADO, RSI_GANA, RSI_PIERDE, ADX_CLAVE } from '..
 import {
   dondeEstaEnLaLista, activosDeLaLista, contarFilas, filtrarFilas, ordenarFilas, trazoDeLinea, barrasDeFuerza,
   resumenDeLaLista, vistaGuardada, guardarVista, FILTROS, ORDENES, VISTAS, MAX_POR_PEDIDO, nombreDelOrden,
+  nombreDelFiltro, cuantosClientes, PALABRAS_DEL_LIBRO,
 } from '../utils/listaTecnica'
 
 /**
@@ -105,11 +109,16 @@ export function useListaTecnica({ seguirLaWatchlist = false } = {}) {
 
   const cambiar = useCallback((fn) => setEstado(e => (e ? { ...e, ...fn(e) } : e)), [])
 
+  // Volver a pedir todo (el «Reintentar» del buscador del gráfico, cuando lo
+  // de los clientes del asesor no llegó).
+  const reintentar = useCallback(() => setVuelta(v => v + 1), [])
+
   return {
     cargando: !error && !estado,
     error,
     refrescoFallido,
     cambiar,
+    reintentar,
     banderas: estado?.banderas || [],
     tenencias: estado?.tenencias || [],
     // Qué parte de tu plata es efectivo y plazos fijos (senales_semana.
@@ -202,7 +211,7 @@ function Encabezado({ id, orden, onOrdenar, explica, onExplicar, children, class
  * La tabla. `filas`: ya filtradas y ordenadas (las de `filasDeLaLista`);
  * `oculto`: «Ocultar saldos» (no muestra cuánto pesa cada uno).
  */
-export function TablaLista({ filas, oculto = false, orden, onOrdenar, filtro = 'todo', onAbrir }) {
+export function TablaLista({ filas, oculto = false, orden, onOrdenar, filtro = 'todo', onAbrir, libro = false }) {
   const [explica, setExplica] = useState(null)
   const col = { orden, onOrdenar, explica, onExplicar: setExplica }
   return (
@@ -222,7 +231,7 @@ export function TablaLista({ filas, oculto = false, orden, onOrdenar, filtro = '
             <thead className="text-[12px] text-ink-2 border-b border-line">
               <tr>
                 <th scope="col" className="sticky left-0 z-[1] bg-bg-1 px-3 py-2.5 font-medium align-bottom" style={BORDE_FIJO}>Activo</th>
-                <Encabezado id="tenes" {...col}>¿En tu cartera?</Encabezado>
+                <Encabezado id="tenes" {...col}>{libro ? PALABRAS_DEL_LIBRO.columna : '¿En tu cartera?'}</Encabezado>
                 <Encabezado id="linea" {...col}>3 meses</Encabezado>
                 <Encabezado id="fondo" {...col}>Largo plazo <span className="block text-ink-3">200 días</span></Encabezado>
                 <Encabezado id="corto" {...col}>Mediano plazo <span className="block text-ink-3">50 días</span></Encabezado>
@@ -245,7 +254,9 @@ export function TablaLista({ filas, oculto = false, orden, onOrdenar, filtro = '
                     {f.detalle && <span className="block text-[11.5px] text-ink-3 whitespace-nowrap">{f.detalle}</span>}
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap">
-                    {f.tenes
+                    {f.clientes
+                      ? <QuienesLoTienen clientes={f.clientes} />
+                      : f.tenes
                       ? <span className="text-data-violet">Sí{f.peso > 0 && pesoVisible(f.peso, oculto) ? ` · ${pesoVisible(f.peso, oculto)}` : ''}</span>
                       : <span className="text-ink-2">Watchlist</span>}
                   </td>
@@ -284,7 +295,7 @@ export function TablaLista({ filas, oculto = false, orden, onOrdenar, filtro = '
                 </tr>
               ))}
               {!filas.length && (
-                <tr><td colSpan={9} className="px-3 py-6 text-center text-[13px] text-ink-2"><SinFilas filtro={filtro} /></td></tr>
+                <tr><td colSpan={9} className="px-3 py-6 text-center text-[13px] text-ink-2"><SinFilas filtro={filtro} libro={libro} /></td></tr>
               )}
             </tbody>
           </table>
@@ -294,10 +305,24 @@ export function TablaLista({ filas, oculto = false, orden, onOrdenar, filtro = '
   )
 }
 
-function SinFilas({ filtro }) {
-  return filtro === 'watchlist'
-    ? `Tu watchlist no tiene activos que no estén en tu cartera. Para sumar uno, buscalo arriba, en «${SUMAR_A_LA_WATCHLIST}».`
-    : 'No hay activos para mostrar.'
+// En la tabla del libro del asesor: cuántos clientes lo tienen y, abajo, quiénes
+// (el nombre con que los cargó; enteros al pasar el mouse).
+function QuienesLoTienen({ clientes }) {
+  const nombres = clientes.join(', ')
+  return (
+    <span className="block max-w-[180px]" title={nombres}>
+      <span className="text-data-violet">{cuantosClientes(clientes)}</span>
+      <span className="block truncate text-[11.5px] text-ink-3">{nombres}</span>
+    </span>
+  )
+}
+
+function SinFilas({ filtro, libro = false }) {
+  if (filtro === 'watchlist') {
+    return `Tu watchlist no tiene activos que no estén en ${libro ? 'las carteras de tus clientes' : 'tu cartera'}. Para sumar uno, buscalo arriba, en «${SUMAR_A_LA_WATCHLIST}».`
+  }
+  if (filtro === 'tenes' && libro) return 'Tus clientes todavía no tienen activos cargados.'
+  return 'No hay activos para mostrar.'
 }
 
 // ─── Sumar a la watchlist sin salir de acá ──────────────────────────────────
@@ -316,10 +341,14 @@ function SinFilas({ filtro }) {
 
 export const SUMAR_A_LA_WATCHLIST = 'Sumá un activo a tu watchlist'
 const YA_ESTA = { cartera: 'En tu cartera', watchlist: 'En tu watchlist' }
+const YA_ESTA_EN_EL_LIBRO = { ...YA_ESTA, cartera: PALABRAS_DEL_LIBRO.yaEsta }
 
-function textoDelAviso(a, llego, refrescoFallido) {
+function textoDelAviso(a, llego, refrescoFallido, libro = false) {
   if (a.estado === 'esta') {
-    return a.donde === 'cartera' ? `${a.simbolo} ya está en tu lista: lo tenés en tu cartera.` : `${a.simbolo} ya está en tu watchlist.`
+    if (a.donde === 'cartera') {
+      return libro ? `${a.simbolo} ya está en tu lista: lo tiene al menos uno de tus clientes.` : `${a.simbolo} ya está en tu lista: lo tenés en tu cartera.`
+    }
+    return `${a.simbolo} ya está en tu watchlist.`
   }
   if (a.estado === 'agregando') return `Sumando ${a.simbolo} a tu watchlist…`
   if (a.estado === 'agregado') {
@@ -333,7 +362,7 @@ function textoDelAviso(a, llego, refrescoFallido) {
 
 /** El buscador de arriba de «Tu lista». `filas`: las de la lista (para saber
  *  qué ya está); `refrescoFallido`: la lista no pudo volver a pedir lo suyo. */
-export function BuscarParaTuLista({ filas, refrescoFallido = false }) {
+export function BuscarParaTuLista({ filas, refrescoFallido = false, libro = false }) {
   const wl = useWatchlist()
   const [aviso, setAviso] = useState(null)   // { simbolo, estado: 'esta'|'agregando'|'agregado'|'error', donde?, texto? }
   const donde = (s) => dondeEstaEnLaLista(filas, s) || (wl.has(s) ? 'watchlist' : null)
@@ -356,9 +385,9 @@ export function BuscarParaTuLista({ filas, refrescoFallido = false }) {
       <h2 className="mb-1.5 text-[13px] font-medium text-ink-1">{SUMAR_A_LA_WATCHLIST}</h2>
       <TickerSearch onSelect={agregar} universo={catalogoDelBuscador} textoLibre={false}
         placeholder="Ticker o nombre: GGAL, Apple, AL30, bitcoin…" etiqueta={SUMAR_A_LA_WATCHLIST} pista="para sumar"
-        marca={(t) => YA_ESTA[donde(t.symbol)] || null} />
+        marca={(t) => (libro ? YA_ESTA_EN_EL_LIBRO : YA_ESTA)[donde(t.symbol)] || null} />
       <p role="status" aria-live="polite" className={`mt-1.5 min-h-[18px] text-[12.5px] ${tono}`}>
-        {aviso ? textoDelAviso(aviso, llego, refrescoFallido) : ''}
+        {aviso ? textoDelAviso(aviso, llego, refrescoFallido, libro) : ''}
       </p>
     </section>
   )
@@ -378,7 +407,7 @@ function Dato({ titulo, children, pie }) {
 
 /** Cuántos con tendencia alcista de largo plazo, ganando impulso, en su máximo
  *  del año y que cambiaron esta semana. Son cuentas de activos: nada de plata. */
-export function FranjaDeLaLista({ filas, oculto = false }) {
+export function FranjaDeLaLista({ filas, oculto = false, libro = false }) {
   const r = resumenDeLaLista(filas, oculto)
   const n = r.enMaximo.length
   const maximos = n > 3 ? `${r.enMaximo.slice(0, 2).join(', ')} y ${n - 2} más`
@@ -402,7 +431,8 @@ export function FranjaDeLaLista({ filas, oculto = false }) {
         </Dato>
         <Dato titulo="Cambiaron esta semana" pie={
           // urlDePestana('senales') de pages/AnalisisTecnico.jsx, escrita acá porque esa página importa esta.
-          <Link to="/analisis-tecnico?tab=senales" className="text-[12px] font-medium text-data-violet hover:underline">Ver las señales →</Link>
+          // El asesor en su nivel no tiene esa pestaña (mide tu plata): sin link.
+          !libro && <Link to="/analisis-tecnico?tab=senales" className="text-[12px] font-medium text-data-violet hover:underline">Ver las señales →</Link>
         }>
           {r.cambiaron}
         </Dato>
@@ -539,12 +569,15 @@ function Cabeza({ f, children }) {
 }
 
 export function TarjetaActivo({ f, oculto = false, avisos }) {
-  const peso = f.tenes && f.peso > 0 ? deTuCartera(f.peso, oculto) : null
+  // Del libro del asesor: en cuántos de sus clientes está (no es plata, no lo
+  // tapa el ojito); si no, cuánto pesa en tu cartera.
+  const peso = f.clientes ? cuantosClientes(f.clientes)
+    : f.tenes && f.peso > 0 ? deTuCartera(f.peso, oculto) : null
   if (!f.vigente) {
     return (
       <article className="relative flex flex-col justify-center gap-2 rounded-xl border border-dashed border-line-2 bg-bg-1 p-4 transition-colors hover:border-data-violet/50">
         <Cabeza f={f} />
-        {peso && <span className="tabular text-[12px] text-data-violet">{peso}</span>}
+        {peso && <span title={f.clientes ? f.clientes.join(', ') : undefined} className="tabular text-[12px] text-data-violet">{peso}</span>}
         <p className="text-[12.5px] leading-snug text-ink-2">Sin lectura técnica. {f.motivo}</p>
       </article>
     )
@@ -572,7 +605,7 @@ export function TarjetaActivo({ f, oculto = false, avisos }) {
             : <span className="text-ink-2">Sin cambios en el último año</span>}
         </span>
         {f.tenes
-          ? peso && <span className="tabular whitespace-nowrap rounded-full bg-data-violet/10 px-2 py-0.5 text-[11.5px] font-semibold text-data-violet">{peso}</span>
+          ? peso && <span title={f.clientes ? f.clientes.join(', ') : undefined} className="tabular whitespace-nowrap rounded-full bg-data-violet/10 px-2 py-0.5 text-[11.5px] font-semibold text-data-violet">{peso}</span>
           : <span className="whitespace-nowrap rounded-full bg-bg-2 px-2 py-0.5 text-[11.5px] text-ink-2">Watchlist</span>}
         <BotonAvisame avisos={avisos} asset={f.asset} accionLocal={f.local} moneda="usd"
           senal={aviso.senal} direction={aviso.direction} className="relative z-[1] shrink-0" />
@@ -598,11 +631,11 @@ function Seccion({ titulo, filas, oculto, avisos }) {
 }
 
 /** Las tarjetas, separadas en lo que tenés y lo que seguís. */
-export function TarjetasLista({ filas, oculto = false, avisos, filtro = 'todo' }) {
-  if (!filas.length) return <Panel padding="lg" className="text-center text-[13px] text-ink-2"><SinFilas filtro={filtro} /></Panel>
+export function TarjetasLista({ filas, oculto = false, avisos, filtro = 'todo', libro = false }) {
+  if (!filas.length) return <Panel padding="lg" className="text-center text-[13px] text-ink-2"><SinFilas filtro={filtro} libro={libro} /></Panel>
   return (
     <div className="space-y-5">
-      <Seccion titulo="En tu cartera" filas={filas.filter(f => f.tenes)} oculto={oculto} avisos={avisos} />
+      <Seccion titulo={libro ? PALABRAS_DEL_LIBRO.seccion : 'En tu cartera'} filas={filas.filter(f => f.tenes)} oculto={oculto} avisos={avisos} />
       <Seccion titulo="En tu watchlist" filas={filas.filter(f => !f.tenes)} oculto={oculto} avisos={avisos} />
     </div>
   )
@@ -616,7 +649,7 @@ const ICONO_VISTA = { tarjetas: LayoutGrid, tabla: Rows3 }
  * Tu lista entera: la franja, los filtros, el orden, el botón «Tarjetas /
  * Tabla» y la vista elegida. `vista`: 'tarjetas' | 'tabla'; `onVista` la cambia.
  */
-export function ListaTecnica({ filas, oculto = false, vista = 'tarjetas', onVista, avisos, onAbrir }) {
+export function ListaTecnica({ filas, oculto = false, vista = 'tarjetas', onVista, avisos, onAbrir, libro = false }) {
   const [filtro, setFiltro] = useState('todo')
   const [orden, setOrden] = useState({ por: 'cambio', desc: true })
   const cuantas = contarFilas(filas)
@@ -628,16 +661,16 @@ export function ListaTecnica({ filas, oculto = false, vista = 'tarjetas', onVist
 
   return (
     <div className="space-y-4">
-      <FranjaDeLaLista filas={filas} oculto={oculto} />
+      <FranjaDeLaLista filas={filas} oculto={oculto} libro={libro} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Qué mostrar">
           {FILTROS.map(f => (
             <button key={f.id} type="button" aria-pressed={filtro === f.id} onClick={() => setFiltro(f.id)}
-              aria-label={`${f.label}: ${cuantas[f.id]}`}
+              aria-label={`${nombreDelFiltro(f, libro)}: ${cuantas[f.id]}`}
               className={`rounded-full border px-3 py-1.5 text-[13px] min-h-[34px] transition-colors ${filtro === f.id
                 ? 'border-data-violet bg-data-violet/10 text-ink-0'
                 : 'border-line-2 bg-bg-1 text-ink-1 hover:text-ink-0'}`}>
-              {f.label} · <span className="tabular">{cuantas[f.id]}</span>
+              {nombreDelFiltro(f, libro)} · <span className="tabular">{cuantas[f.id]}</span>
             </button>
           ))}
         </div>
@@ -646,7 +679,7 @@ export function ListaTecnica({ filas, oculto = false, vista = 'tarjetas', onVist
             Ordenar por
             <select value={orden.por} onChange={e => setOrden({ por: e.target.value, desc: ORDENES.find(x => x.id === e.target.value).desc })}
               className="rounded-lg border border-line-2 bg-bg-1 px-2.5 py-1.5 text-[13px] text-ink-0 min-h-[34px]">
-              {ORDENES.map(o => <option key={o.id} value={o.id}>{nombreDelOrden(o, oculto)}</option>)}
+              {ORDENES.map(o => <option key={o.id} value={o.id}>{nombreDelOrden(o, oculto, libro)}</option>)}
             </select>
           </label>
           <div className="inline-flex gap-0.5 rounded-lg border border-line bg-bg-2 p-0.5" role="group" aria-label="Cómo ver la lista">
@@ -665,8 +698,8 @@ export function ListaTecnica({ filas, oculto = false, vista = 'tarjetas', onVist
       </div>
 
       {vista === 'tabla'
-        ? <TablaLista filas={elegidas} oculto={oculto} orden={orden} onOrdenar={ordenar} filtro={filtro} onAbrir={onAbrir} />
-        : <TarjetasLista filas={elegidas} oculto={oculto} avisos={avisos} filtro={filtro} />}
+        ? <TablaLista filas={elegidas} oculto={oculto} orden={orden} onOrdenar={ordenar} filtro={filtro} onAbrir={onAbrir} libro={libro} />
+        : <TarjetasLista filas={elegidas} oculto={oculto} avisos={avisos} filtro={filtro} libro={libro} />}
 
       {vista === 'tarjetas' && <p className="text-[12px] leading-relaxed text-ink-2">{PIE_TARJETAS}</p>}
       <p className="text-[12px] text-ink-2">{NO_ES_RECOMENDACION}</p>
@@ -682,6 +715,8 @@ export default function TuLista({ datos, filas }) {
   const { hidden } = usePrivacy()
   const { user } = useAuth()
   const { clientCtx } = useAdvisorContext()
+  // El asesor en su nivel: «lo que tenés» es lo que tienen sus clientes.
+  const libro = useAsesorEnSuNivel()
   const persona = claveDeActivos(user, clientCtx)
   const [vista, setVista] = useState(() => vistaGuardada(persona))
   useEffect(() => { setVista(vistaGuardada(persona)) }, [persona])
@@ -692,7 +727,7 @@ export default function TuLista({ datos, filas }) {
   const conBandera = useMemo(() => filas.map(f => (f.bandera ? { ...f, banderaNombre: nombreDeBandera(f.bandera, nombres).texto } : f)), [filas, nombres])
 
   if (datos.error === 'base') {
-    return <Panel padding="lg" className="text-center text-[13px] text-ink-2">No pudimos cargar tu cartera y tu watchlist. Probá de nuevo en unos minutos.</Panel>
+    return <Panel padding="lg" className="text-center text-[13px] text-ink-2">No pudimos cargar {libro ? 'los activos de tus clientes' : 'tu cartera'} y tu watchlist. Probá de nuevo en unos minutos.</Panel>
   }
   if (datos.error === 'lectura') {
     return <Panel padding="lg" className="text-center text-[13px] text-ink-2">No pudimos cargar el análisis técnico. Probá de nuevo en unos minutos.</Panel>
@@ -709,13 +744,15 @@ export default function TuLista({ datos, filas }) {
   // sumar el primero, no se vuelve a armar y no pierde su aviso.
   return (
     <div className="space-y-4">
-      <BuscarParaTuLista filas={filas} refrescoFallido={datos.refrescoFallido} />
+      <BuscarParaTuLista filas={filas} refrescoFallido={datos.refrescoFallido} libro={libro} />
       {filas.length ? (
         <ListaTecnica filas={conBandera} oculto={hidden} vista={vista} onVista={elegir} avisos={avisos}
-          onAbrir={f => navigate(ruta(f))} />
+          onAbrir={f => navigate(ruta(f))} libro={libro} />
       ) : (
         <Panel padding="lg" className="text-center text-[13px] text-ink-2">
-          Todavía no tenés activos ni seguís ninguno. Buscá uno arriba y sumalo a tu watchlist.
+          {libro
+            ? 'Tus clientes todavía no tienen activos cargados y no seguís ninguno. Buscá uno arriba y sumalo a tu watchlist.'
+            : 'Todavía no tenés activos ni seguís ninguno. Buscá uno arriba y sumalo a tu watchlist.'}
         </Panel>
       )}
     </div>

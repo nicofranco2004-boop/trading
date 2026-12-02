@@ -272,3 +272,103 @@ class MervalleConoceAnalisisTecnicoTest(unittest.TestCase):
             self.assertIn("?tab=senales", prompt)
             self.assertNotIn("Calidad de cartera", prompt)
         self.assertIn("/fundamentals (Análisis fundamental)", main._AI_CHAT_SYSTEM)
+
+
+class ListaTecnicaDelAsesorTest(unittest.TestCase):
+    """El asesor EN SU NIVEL (sin haber entrado a un cliente; pedido de Nico,
+    02/12/2026): «lo que tenés» de Tu lista es lo que tienen sus clientes
+    activos (`_advisor_ticker_holders`, la lista de Novedades y Eventos del
+    asesor), cada activo con quiénes lo tienen y sin peso. Adentro de un
+    cliente, la lista de siempre: la cartera de ESE cliente, con su peso.
+
+    Por el camino de producción: las posiciones de los clientes las carga el
+    asesor por HTTP con el cliente abierto (el header de contexto), la noche
+    guarda sus velas y la lista se pide por HTTP con el token del asesor.
+    El armado (Yahoo de mentira, MEP, usuario común) es el de ListaTecnicaTest,
+    sin heredar sus pruebas."""
+
+    _mep = ListaTecnicaTest._mep
+
+    def setUp(self):
+        ListaTecnicaTest.setUp(self)
+        tag = uuid.uuid4().hex[:8]
+        with main.db_abierta() as conn:
+            conn.execute("DELETE FROM advisor_clients")
+            self.asesor = conn.execute(
+                "INSERT INTO users (email, password_hash, approved, email_verified, tier) "
+                "VALUES (?, 'x', 1, 1, 'advisor')", (f"asesor-{tag}@rendi.test",)).lastrowid
+            self.clientes = {}
+            for nombre in ("Ana", "Bruno", "Carla"):
+                uid = conn.execute(
+                    "INSERT INTO users (email, password_hash, approved, email_verified, managed_by) "
+                    "VALUES (?, 'x', 0, 1, ?)", (f"{nombre.lower()}-{tag}@rendi.test", self.asesor)).lastrowid
+                conn.execute(
+                    "INSERT INTO advisor_clients (advisor_uid, client_uid, link_type, permission, status, label) "
+                    "VALUES (?,?,?,?,?,?)", (self.asesor, uid, "managed", "read_write", "active", nombre))
+                self.clientes[nombre] = uid
+            conn.commit()
+        self.del_asesor = {"Authorization": f"Bearer {main.create_token(self.asesor)}"}
+
+    def tearDown(self):
+        with main.db_abierta() as conn:
+            conn.execute("DELETE FROM advisor_clients WHERE advisor_uid=?", (self.asesor,))
+            conn.commit()
+        ListaTecnicaTest.tearDown(self)
+
+    def _en(self, nombre):
+        return {**self.del_asesor, "X-Rendi-Client-Id": str(self.clientes[nombre])}
+
+    def _cargar(self, nombre, posiciones):
+        h = self._en(nombre)
+        r = self.client.post("/api/brokers", json={"name": "IOL", "currency": "ARS"}, headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        for asset, tipo in posiciones:
+            r = self.client.post("/api/positions", json={"broker": "IOL", "asset": asset, "quantity": 10,
+                                                         "buy_price": 100, "asset_type": tipo}, headers=h)
+            self.assertIn(r.status_code, (200, 201), r.text)
+
+    def _armar_libro(self):
+        self._cargar("Ana", [("GGAL", "ACCION"), ("AAPL", "CEDEAR"), ("AL30", "BONO")])
+        self._cargar("Bruno", [("GGAL", "ACCION")])
+        self._cargar("Carla", [("TSLA", "CEDEAR")])
+        # Después, el vínculo con Carla queda en pausa: lo suyo ya no es del libro.
+        with main.db_abierta() as conn:
+            conn.execute("UPDATE advisor_clients SET status='paused' WHERE client_uid=?", (self.clientes["Carla"],))
+            conn.commit()
+        self._mep(lambda i: 1000 + i)
+        self.yahoo.precios["AAPL"] = lambda i, d: 300 - i * 0.1
+        self.yahoo.precios["GGAL.BA"] = lambda i, d: 5000 + i * 20
+        self.yahoo.precios["TSLA"] = lambda i, d: 200 + i * 0.3
+        main._run_velas_diarias_job()
+
+    def test_en_su_nivel_lo_que_tienen_sus_clientes_con_quienes(self):
+        self._armar_libro()
+        r = self.client.post("/api/tecnico/lista", json={"activos": []}, headers=self.del_asesor)
+        self.assertEqual(r.status_code, 200, r.text)
+        d = r.json()
+        ten = [(t["asset"], t["local"], t["clientes"], t["peso"], t["tipo"]) for t in d["tenencias"]]
+        # Primero el que más clientes tiene; GGAL de un ALyC es la de BYMA. El
+        # tipo del lote viaja (un bono dice en pantalla que no se mide).
+        self.assertEqual(ten, [("GGAL", True, ["Ana", "Bruno"], None, "ACCION"),
+                               ("AAPL", False, ["Ana"], None, "CEDEAR"),
+                               ("AL30", False, ["Ana"], None, "BONO")])
+        lecturas = {(x["asset"], x["local"]): x for x in d["lecturas"]}
+        self.assertTrue(lecturas[("GGAL", True)]["disponible"])
+        self.assertTrue(lecturas[("AAPL", False)]["disponible"])
+        self.assertNotIn(("TSLA", False), lecturas, "un cliente con el vínculo en pausa no entra al libro")
+        self.assertEqual(d["sin_medir"], {"efectivo": None, "plazos_fijos": None})
+
+    def test_adentro_de_un_cliente_la_cartera_de_ese_cliente(self):
+        self._armar_libro()
+        r = self.client.post("/api/tecnico/lista", json={"activos": []}, headers=self._en("Ana"))
+        self.assertEqual(r.status_code, 200, r.text)
+        ten = r.json()["tenencias"]
+        self.assertEqual(sorted(t["asset"] for t in ten), ["AAPL", "AL30", "GGAL"])
+        self.assertTrue(all("clientes" not in t and t["peso"] > 0 for t in ten), ten)
+
+    def test_un_usuario_comun_no_ve_un_libro(self):
+        # Mismo camino, sin plan Asesor: su propia cartera (vacía), nunca la de otros.
+        self._armar_libro()
+        r = self.client.post("/api/tecnico/lista", json={"activos": []}, headers=self.h)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["tenencias"], [])

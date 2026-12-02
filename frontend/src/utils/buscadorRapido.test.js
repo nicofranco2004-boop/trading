@@ -81,13 +81,16 @@ describe('menuVisible / pantallasVisibles', () => {
     expect(m.loose).toBe(LOOSE)
     expect(m.asesorPropio).toEqual([])
   })
-  it('asesor en su nivel: su home, sin cartera propia ni Importar', () => {
+  it('asesor en su nivel: su home y Análisis de mercado, sin cartera propia ni Importar', () => {
     const m = menuVisible({ user: { tier: 'advisor' }, clientCtx: null })
-    expect(m.groups).toEqual([])
+    // Desde el 02/12/2026 ve Análisis de mercado; Tu Cartera y Salud de cartera, no.
+    expect(m.groups.map(g => g.id)).toEqual(['mercado'])
     expect(m.loose.map(i => i.to)).toEqual(['/alertas'])
     expect(m.asesorPropio.map(i => i.to)).toContain('/clientes')
     const tos = pantallasVisibles({ user: { tier: 'advisor' } }).map(p => p.to)
     expect(tos).not.toContain('/posiciones')
+    expect(tos).not.toContain('/analisis')
+    expect(tos).not.toContain('/perfil-inversor')
   })
   it('asesor adentro de un cliente: la cartera del cliente + volver a Clientes, sin repetidos', () => {
     const tos = pantallasVisibles({ user: { tier: 'advisor' }, clientCtx: { id: 7 } }).map(p => p.to)
@@ -198,11 +201,6 @@ describe('destinoDeTicker: a dónde lleva un ticker en los dos buscadores (⌘K 
     ])
     expect(r.map(o => o.ir)).toEqual(['/activo/AAPL', '/activo/BTC'])
     expect(r[0].detalle).toBe('Ver el gráfico')
-  })
-  it('al asesor en su nivel el ⌘K no le ofrece tickers sueltos (no tiene cartera propia)', () => {
-    const universo = [{ symbol: 'AAPL', name: 'Apple', type: 'stock_us' }]
-    expect(opcionesDeEmpresas(universo, { asesorEnSuNivel: true })).toEqual([])
-    expect(opcionesDeEmpresas(universo)).toHaveLength(1)
   })
 })
 

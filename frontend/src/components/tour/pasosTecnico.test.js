@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { PASOS_TECNICO } from './pasosTecnico'
+import { PASOS_TECNICO, pasosTecnicoPara } from './pasosTecnico'
 import { ATRIBUTO } from './recorrido'
-import { PESTANAS, pestanaDe } from '../../pages/AnalisisTecnico'
+import { PESTANAS, pestanaDe, pestanasPara } from '../../pages/AnalisisTecnico'
 import { FILTROS as FILTROS_DEL_BUSCADOR } from '../../utils/graficoTecnico'
 import { MAX_ACTIVOS } from '../../utils/comparadorPrecio'
 
@@ -136,3 +136,33 @@ describe('ni consejos ni montos', () => {
     for (const t of textos) { expect(t).not.toMatch(/\$|\bpesos\b|\bd[óo]lares\b/i); expect(t).not.toMatch(/\bUS\b/) }
   })
 })
+
+// El asesor en su nivel (02/12/2026): no tiene cartera propia, y la pantalla no
+// le muestra las pestañas que miden tu plata (`deTuPlata`). El tutorial no lo
+// puede llevar a una pestaña que no está, ni prometerle «tu cartera».
+describe('el tutorial del asesor en su nivel', () => {
+  const suyos = pasosTecnicoPara(true)
+  it('saca exactamente los pasos de las pestañas que él no tiene', () => {
+    const fuera = PESTANAS.filter(p => p.deTuPlata).map(p => `tab-${p.id}`)
+    expect(fuera.length).toBeGreaterThan(0)
+    expect(suyos.map(p => p.marca).filter(m => fuera.includes(m))).toEqual([])
+    expect(PASOS_TECNICO.filter(p => !suyos.includes(p)).map(p => p.marca).sort()).toEqual([...fuera].sort())
+    expect(pasosTecnicoPara(false)).toBe(PASOS_TECNICO)
+  })
+  it('cada paso suyo abre una pestaña que él tiene', () => {
+    const tiene = pestanasPara(true).map(p => p.id)
+    for (const p of suyos) {
+      const tab = new URLSearchParams(p.busqueda).get('tab')
+      if (tab) expect(tiene, p.id).toContain(tab)
+      if (p.marca.startsWith('tab-')) expect(tiene, p.id).toContain(p.marca.slice(4))
+    }
+  })
+  it('lo que le dice no habla de su cartera, y es corto', () => {
+    for (const p of suyos) {
+      const { titulo, texto } = { ...p, ...(p.libro || {}) }
+      expect(`${titulo} ${texto}`, p.id).not.toMatch(/tu cartera|de los tuyos/i)
+      expect(texto.length, p.id).toBeLessThanOrEqual(240)
+    }
+  })
+})
+

@@ -28,6 +28,12 @@
 // `busqueda`: lo que el paso necesita de la dirección (ver `destino` en
 // recorrido.js). `?tab=` sin valor es la pestaña de entrada, el Gráfico; el resto
 // de la dirección (?activo=GGAL) se respeta.
+//
+// EL ASESOR EN SU NIVEL (02/12/2026) ve esta pantalla sin cartera propia: «Tu
+// lista» es lo que tienen sus clientes, y Panorama y Señales (que miden tu
+// plata: `deTuPlata` en AnalisisTecnico.jsx) no están. `libro`: el texto de su
+// caso, como en pasos.js (Tour.jsx lo usa solo). `fueraDelLibro`: el paso de
+// una pestaña que él no tiene; lo saca `pasosTecnicoPara`.
 
 export const PASOS_TECNICO = [
   {
@@ -49,6 +55,11 @@ export const PASOS_TECNICO = [
     // botón van los últimos que miraste (GraficoTecnico.jsx).
     texto: 'Tocá el nombre y buscá por ticker o por nombre, o elegí uno de tu cartera o de tu '
       + 'lista. Los últimos que miraste quedan al lado, a un toque.',
+    // El asesor en su nivel no tiene el filtro «Tu cartera» (GraficoTecnico.jsx).
+    libro: {
+      texto: 'Tocá el nombre y buscá por ticker o por nombre, o elegí uno de tu lista. Los '
+        + 'últimos que miraste quedan al lado, a un toque.',
+    },
   },
   {
     id: 'vista',
@@ -77,6 +88,7 @@ export const PASOS_TECNICO = [
   },
   {
     id: 'panorama',
+    fueraDelLibro: true,
     marca: 'tab-panorama',
     ruta: '/analisis-tecnico',
     busqueda: '?tab=panorama',
@@ -97,9 +109,16 @@ export const PASOS_TECNICO = [
     texto: 'Cada activo de tu cartera y de tu watchlist con su lectura: la tendencia de largo y '
       + 'mediano plazo, el impulso y la fuerza. Con el buscador de arriba sumás activos a tu '
       + 'watchlist ahí mismo.',
+    libro: {
+      titulo: 'Tu lista: lo que tienen tus clientes y lo que seguís',
+      texto: 'Cada activo que tienen tus clientes —con cuántos y quiénes— y cada uno de tu '
+        + 'watchlist, con su lectura: la tendencia de largo y mediano plazo, el impulso y la '
+        + 'fuerza. Con el buscador de arriba sumás activos a tu watchlist ahí mismo.',
+    },
   },
   {
     id: 'senales',
+    fueraDelLibro: true,
     marca: 'tab-senales',
     ruta: '/analisis-tecnico',
     busqueda: '?tab=senales',
@@ -139,6 +158,12 @@ export const PASOS_TECNICO = [
     texto: 'Te lleva a otra pantalla con hasta 4 activos juntos, todos arrancando en 100 el mismo '
       + 'día, para ver cuál se movió más. Si tenés activos, abre con algunos de los tuyos ya '
       + 'cargados.',
+    // urlDeCompararTuyos toma «lo que tenés» de Tu lista: en el libro, lo de los clientes.
+    libro: {
+      texto: 'Te lleva a otra pantalla con hasta 4 activos juntos, todos arrancando en 100 el mismo '
+        + 'día, para ver cuál se movió más. Abre con algunos de los activos de tus clientes ya '
+        + 'cargados.',
+    },
   },
   {
     id: 'pronto',
@@ -151,3 +176,9 @@ export const PASOS_TECNICO = [
     texto: 'Mercado es la parte que estamos armando para esta pantalla. Todavía no se puede abrir.',
   },
 ]
+
+/** Los pasos para cada uno: el asesor en su nivel (`modoLibro`), sin los de las
+ *  pestañas que no tiene (`fueraDelLibro`). Los textos de su caso (`libro`) los
+ *  pone Tour.jsx. */
+const SIN_LOS_DE_TU_PLATA = PASOS_TECNICO.filter(p => !p.fueraDelLibro)
+export const pasosTecnicoPara = (modoLibro = false) => (modoLibro ? SIN_LOS_DE_TU_PLATA : PASOS_TECNICO)

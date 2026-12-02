@@ -98,6 +98,30 @@ export const ASESOR_PROPIO = [
   { to: '/importar-historiales', label: 'Importar historiales', icon: Upload },
 ]
 
+// El Resumen de mercado del asesor en SU nivel vive en su propia dirección, no
+// en «/». «/» es la puerta de entrada de la app —el login, el logo, el ícono
+// instalado en el celular (site.webmanifest), cualquier dirección que no
+// existe— y para el asesor esa puerta lleva a su Dashboard (App.jsx,
+// AdvisorLandingRedirect; decisión de Nico, 02/12/2026). Si el menú le
+// ofreciera «/», tocar «Resumen» lo devolvería al Dashboard. Es la misma
+// pantalla (App.jsx monta Home en las dos).
+export const RESUMEN_DEL_ASESOR = '/mercado'
+
+// «Análisis de mercado» del asesor en su nivel (pedido de Nico, 02/12/2026: en
+// julio se escondió junto con Tu Cartera y desde entonces se sumó el análisis
+// técnico, el backtesting y el resumen del mercado). El mismo grupo de GROUPS,
+// con dos diferencias: sin lo que ya está arriba en ASESOR_PROPIO (Novedades:
+// la suya habla de los activos de sus clientes, pages/AdvisorNovedades.jsx) y
+// con el Resumen en RESUMEN_DEL_ASESOR. Sale de GROUPS para que una pantalla
+// que se agregue al grupo le aparezca también al asesor.
+const MERCADO = GROUPS.find(g => g.id === 'mercado')
+const MERCADO_DEL_ASESOR = {
+  ...MERCADO,
+  items: MERCADO.items
+    .filter(i => !ASESOR_PROPIO.some(a => a.to === i.to))
+    .map(i => (i.to === '/' ? { ...i, to: RESUMEN_DEL_ASESOR } : i)),
+}
+
 // El pie del menú: utilidades de la cuenta. Admin, sólo para is_admin.
 export const UTILIDADES = [
   { to: '/admin',  label: 'Admin',         icon: Shield,   soloAdmin: true },
@@ -108,9 +132,11 @@ export const UTILIDADES = [
 // Qué ve cada uno. El asesor EN SU PROPIO NIVEL (sin haber entrado a la cuenta
 // de un cliente) no tiene cartera propia — decisión de producto: si quiere
 // invertir él, se agrega como su propio cliente, no mezcla cuenta de trabajo
-// con personal. Tu Cartera/Análisis/Mercado + los sueltos asumen una cartera
-// cargada → no aplican. Adentro de un cliente (clientCtx activo) es SU
-// cartera → todo vuelve a mostrarse. El asesor SÍ ve Alertas a su nivel
+// con personal. Tu Cartera y Salud de cartera asumen una cartera cargada → no
+// aplican. Análisis de mercado SÍ (desde el 02/12/2026, MERCADO_DEL_ASESOR):
+// mirar el mercado no necesita cartera, y «Tu lista» del análisis técnico le
+// muestra lo que tienen sus clientes. Adentro de un cliente (clientCtx activo)
+// es SU cartera → todo vuelve a mostrarse. El asesor SÍ ve Alertas a su nivel
 // (brief del libro + avisos de sus clientes); Importar no.
 //
 // "Clientes" es sólo del plan Asesor de verdad (mismo predicado que el gate de
@@ -122,7 +148,7 @@ export function menuVisible({ user, clientCtx } = {}) {
   return {
     isAdvisor,
     atOwnLevel,
-    groups: atOwnLevel ? [] : GROUPS,
+    groups: atOwnLevel ? [MERCADO_DEL_ASESOR] : GROUPS,
     loose,
     // Lo que va adentro del botón Registrar (compu y celular), o null.
     importar: loose.find(i => i.enRegistrar) || null,

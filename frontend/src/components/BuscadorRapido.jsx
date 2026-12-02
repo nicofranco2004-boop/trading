@@ -27,7 +27,7 @@ import { puedeChatLibre } from '../utils/chatLibre'
 import { muroTapaLaPantalla } from '../utils/muroDePlan'
 import { faltaConfigurar } from '../utils/bienvenidaObligatoria'
 import { api } from '../utils/api'
-import { pantallasVisibles, menuVisible, nombreDelCliente } from '../utils/navegacion'
+import { pantallasVisibles, menuVisible, nombreDelCliente, RESUMEN_DEL_ASESOR } from '../utils/navegacion'
 import { tickerName, POPULAR_TICKERS } from '../utils/tickers'
 import {
   resultadosDelBuscador, opcionesDeActivos, opcionesDeEmpresas, esAtajoBuscador, esMac, urlNuevaOperacion, claveDeActivos,
@@ -70,6 +70,9 @@ const CLAVES = {
   '/guia':             ['ayuda', 'manual', 'cómo'],
   '/admin':            ['administración'],
 }
+// El Resumen del asesor en su nivel es la misma pantalla que «/» en otra
+// dirección (utils/navegacion.js): se encuentra con las mismas palabras.
+CLAVES[RESUMEN_DEL_ASESOR] = CLAVES['/']
 // Lo que se ve al abrir, antes de escribir.
 const DE_ENTRADA = new Set(['/dashboard', '/posiciones', '/operaciones', '/', '/clientes', '/cobros'])
 
@@ -191,7 +194,7 @@ export default function BuscadorRapido({ abiertoAlInicio = false, consultaInicia
   // Las empresas que no tenés: la MISMA lista que ofrece el buscador propio de
   // Análisis fundamental (components/fundamentals/TickerSearch), que es la
   // pantalla que las abre. Otra lista ofrecería tickers que esa pantalla no.
-  const universo = useMemo(() => opcionesDeEmpresas(POPULAR_TICKERS, { asesorEnSuNivel: atOwnLevel }), [atOwnLevel])
+  const universo = useMemo(() => opcionesDeEmpresas(POPULAR_TICKERS), [])
 
   const opciones = useMemo(() => {
     const pantallas = pantallasVisibles({ user, clientCtx }).map(p => ({

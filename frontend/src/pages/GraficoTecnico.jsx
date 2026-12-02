@@ -41,14 +41,16 @@ import { useListaDelGrafico } from '../hooks/useListaDelGrafico'
 import AssetTypeBadge from '../components/AssetTypeBadge'
 import Skeleton from '../components/Skeleton'
 import { useAdvisorContext } from '../contexts/AdvisorContext'
+import { useAsesorEnSuNivel } from '../hooks/useAsesorEnSuNivel'
 import { useActivoDelGrafico } from '../hooks/useActivoDelGrafico'
 import { useFichaDelActivo } from '../hooks/useFichaDelActivo'
 import { api } from '../utils/api'
 import { urlDeActivo } from '../utils/buscadorRapido'
 import { nombreDelCliente } from '../utils/navegacion'
 import {
-  FILTROS, activoValido, avisoDelBuscador, motivoDeLaFalla, opcionesDelBuscador,
+  activoValido, avisoDelBuscador, filtrosDelBuscador, motivoDeLaFalla, opcionesDelBuscador,
 } from '../utils/graficoTecnico'
+import { cuantosClientes } from '../utils/listaTecnica'
 
 // Cuántos de los últimos que miraste van al lado del botón (el resto, en el buscador).
 const CHIPS = 3
@@ -62,6 +64,9 @@ const PIE_DEL_GRAFICO = 'Al cambiar de activo, tus dibujos del que estabas queda
 export default function GraficoTecnico({ lista = null }) {
   const { clientCtx } = useAdvisorContext()
   const cliente = nombreDelCliente(clientCtx)
+  // El asesor en su nivel: sin cartera propia (la lista del costado no ofrece
+  // «Cartera»; lo de sus clientes está en Tu lista).
+  const libro = useAsesorEnSuNivel()
   // El activo abierto, el mismo que el de Backtesting (hooks/useActivoDelGrafico).
   const { activo, setActivo, recientes, enfocar, elegir, abierto } = useActivoDelGrafico()
   const datos = useListaDelGrafico(lista)
@@ -88,13 +93,13 @@ export default function GraficoTecnico({ lista = null }) {
     <div className="flex flex-col gap-2">
       {/* Se arma de nuevo con cada activo (`key`): el botón nuevo toma el foco. */}
       <Encabezado key={activo} activo={activo} recientes={recientes} cliente={cliente} enfocar={enfocar} onElegir={elegir}
-        extra={<BotonDeLaLista abierta={vista.abierta} onAlternar={alternarLista} />} />
+        lista={lista} extra={<BotonDeLaLista abierta={vista.abierta} onAlternar={alternarLista} />} />
       <div ref={filaDelGrafico} className="flex items-stretch gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
           <GraficoDe key={activo} activo={activo} onTuyo={(s) => setActivo(s)} onAbierto={abierto} onFicha={onFicha} />
         </div>
         <ListaDelGrafico datos={datos} activo={activo} onElegir={elegir} deLaFicha={deLaFicha} vista={vista}
-          cliente={cliente} recientes={recientes} />
+          cliente={cliente} recientes={recientes} libro={libro} />
       </div>
     </div>
   )
@@ -143,8 +148,10 @@ function Cargando() {
 // Arriba del gráfico: el activo (abre el buscador), los últimos que miraste y
 // la ficha completa. Lo usa también la pestaña «Backtesting» (pages/Backtesting.jsx),
 // con su propio `pie` del buscador (null: sin pie). `extra`: lo que va al final
-// del renglón (en el Gráfico, el botón «Tu lista» del celular).
-export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie = PIE_DEL_GRAFICO, extra = null }) {
+// del renglón (en el Gráfico, el botón «Tu lista» del celular). `lista`: la de
+// la página (useListaTecnica), de donde el buscador del asesor en su nivel saca
+// lo de sus clientes.
+export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie = PIE_DEL_GRAFICO, extra = null, lista = null }) {
   const [abierto, setAbierto] = useState(false)
   const caja = useRef(null)
   const boton = useRef(null)
@@ -177,7 +184,7 @@ export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie 
       <Link to={urlDeActivo(activo)} className="text-[13px] font-medium text-data-violet hover:underline px-1">Ver ficha →</Link>
       {extra}
       {abierto && (
-        <Buscador activo={activo} recientes={recientes} cliente={cliente} caja={caja} pie={pie}
+        <Buscador activo={activo} recientes={recientes} cliente={cliente} caja={caja} pie={pie} lista={lista}
           onCerrar={cerrar}
           onElegir={(s) => { cerrar(); onElegir(s) }} />
       )}
@@ -188,7 +195,20 @@ export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie 
 // El buscador. No dice cuántos dibujos hay en cada activo: contados de la copia
 // del navegador, en una compu compartida mostraba los de la persona anterior
 // (auditoría 30/10; hoy esa copia va a nombre de su dueño, utils/dibujos.js).
-function Buscador({ activo, recientes, cliente, caja, pie, onCerrar, onElegir }) {
+function Buscador({ activo, recientes, cliente, caja, pie, lista: deLaPagina, onCerrar, onElegir }) {
+  // El asesor en su nivel no tiene cartera propia: en lugar de «Tu cartera»,
+  // «De tus clientes» (Nico, 02/12/2026). Lo de sus clientes NO se pide acá:
+  // son las `tenencias` de la lista de la página (useListaTecnica, el MISMO
+  // pedido de «Tu lista», que el servidor arma con el libro del asesor), así
+  // que el buscador y «Tu lista» muestran lo mismo. Sin la lista de la página
+  // (otra pantalla que monte el buscador suelto), sin ese filtro.
+  const libro = useAsesorEnSuNivel()
+  const conClientes = libro && !!deLaPagina
+  const filtros = filtrosDelBuscador({ libro, cliente }).filter(f => f.id !== 'cartera' || !libro || conClientes)
+  const clientes = conClientes ? deLaPagina.tenencias : null
+  const deTusClientes = !conClientes ? null
+    : deLaPagina.error ? { estado: 'error', motivo: 'no llegó «Tu lista» de Análisis técnico' }
+      : deLaPagina.cargando ? { estado: 'cargando' } : { estado: 'listo' }
   const [consulta, setConsulta] = useState('')
   const [filtro, setFiltro] = useState('todo')
   const [marcado, setMarcado] = useState(0)
@@ -228,10 +248,10 @@ function Buscador({ activo, recientes, cliente, caja, pie, onCerrar, onElegir })
           if (vivo) setEstado(e => ({ ...e, [que]: { estado: 'error', motivo: motivoDeLaFalla(err) } }))
         })
     }
-    pedir('cartera', '/positions', r => r)
+    if (!conClientes) pedir('cartera', '/positions', r => r)
     pedir('lista', '/watchlist', r => r?.items)
     return () => { vivo = false; relojes.forEach(clearTimeout) }
-  }, [vuelta])
+  }, [vuelta, conClientes])
   useEffect(() => { campo.current?.focus?.() }, [])
 
   // Tocar afuera cierra.
@@ -242,12 +262,18 @@ function Buscador({ activo, recientes, cliente, caja, pie, onCerrar, onElegir })
   }, [caja, onCerrar])
 
   const secciones = useMemo(
-    () => opcionesDelBuscador({ consulta, filtro, recientes, cliente, ...datos }),
-    [consulta, filtro, recientes, cliente, datos])
+    () => opcionesDelBuscador({ consulta, filtro, recientes, cliente, ...datos, clientes }),
+    [consulta, filtro, recientes, cliente, datos, clientes])
   const filas = secciones.flatMap(s => s.filas)
   const aviso = avisoDelBuscador({
     consulta, filtro, secciones, cliente, ...estado, posiciones: datos.posiciones, seguidos: datos.lista,
+    clientes, ...(deTusClientes ? { cartera: deTusClientes } : {}),
   })
+  // «Reintentar»: lo que falló. Lo de los clientes es el pedido de la página.
+  const reintentar = () => {
+    setVuelta(v => v + 1)
+    if (deTusClientes?.estado === 'error') deLaPagina.reintentar?.()
+  }
   useEffect(() => { setMarcado(0) }, [consulta, filtro])
   // La opción marcada con las flechas, siempre a la vista.
   const lista = useRef(null)
@@ -293,11 +319,11 @@ function Buscador({ activo, recientes, cliente, caja, pie, onCerrar, onElegir })
         </button>
       </div>
       <div className="flex gap-1.5 px-3.5 py-2 border-b border-line overflow-x-auto scrollbar-none" role="group" aria-label="Qué mostrar">
-        {FILTROS.map(f => (
+        {filtros.map(f => (
           <button key={f.id} type="button" onClick={() => setFiltro(f.id)} aria-pressed={filtro === f.id}
             className={`shrink-0 min-h-9 sm:min-h-7 px-2.5 rounded-full border text-[12.5px] font-medium whitespace-nowrap transition-colors ${
               filtro === f.id ? 'border-rendi-accent bg-rendi-accent/15 text-ink-0' : 'border-line text-ink-1 hover:text-ink-0'}`}>
-            {cliente && f.id === 'cartera' ? 'Cartera' : cliente && f.id === 'lista' ? 'Lista' : f.label}
+            {f.label}
           </button>
         ))}
       </div>
@@ -308,7 +334,7 @@ function Buscador({ activo, recientes, cliente, caja, pie, onCerrar, onElegir })
             {aviso.reintentar && (
               // El botón desaparece al tocarlo: el foco vuelve al campo (si
               // no, Esc y las flechas dejaban de andar).
-              <button type="button" onClick={() => { setVuelta(v => v + 1); campo.current?.focus?.() }}
+              <button type="button" onClick={() => { reintentar(); campo.current?.focus?.() }}
                 className="ml-1.5 inline-flex items-center min-h-10 sm:min-h-0 font-medium text-data-violet hover:underline">
                 Reintentar
               </button>
@@ -337,6 +363,9 @@ function Buscador({ activo, recientes, cliente, caja, pie, onCerrar, onElegir })
                   <span className="flex-1 min-w-0 text-[13px] text-ink-1 truncate">
                     {f.origen === 'escrito' ? `Abrir «${f.simbolo}»` : f.nombre || ''}
                   </span>
+                  {f.clientes?.length > 0 && (
+                    <span title={f.clientes.join(', ')} className="shrink-0 text-[12px] text-ink-2">{cuantosClientes(f.clientes)}</span>
+                  )}
                   {f.origen !== 'escrito' && <AssetTypeBadge type={f.tipo} />}
                   {f.simbolo === activo && <span className="shrink-0 text-[12px] text-ink-2">abierto</span>}
                 </button>

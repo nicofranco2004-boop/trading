@@ -78,6 +78,7 @@ import { useCoachDrawer } from '../../contexts/CoachDrawerContext'
 import { isAIDiscovered, AI_DISCOVERY_KEY } from '../ai/AIDiscoveryBanner'
 import { isPositionsDiscovered, POSITIONS_DISCOVERED_KEY } from '../../utils/positionsDiscovered'
 import { useAdvisorContext } from '../../contexts/AdvisorContext'
+import { useAsesorEnSuNivel } from '../../hooks/useAsesorEnSuNivel'
 import { usePushNotifications } from '../../hooks/usePushNotifications'
 import { yaInstalada, esCelular, plataformaDe, instalarAhora, useHayInstalador } from '../../utils/instalarApp'
 import { MENSAJE_FALLA, textoSinPush } from '../../utils/notificaciones'
@@ -116,6 +117,7 @@ const GRUPOS = [
 
 export default function OnboardingChecklist({ onDecidida, aLaVista = true } = {}) {
   const { clientCtx } = useAdvisorContext()
+  const libro = useAsesorEnSuNivel()
   const navigate = useNavigate()
   const location = useLocation()
   const coachDrawer = useCoachDrawer()
@@ -353,7 +355,10 @@ export default function OnboardingChecklist({ onDecidida, aLaVista = true } = {}
       cta: 'Hacer quiz',
       onClick: () => navigate('/perfil-inversor'),
     },
-  ]
+  // El asesor en su nivel ve el Resumen desde el 02/12/2026 y no tiene cartera
+  // propia: sin «Para tener tu cartera bien» (importar, posiciones, la IA sobre
+  // tu cartera, tu perfil); «Para tener Rendi a mano» le sirve igual.
+  ].filter((it) => !libro || it.grupo !== 'cartera')
 
   const doneCount = items.filter((it) => it.done).length
   const ahora = Date.now()

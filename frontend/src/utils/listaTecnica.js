@@ -13,6 +13,10 @@
 //     el 12 % de Señales.
 //   · el ÚLTIMO CAMBIO lo cuenta el servidor con `cambios_desde`, la cuenta
 //     única de «qué cambió esta semana».
+//   · Para el ASESOR EN SU NIVEL (sin haber entrado a un cliente), «lo que
+//     tenés» es lo que tienen sus clientes: cada tenencia trae `clientes` (sus
+//     nombres) en vez de un peso (02/12/2026). Las palabras de ese caso, en
+//     PALABRAS_DEL_LIBRO.
 // Ninguna palabra habla del futuro ni dice qué hacer: describe cómo se movió.
 
 import { inferType, CRYPTO, STOCKS_US, ETFS, INDICES, CEDEARS_LIST, ARG_LIDER, ARG_GENERAL } from './tickers'
@@ -191,6 +195,8 @@ export function filasDeLaLista({ tenencias = [], seguidos = [], indice, hoy = ho
     if (!asset) continue
     armar(clave(asset, t.local), {
       nombre: fciLabel(asset), ruta: asset, tenes: true, peso: (t.peso || 0) * 100,
+      // Del libro del asesor: quiénes de sus clientes lo tienen (si no, null).
+      clientes: Array.isArray(t.clientes) ? t.clientes : null,
       p: { asset, asset_type: t.tipo || null },
     })
   }
@@ -248,11 +254,34 @@ export const ORDENES = [
   { id: 'cambio', label: 'Cambio más reciente', valor: f => f.cambio?.fecha ?? null, desc: true },
   { id: 'fuerza', label: 'Impulso (RSI)', valor: f => f.rsi?.rsi ?? null, desc: true },
   { id: 'maximo', label: 'Desde el máximo', valor: f => f.desdeMax?.pct ?? null, desc: true },
-  { id: 'peso', label: 'Mayor peso en tu cartera', conOjito: 'Tu cartera primero', valor: f => (f.tenes ? f.peso : null), desc: true },
+  // En el libro del asesor no hay un peso: cuenta en cuántos clientes está.
+  { id: 'peso', label: 'Mayor peso en tu cartera', conOjito: 'Tu cartera primero', valor: f => (!f.tenes ? null : f.clientes ? f.clientes.length : f.peso), desc: true },
 ]
 
-/** El nombre de un orden en el «Ordenar por», con o sin el ojito. */
-export const nombreDelOrden = (o, oculto = false) => (oculto && o.conOjito) || o.label
+/** Lo que la lista dice distinto para el asesor en su nivel, donde «lo que
+ *  tenés» es lo que tienen sus clientes (`libro`). Un lugar solo: lo leen los
+ *  filtros, el orden, la tabla, las tarjetas y el buscador de Tu lista. */
+export const PALABRAS_DEL_LIBRO = {
+  filtro: 'Tus clientes',
+  orden: 'En más clientes',
+  columna: '¿Quién lo tiene?',
+  seccion: 'De tus clientes',
+  yaEsta: 'Lo tiene un cliente',
+}
+
+/** El nombre de un filtro de Tu lista (el de «lo que tenés» cambia en el libro). */
+export const nombreDelFiltro = (f, libro = false) => (libro && f.id === 'tenes' ? PALABRAS_DEL_LIBRO.filtro : f.label)
+
+/** El nombre de un orden en el «Ordenar por», con o sin el ojito. En el libro
+ *  del asesor, «por peso» es «en más clientes» (no es plata: el ojito no cambia). */
+export const nombreDelOrden = (o, oculto = false, libro = false) =>
+  (libro && o.id === 'peso' ? PALABRAS_DEL_LIBRO.orden : (oculto && o.conOjito) || o.label)
+
+/** «1 cliente», «3 clientes»: cuántos clientes del asesor tienen un activo. */
+export function cuantosClientes(clientes) {
+  const n = clientes?.length || 0
+  return n === 1 ? '1 cliente' : `${n} clientes`
+}
 
 /**
  * Ordena por `por` (un id de ORDENES). `desc` null = el sentido de entrada de
@@ -265,7 +294,9 @@ export const nombreDelOrden = (o, oculto = false) => (oculto && o.conOjito) || o
  */
 export function ordenarFilas(filas, por = 'cambio', desc = null, oculto = false) {
   const o = ORDENES.find(x => x.id === por) || ORDENES[0]
-  if (oculto && o.id === 'peso') {
+  // En el libro del asesor el orden es por cuántos clientes lo tienen, que no
+  // es plata: el ojito no lo cambia.
+  if (oculto && o.id === 'peso' && !filas.some(f => f.clientes)) {
     return ordenConElOjito(filas, true, { nombre: f => f.nombre, antes: (a, b) => Number(!!b.tenes) - Number(!!a.tenes) })
   }
   const bajando = desc ?? o.desc

@@ -28,9 +28,13 @@ describe('⌘K abierto', () => {
   it('a un usuario común le ofrece el gráfico de lo que no tiene (su ficha)', () => {
     expect(buscar('apple', { tier: 'pro' })).toContain('Ver el gráfico')
   })
-  it('al asesor en su nivel, no (no tiene cartera propia); adentro de un cliente, sí', () => {
-    expect(buscar('apple', { tier: 'advisor' })).not.toContain('Ver el gráfico')
+  it('al asesor en su nivel también (tiene Análisis de mercado desde el 02/12/2026), y adentro de un cliente', () => {
+    expect(buscar('apple', { tier: 'advisor' })).toContain('Ver el gráfico')
     expect(buscar('apple', { tier: 'advisor' }, { id: 7, label: 'Ana' })).toContain('Ver el gráfico')
+  })
+  it('al asesor en su nivel le ofrece el Resumen de mercado en su dirección (no «/», que lo lleva al Dashboard)', () => {
+    const html = buscar('mercado', { tier: 'advisor' })
+    expect(html).toContain('Resumen')
   })
   it('«calidad» sigue encontrando Análisis fundamental (se llamaba «Calidad de cartera»)', () => {
     const html = buscar('calidad', { tier: 'pro' })

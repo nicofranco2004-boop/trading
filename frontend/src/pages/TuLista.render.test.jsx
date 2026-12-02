@@ -193,3 +193,51 @@ describe('Tu lista: las tarjetas', () => {
     expect(t).toContain('No es una recomendación de compra ni de venta.')
   })
 })
+
+// El asesor en su nivel (02/12/2026): «lo que tenés» es lo que tienen sus
+// clientes. El servidor manda cada tenencia con `clientes` (sus nombres) y sin
+// peso: la lista dice cuántos y quiénes, nunca «tu cartera» ni un %.
+describe('Tu lista del asesor en su nivel: lo de sus clientes', () => {
+  const DEL_LIBRO = [
+    { asset: 'GGAL', local: true, peso: null, tipo: null, clientes: ['Ana Gómez', 'Carla Ruiz'] },
+    { asset: 'MELI', local: false, peso: null, tipo: null, clientes: ['Bruno Díaz'] },
+  ]
+  const delLibro = filasDeLaLista({
+    tenencias: DEL_LIBRO, seguidos: [{ symbol: 'TSLA' }],
+    indice: indexarLecturas([lec('GGAL', true), lec('MELI', false), lec('TSLA', false)]),
+  })
+  const libro = (vista = 'tabla', oculto = false) => renderToStaticMarkup(
+    <MemoryRouter><ListaTecnica filas={delLibro} vista={vista} oculto={oculto} libro /></MemoryRouter>,
+  )
+
+  it('la tabla dice cuántos clientes lo tienen y quiénes', () => {
+    const t = texto(libro())
+    expect(t).toContain('¿Quién lo tiene?')
+    expect(t).toContain('2 clientes')
+    expect(t).toContain('Ana Gómez, Carla Ruiz')
+    expect(t).toContain('1 cliente')
+    expect(t).toContain('Tus clientes · 2')
+    expect(t).toContain('En más clientes')
+    expect(t).not.toMatch(/tu cartera/i)
+  })
+  it('las tarjetas van en «De tus clientes», con cuántos en la pastilla', () => {
+    const t = texto(libro('tarjetas'))
+    expect(t).toContain('De tus clientes')
+    expect(t).toContain('En tu watchlist')
+    expect(t).toContain('2 clientes')
+    expect(t).not.toMatch(/tu cartera/i)
+    // Sin la pestaña Señales (mide tu plata), la franja no la ofrece.
+    expect(t).not.toContain('Ver las señales')
+  })
+  it('«por peso» ordena por cuántos clientes lo tienen, también con el ojito', async () => {
+    const { ordenarFilas } = await import('../utils/listaTecnica')
+    for (const oculto of [false, true]) {
+      const orden = ordenarFilas(delLibro, 'peso', null, oculto).map(f => f.asset)
+      expect(orden.slice(0, 2), String(oculto)).toEqual(['GGAL', 'MELI'])
+    }
+  })
+  it('sin `libro`, la misma lista de siempre dice «tu cartera»', () => {
+    expect(texto(dibujar())).toContain('Tu cartera · 2')
+  })
+})
+

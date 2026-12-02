@@ -21,6 +21,7 @@ import SearchOverlay from '../components/fundamentals/SearchOverlay'
 import { buscadorAbierto } from '../components/BuscadorRapido'
 import { esAtajoBuscador, esMac } from '../utils/buscadorRapido'
 import useWatchlist from '../components/fundamentals/useWatchlist'
+import { useAsesorEnSuNivel } from '../hooks/useAsesorEnSuNivel'
 
 const CompareView = lazy(() => import('../components/fundamentals/CompareView'))
 
@@ -38,6 +39,8 @@ export default function Fundamentals() {
   // Cuando se abre el buscador para COMPARAR desde una ficha, guardamos el ticker
   // base; al elegir el segundo, vamos directo a la comparación.
   const [compareFrom, setCompareFrom] = useState(null)
+  // El asesor en su nivel no tiene cartera propia (02/12/2026).
+  const libro = useAsesorEnSuNivel()
 
   const ticker = (searchParams.get('ticker') || '').toUpperCase()
   const cmpTickers = parseCmp(searchParams.get('cmp'))
@@ -116,7 +119,9 @@ export default function Fundamentals() {
       <PageHeader
         eyebrow="Análisis de mercado"
         title="Análisis fundamental"
-        subtitle="Qué tan sólidas son las empresas detrás de tus acciones y CEDEARs, y si el precio de hoy las acompaña."
+        subtitle={libro
+          ? 'Qué tan sólidas son las empresas que seguís o buscás, y si el precio de hoy las acompaña.'
+          : 'Qué tan sólidas son las empresas detrás de tus acciones y CEDEARs, y si el precio de hoy las acompaña.'}
       />
 
       {/* Barra de acción: volver (en detalle/compare) + buscar (siempre). Sin pestañas. */}
@@ -128,7 +133,7 @@ export default function Fundamentals() {
               onClick={goHome}
               className="inline-flex items-center gap-1.5 text-sm text-ink-2 hover:text-ink-0 transition-colors"
             >
-              <ChevronLeft size={16} strokeWidth={2} /> Tu cartera
+              <ChevronLeft size={16} strokeWidth={2} /> {libro ? 'Volver' : 'Tu cartera'}
             </button>
           )}
         </div>

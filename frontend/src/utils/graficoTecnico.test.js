@@ -3,7 +3,8 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { instalarNavegadorMinimo } from '../testing/navegadorMinimo'
 import {
-  ACTIVO_DE_ENTRADA, RECIENTES_MAXIMOS, activoDeEntrada, activoValido, avisoDelBuscador, guardado, opcionesDelBuscador, recordar, tuyos,
+  ACTIVO_DE_ENTRADA, RECIENTES_MAXIMOS, activoDeEntrada, activoValido, avisoDelBuscador, deTusClientes, filtrosDelBuscador,
+  guardado, opcionesDelBuscador, recordar, tuyos,
 } from './graficoTecnico'
 // La regla del dueño (la persona y la cuenta de la pestaña): se registra al cargarse.
 import './duenoDeLaPestana'
@@ -224,5 +225,66 @@ describe('el aviso del buscador (02/11: «Tu cartera» vacía sin decir por qué
     expect(aviso([], [], 'lista').texto).toBe('Tu lista está vacía.')
     expect(aviso([nvda], [{ symbol: 'NVDA' }], 'lista').texto).toBe('Lo de tu lista ya está en tu cartera.')
     expect(aviso([], [{ symbol: 'una empresa' }], 'lista').texto).toBe('Tu lista no tiene activos con gráfico.')
+  })
+})
+
+// ─── El asesor en su nivel: «De tus clientes» (Nico, 02/12/2026) ────────────
+// Lo de sus clientes son las `tenencias` del libro que manda el servidor
+// (POST /api/tecnico/lista). Ésta es la forma que fija
+// backend/tests/test_lista_tecnica.py (ListaTecnicaDelAsesorTest): GGAL de Ana
+// y Bruno (la de BYMA), el CEDEAR AAPL de Ana y el bono AL30 de Ana.
+const DEL_LIBRO = [
+  { asset: 'GGAL', local: true, peso: null, tipo: 'ACCION', clientes: ['Ana', 'Bruno'] },
+  { asset: 'AAPL', local: false, peso: null, tipo: 'CEDEAR', clientes: ['Ana'] },
+  { asset: 'AL30', local: false, peso: null, tipo: 'BONO', clientes: ['Ana'] },
+]
+
+describe('el buscador del asesor en su nivel: «De tus clientes»', () => {
+  it('el filtro se llama «De tus clientes»; adentro de un cliente, «Cartera» y «Lista»; para los demás, como siempre', () => {
+    const nombres = (x) => filtrosDelBuscador(x).map(f => f.label)
+    expect(nombres({ libro: true })).toContain('De tus clientes')
+    expect(nombres({ libro: true })).not.toContain('Tu cartera')
+    expect(nombres({ cliente: 'Ana' }).slice(1, 3)).toEqual(['Cartera', 'Lista'])
+    expect(nombres({}).slice(1, 3)).toEqual(['Tu cartera', 'Tu lista'])
+  })
+
+  it('lo de sus clientes, en el orden del servidor, con quiénes lo tienen; el bono no (no tiene gráfico)', () => {
+    const filas = deTusClientes(DEL_LIBRO)
+    expect(filas.map(f => [f.simbolo, f.tipo, f.clientes])).toEqual([
+      ['GGAL', 'stock_ar', ['Ana', 'Bruno']],
+      ['AAPL', 'cedear', ['Ana']],
+    ])
+    // Un fondo tampoco; lo que no tiene forma de ticker, tampoco.
+    expect(deTusClientes([{ asset: 'FCI:Balanz Ahorro', local: false, tipo: 'FUND', clientes: ['Ana'] },
+      { asset: 'una empresa', local: false, tipo: null, clientes: ['Ana'] }])).toEqual([])
+  })
+
+  it('sin nada escrito, la sección «De tus clientes» y no las posiciones propias del asesor', () => {
+    const secciones = opcionesDelBuscador({
+      filtro: 'cartera', clientes: DEL_LIBRO,
+      posiciones: [{ asset: 'NVDA', asset_type: 'STOCK', broker: 'Schwab' }],
+    })
+    expect(secciones.map(s => s.titulo)).toEqual(['De tus clientes'])
+    expect(secciones[0].filas.map(f => f.simbolo)).toEqual(['GGAL', 'AAPL'])
+  })
+
+  it('con algo escrito, lo de sus clientes primero; lo que sigue y ya tiene un cliente no se repite', () => {
+    const secciones = opcionesDelBuscador({ consulta: 'gg', clientes: DEL_LIBRO, lista: [{ symbol: 'GGAL.BA' }] })
+    const filas = secciones[0].filas
+    expect(filas[0]).toMatchObject({ simbolo: 'GGAL', origen: 'cartera', clientes: ['Ana', 'Bruno'] })
+    expect(filas.filter(f => f.simbolo === 'GGAL.BA')).toEqual([])
+  })
+
+  it('el aviso habla de sus clientes, no de «tu cartera»', () => {
+    const aviso = (x) => avisoDelBuscador({ filtro: 'cartera', clientes: DEL_LIBRO, lista: { estado: 'listo' }, ...x })
+    expect(aviso({ cartera: { estado: 'cargando' } }).texto).toBe('Trayendo lo de tus clientes…')
+    expect(aviso({ cartera: { estado: 'error', motivo: 'no llegó' } }).texto).toBe('No pudimos traer lo de tus clientes.')
+    // Llegó y no hay nada con gráfico: sin clientes con activos, o sólo bonos y fondos.
+    expect(aviso({ cartera: { estado: 'listo' }, clientes: [] }).texto).toBe('Tus clientes todavía no tienen activos cargados.')
+    expect(aviso({ cartera: { estado: 'listo' }, clientes: [DEL_LIBRO[2]] }).texto)
+      .toBe('Lo que tienen tus clientes no tiene gráfico: los bonos y los fondos no tienen.')
+    // «Tu lista» con todo lo que sigue ya en un cliente.
+    expect(avisoDelBuscador({ filtro: 'lista', clientes: DEL_LIBRO, lista: { estado: 'listo' }, cartera: { estado: 'listo' },
+      seguidos: [{ symbol: 'GGAL' }] }).texto).toBe('Lo que seguís ya lo tiene alguno de tus clientes.')
   })
 })

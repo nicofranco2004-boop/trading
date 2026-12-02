@@ -23,7 +23,7 @@ import { usePushNotifications } from '../hooks/usePushNotifications'
 import { useCoachDrawer } from '../contexts/CoachDrawerContext'
 import { useAdvisorContext } from '../contexts/AdvisorContext'
 import { useAlertsContext } from '../contexts/AlertsContext'
-import { menuVisible, pantallasVisibles, ASESOR_PROPIO, GROUPS, nombreDelCliente, sigueVigente } from '../utils/navegacion'
+import { menuVisible, pantallasVisibles, ASESOR_PROPIO, GROUPS, RESUMEN_DEL_ASESOR, nombreDelCliente, sigueVigente } from '../utils/navegacion'
 import { EtiquetaNuevo, EtiquetaBeta, FILA_RESALTADA } from '../components/EtiquetaMenu'
 import Panel from '../components/Panel'
 import MervallE from '../components/ai/MervallE'
@@ -84,6 +84,15 @@ const DEL_ASESOR = {
 }
 const ES_DEL_ASESOR = new Set(ASESOR_PROPIO.map(i => i.to))
 
+// «Análisis de mercado» del asesor en SU nivel (02/12/2026): va en su sección,
+// como en la compu, con la ayuda de su caso — no tiene cartera ni saldo propios,
+// y «Tu lista» del análisis técnico es lo que tienen sus clientes.
+const MERCADO_DEL_ASESOR = {
+  [RESUMEN_DEL_ASESOR]: { sub: 'Índices, mapa del mercado, lo que más se movió y noticias' },
+  '/analisis-tecnico':  { sub: 'Los activos de tus clientes y tu watchlist, con su análisis técnico' },
+  '/fundamentals':      { sub: 'Qué tan sólida es una empresa y si el precio la acompaña' },
+}
+
 // El pie del menú de la compu (`utilidades`: Admin, Guía, Configuración). En
 // el celular Admin va en su propia sección y las otras dos en "Cuenta", junto
 // a los botones que no son pantallas (Recomendaciones, tema, cerrar sesión).
@@ -108,9 +117,10 @@ export function seccionesDelMenuMas(pantallas, { atOwnLevel = false, cliente = n
   const nuevoHasta = new Map()
   for (const p of pantallas) {
     // En la compu, lo del asesor no tiene grupo (va arriba, suelto); lo que
-    // tiene grupo es de la cartera, aunque la misma ruta esté en su lista.
-    const delAsesor = atOwnLevel || (!p.grupo && ES_DEL_ASESOR.has(p.to))
-    const presentacion = delAsesor ? DEL_ASESOR : EN_EL_CELULAR
+    // tiene grupo es de un grupo del menú (la cartera, o Análisis de mercado,
+    // que el asesor en su nivel también ve), aunque la misma ruta esté en su lista.
+    const delAsesor = !p.grupo && (atOwnLevel || ES_DEL_ASESOR.has(p.to))
+    const presentacion = delAsesor ? DEL_ASESOR : atOwnLevel ? MERCADO_DEL_ASESOR : EN_EL_CELULAR
     const extra = presentacion[p.to] || {}
     const seccion = delAsesor ? PLAN_ASESOR
       : p.grupo ? (SECCION_DE_GRUPO[p.grupoId] || p.grupo)

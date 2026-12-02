@@ -61,15 +61,19 @@ import { esBeta } from '../utils/navegacion'
 import { EtiquetaBeta } from '../components/EtiquetaMenu'
 import { pedirTour } from '../components/tour/recorrido'
 import { ID_TOUR_TECNICO } from '../components/tour/TourTecnico'
+import { useAsesorEnSuNivel } from '../hooks/useAsesorEnSuNivel'
 
 // Las pestañas, en orden. `corto`: el nombre en el celular. `pronto`: todavía
 // no está (se ve, no se toca). `afuera`: lleva a otra pantalla (no se queda acá).
+// `deTuPlata`: mide TU plata (el % de tu cartera en tendencia alcista, el mapa
+// de tu cartera, lo que cambió en ella y el resumen de los sábados): el asesor
+// en su nivel no tiene cartera propia y no la ve (02/12/2026; `pestanasPara`).
 export const PESTANAS = [
   // Gráfico, la primera de la fila y la de entrada (Nico, 30/10).
   { id: 'grafico', label: 'Gráfico' },
-  { id: 'panorama', label: 'Panorama' },
+  { id: 'panorama', label: 'Panorama', deTuPlata: true },
   { id: 'lista', label: 'Tu lista' },
-  { id: 'senales', label: 'Señales de la semana', corto: 'Señales' },
+  { id: 'senales', label: 'Señales de la semana', corto: 'Señales', deTuPlata: true },
   // Anunciado como «Pronto» el 31/10; abierto el 04/11 (Nico).
   { id: 'backtesting', label: 'Backtesting' },
   { id: 'comparar', label: 'Comparar', afuera: true },
@@ -80,11 +84,16 @@ export const PESTANAS = [
  *  para la regla: la dirección, los links y el cambio de pestaña la leen acá. */
 export const DE_ENTRADA = 'grafico'
 
+/** Las pestañas que ve cada uno: el asesor en su nivel (`libro`), sin las que
+ *  miden tu plata. */
+export const pestanasPara = (libro = false) => (libro ? PESTANAS.filter(p => !p.deTuPlata) : PESTANAS)
+
 /** La pestaña de la dirección (?tab=…). Sin tab, una que no existe, una que
- *  todavía no está o una que lleva afuera: la de entrada. */
-export function pestanaDe(searchParams) {
+ *  todavía no está, una que lleva afuera o una que no es para vos (`libro`):
+ *  la de entrada. */
+export function pestanaDe(searchParams, libro = false) {
   const t = searchParams.get('tab')
-  const p = PESTANAS.find(x => x.id === t && !x.pronto && !x.afuera)
+  const p = pestanasPara(libro).find(x => x.id === t && !x.pronto && !x.afuera)
   return p ? p.id : DE_ENTRADA
 }
 
@@ -100,8 +109,8 @@ export function urlDeCompararTuyos(filas = [], oculto = false) {
 /** La dirección de una pestaña (la de entrada va sin ?tab). */
 export const urlDePestana = (id) => (id === DE_ENTRADA ? '/analisis-tecnico' : `/analisis-tecnico?tab=${id}`)
 
-function Pestanas({ activa, cuentas, onElegir }) {
-  const pronto = PESTANAS.filter(p => p.pronto)
+function Pestanas({ activa, cuentas, onElegir, pestanas = PESTANAS }) {
+  const pronto = pestanas.filter(p => p.pronto)
   // En el celular la fila se desliza de costado y las últimas no entran: la
   // abierta se trae a la vista (con ?tab=backtesting quedaba afuera, 04/11).
   // Otra vez cuando llegan los números de Tu lista y Señales: ensanchan las de
@@ -123,7 +132,7 @@ function Pestanas({ activa, cuentas, onElegir }) {
     <div className="flex items-center gap-3 mb-5 border-b border-line -mx-4 px-4 sm:mx-0 sm:px-0">
       <div ref={fila} role="tablist" aria-label="Partes del análisis técnico"
         className="flex items-center gap-0.5 sm:gap-1 min-w-0 overflow-x-auto overscroll-x-contain scrollbar-none">
-        {PESTANAS.filter(p => !p.pronto).map(p => {
+        {pestanas.filter(p => !p.pronto).map(p => {
           const on = activa === p.id
           const n = cuentas[p.id]
           return (
@@ -325,7 +334,11 @@ export default function AnalisisTecnico() {
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const { hidden } = usePrivacy()
-  const activa = pestanaDe(searchParams)
+  // El asesor en su nivel: Tu lista es lo de sus clientes y no hay pestañas
+  // de tu plata (Panorama, Señales).
+  const libro = useAsesorEnSuNivel()
+  const pestanas = pestanasPara(libro)
+  const activa = pestanaDe(searchParams, libro)
   // Sigue la watchlist: el buscador de «Tu lista» suma y el activo aparece.
   const lista = useListaTecnica({ seguirLaWatchlist: true })
   const semana = useTusSenales()
@@ -353,14 +366,14 @@ export default function AnalisisTecnico() {
         title={esBeta('/analisis-tecnico')
           ? <span className="inline-flex items-center gap-2.5">Análisis técnico{' '}<EtiquetaBeta className="tracking-normal" /></span>
           : 'Análisis técnico'}
-        subtitle="Cómo se están moviendo los precios de tus activos y de los de tu watchlist. En dólares, con el precio de cierre del último día de mercado."
+        subtitle={`Cómo se están moviendo los precios de ${libro ? 'los activos de tus clientes' : 'tus activos'} y de los de tu watchlist. En dólares, con el precio de cierre del último día de mercado.`}
         action={<ComoSeLee />} />
-      <Pestanas activa={activa} cuentas={cuentas} onElegir={elegir} />
+      <Pestanas activa={activa} cuentas={cuentas} onElegir={elegir} pestanas={pestanas} />
       <div role="tabpanel" id="analisis-tecnico-panel" aria-labelledby={`analisis-tecnico-tab-${activa}`}>
         {activa === 'panorama' && <Panorama lista={lista} filas={filas} semana={semana} hidden={hidden} onVer={ver} onPestana={elegir} />}
         {activa === 'lista' && <TuLista datos={lista} filas={filas} />}
         {activa === 'grafico' && <GraficoTecnico lista={lista} />}
-        {activa === 'backtesting' && <Backtesting />}
+        {activa === 'backtesting' && <Backtesting lista={lista} />}
         {activa === 'senales' && (
           <Senales semana={semana} hidden={hidden} filtro={filtro} onFiltro={setFiltro} onVer={ver} />
         )}

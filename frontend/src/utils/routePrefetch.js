@@ -13,8 +13,12 @@
 // varias veces sobre el mismo link. Si falla la red, se borra del set
 // para reintentar en el próximo hover.
 
+import { RESUMEN_DEL_ASESOR } from './navegacion'
+
 const importMap = {
   '/':                () => import('../pages/Home'),
+  // El Resumen del asesor en su nivel: la misma pantalla (utils/navegacion.js).
+  [RESUMEN_DEL_ASESOR]: () => import('../pages/Home'),
   // Wrappers del restructure 2026-05-27. /posiciones AHORA carga Cartera
   // (no Positions). /analisis es un wrapper nuevo. Las páginas internas
   // siguen siendo lazy-loaded por los wrappers, pero el hover sobre el
