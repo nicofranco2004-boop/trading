@@ -13,7 +13,7 @@
     "fork_viewport": 2,
     "fork_ternario": 0,
     "comentarios_fosiles": 0,
-    "color_a_mano": 78,
+    "color_a_mano": 79,
     "superficie_fija": 5,
     "mono_css": 3,
     "paginas_mobile": 3
@@ -193,6 +193,7 @@
       "src/components/profile/ProfileRadar.jsx": 1,
       "src/components/profile/ReturnGauge.jsx": 1,
       "src/contexts/ThemeContext.jsx": 1,
+      "src/pages/AdvisorDashboard.jsx": 1,
       "src/pages/Goals.jsx": 3,
       "src/pages/Insights.jsx": 5,
       "src/pages/PositionsMobile.jsx": 1,

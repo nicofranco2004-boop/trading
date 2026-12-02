@@ -188,7 +188,7 @@ def describe(rules: dict) -> str:
 
 # ─── Evaluación ───────────────────────────────────────────────────────────────
 
-def lotes_con_piso(conn, ids: list, valued: list, tc_mep: float) -> list:
+def lotes_con_piso(conn, ids: list, valued: list, tc_blue: float, tc_mep: float) -> list:
     """Una fila por LOTE abierto (no efectivo) de esos clientes, valuada a
     mercado cuando el motor del libro la pudo valuar y AL COSTO cuando no (el
     piso: una tenencia vale al menos lo que costó). `valued` es lo que devolvió
@@ -211,51 +211,62 @@ def lotes_con_piso(conn, ids: list, valued: list, tc_mep: float) -> list:
 
     `is_ar_market` de un lote valuado es el del motor; el de uno al costo sale
     de la MISMA regla (tipo CEDEAR, o broker en pesos o sub-cuenta «· USD» de
-    uno en pesos: `snapshots_job._broker_name_sets`)."""
+    uno en pesos: `snapshots_job._broker_name_sets`).
+
+    Cada valor de mercado se empareja con SU lote por el id de la posición
+    (`position_id`): por orden de lista, dos lotes del mismo activo en el mismo
+    broker podían cruzarse valor, tipo y mercado.
+
+    El costo de un lote sin cotización lo pasa a dólares el MOTOR
+    (`snapshots_job.position_cost_usd`), que decide por la moneda del LOTE: una
+    ON comprada en dólares dentro de un broker en pesos no se divide por el MEP,
+    y un lote comprado en pesos en una cuenta en dólares sí. Antes se decidía
+    por la moneda del broker (revisión de la tanda 1, 02/12: US$ 10.000 se leían
+    como US$ 7). Un lote cuyo broker ya no existe (borrado o renombrado sin
+    cascada) queda AFUERA, como en el motor: sin la moneda de la cuenta no hay
+    conversión que no sea un invento."""
     if not ids:
         return []
-    from snapshots_job import _broker_name_sets
+    from snapshots_job import _broker_name_sets, position_cost_usd
     ph = ",".join("?" * len(ids))
-    mkt = {}
-    for v in valued or []:
-        cid = v.get("client_uid")
-        asset = (v.get("asset") or "").upper()
-        if cid is not None and asset:
-            mkt.setdefault((cid, asset, v.get("broker")), []).append(v)
+    mkt = {v.get("position_id"): v for v in (valued or []) if v.get("position_id") is not None}
 
     brokers = {}
     for b in conn.execute(
             f"SELECT * FROM brokers WHERE user_id IN ({ph})", ids).fetchall():
         brokers.setdefault(b["user_id"], []).append(dict(b))
     mercados = {cid: _broker_name_sets(bs) for cid, bs in brokers.items()}
+    moneda_de = {(cid, b["name"]): b["currency"] for cid, bs in brokers.items() for b in bs}
 
     out = []
     for r in conn.execute(
-            f"""SELECT p.user_id u, p.broker, p.asset, p.asset_type, p.invested,
-                       p.commissions, COALESCE(b.currency,'ARS') bc
-                FROM positions p LEFT JOIN brokers b
-                  ON b.user_id=p.user_id AND b.name=p.broker
-                WHERE p.user_id IN ({ph}) AND COALESCE(p.is_cash,0)=0
-                ORDER BY p.id""", ids).fetchall():
-        cid = r["u"]
-        asset = (r["asset"] or "").upper()
+            f"""SELECT * FROM positions
+                WHERE user_id IN ({ph}) AND COALESCE(is_cash,0)=0
+                ORDER BY id""", ids).fetchall():
+        p = dict(r)
+        cid = p["user_id"]
+        asset = (p.get("asset") or "").upper()
         if not asset:
             continue
-        # Cada fila consume UN valor de mercado. Las que no tienen (el motor
-        # excluye lo que no puede valuar) caen al costo, que es el piso.
-        lots = mkt.get((cid, asset, r["broker"]))
-        if lots:
-            v = lots.pop()
+        bc = moneda_de.get((cid, p.get("broker")))
+        if bc is None:
+            continue   # broker huérfano: el motor tampoco lo valúa
+        v = mkt.get(p.get("id"))
+        if v is not None:
             val, is_ar, a_costo = float(v.get("value_usd") or 0), bool(v.get("is_ar_market")), False
         else:
-            cost = float(r["invested"] or 0) + float(r["commissions"] or 0)
-            val = cost / tc_mep if (r["bc"] == "ARS" and tc_mep) else cost
+            # Sin cotización: el costo es el piso, convertido por el motor.
+            try:
+                val = float(position_cost_usd(p, bc, tc_blue, tc_mep) or 0)
+            except Exception as ex:
+                log.warning("lotes_con_piso: costo del lote %s: %s", p.get("id"), ex)
+                continue
             ars_names, ar_usd_names = mercados.get(cid, (set(), set()))
-            is_ar = ((r["asset_type"] or "").upper() == "CEDEAR"
-                     or r["broker"] in ars_names or r["broker"] in ar_usd_names)
+            is_ar = ((p.get("asset_type") or "").upper() == "CEDEAR"
+                     or p.get("broker") in ars_names or p.get("broker") in ar_usd_names)
             a_costo = True
-        out.append({"client_uid": cid, "asset": asset, "asset_type": r["asset_type"],
-                    "broker": r["broker"], "broker_currency": r["bc"],
+        out.append({"client_uid": cid, "asset": asset, "asset_type": p.get("asset_type"),
+                    "broker": p.get("broker"), "broker_currency": bc,
                     "is_ar_market": is_ar, "value_usd": val, "a_costo": a_costo})
     return out
 
@@ -301,7 +312,7 @@ def client_profiles(conn, uid: int, price_cache: dict = None) -> dict:
     # cada fila multiplicaba la cartera por la cantidad de lotes — con 3
     # compras de AAPL, US$ 15.000 se leían como US$ 45.000 y el cliente
     # entraba a un grupo "más de US$ 20.000" que no le corresponde.
-    for lote in lotes_con_piso(conn, ids, valued, tc_mep):
+    for lote in lotes_con_piso(conn, ids, valued, tc_blue, tc_mep):
         p = prof.get(lote["client_uid"])
         if not p:
             continue

@@ -378,12 +378,25 @@ class ListaTecnicaDelAsesorTest(unittest.TestCase):
         self.assertIn(r.status_code, (200, 201), r.text)
         self._cargar("Ana", [("GGAL", "ACCION")])
         self._cargar("Bruno", [("GGAL", "ACCION")])
+        # Carla compró GGAL EN PESOS pero quedó guardado en una cuenta en dólares:
+        # se valúa por su .BA (la moneda del costo la decide el lote), y adentro de
+        # su cuenta se lee como BYMA. En el libro, igual (segunda revisión, 02/12).
+        h = self._en("Carla")
+        self.assertEqual(self.client.post("/api/brokers", json={"name": "Schwab", "currency": "USD"},
+                                          headers=h).status_code, 200)
+        with main.db_abierta() as conn:
+            conn.execute(
+                "INSERT INTO positions (user_id, broker, asset, quantity, invested, is_cash, currency) "
+                "VALUES (?,?,?,?,?,0,'ARS')", (self.clientes["Carla"], "Schwab", "GGAL", 10, 50000))
+            conn.commit()
         r = self.client.post("/api/tecnico/lista", json={"activos": []}, headers=self.del_asesor)
         self.assertEqual(r.status_code, 200, r.text)
         ten = {(t["asset"], t["local"]): t["clientes"] for t in r.json()["tenencias"]}
         self.assertEqual(ten[("AGRO", False)], ["Ana"])        # Adecoagro, no Agrometal
         self.assertNotIn(("AGRO", True), ten)
-        self.assertEqual(ten[("GGAL", True)], ["Ana", "Ana"])  # dos clientes, no uno
+        # Dos «Ana» son dos clientes; y el GGAL en pesos de Carla, de BYMA.
+        self.assertEqual(ten[("GGAL", True)], ["Ana", "Ana", "Carla"])
+        self.assertNotIn(("GGAL", False), ten)
 
     def test_adentro_de_un_cliente_la_cartera_de_ese_cliente(self):
         self._armar_libro()

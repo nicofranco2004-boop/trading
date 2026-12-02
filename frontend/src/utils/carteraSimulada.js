@@ -24,6 +24,7 @@
 // Ahí no es «tu cartera»: es la de él (M11).
 import { fechaCorta, faltanLosPrecios } from './cuantoSeMueve'
 import { comoSeVe, porcentaje } from './backtesting'
+import { displayTicker } from './porciones'
 
 // Los del servidor (backend/cartera_simulada.py): cuántos activos entran y con
 // qué tolerancia los porcentajes «suman 100».
@@ -228,7 +229,7 @@ export const filasDeHoy = (r) => (r?.activos || []).map(a => ({ asset: a.asset, 
  *  06/11: «Sí, así»). */
 export function notaDeHoy(r, cliente = null) {
   const afuera = r?.afuera || []
-  const sin = afuera.filter(x => x.motivo === 'sin_serie').map(x => x.asset.replace(/^FCI:/, ''))
+  const sin = afuera.filter(x => x.motivo === 'sin_serie').map(x => displayTicker(x.asset))
   const viejas = afuera.filter(x => x.motivo === 'vieja')
   const tope = afuera.filter(x => x.motivo === 'tope').map(x => x.asset)
   const out = []

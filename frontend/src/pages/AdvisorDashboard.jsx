@@ -979,7 +979,19 @@ export function ReportModal({ onClose }) {
       // PNG para conservar la transparencia; si una imagen tipo foto pesa
       // demasiado en PNG, JPG. El tope es el del servidor.
       let data = canvas.toDataURL('image/png')
-      if (data.length > LOGO_MAX_CHARS) data = canvas.toDataURL('image/jpeg', 0.9)
+      if (data.length > LOGO_MAX_CHARS) {
+        // El JPG no tiene transparencia y el navegador pinta de NEGRO lo
+        // transparente: sobre el papel blanco del informe, el logo quedaba en un
+        // rectángulo negro. Se lo apoya en blanco antes (revisión de la tanda 1).
+        const plano = document.createElement('canvas')
+        plano.width = canvas.width
+        plano.height = canvas.height
+        const ctx = plano.getContext('2d')
+        ctx.fillStyle = '#FFFFFF'   // R8.4: el blanco de verdad detrás de un logo (no sigue al tema)
+        ctx.fillRect(0, 0, plano.width, plano.height)
+        ctx.drawImage(canvas, 0, 0)
+        data = plano.toDataURL('image/jpeg', 0.9)
+      }
       if (data.length > LOGO_MAX_CHARS) {
         toast.push('El logo quedó muy pesado — probá con una imagen más simple', { type: 'error' })
         return

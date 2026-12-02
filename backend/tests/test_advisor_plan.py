@@ -1907,6 +1907,32 @@ class AdvisorReportsTest(AdvisorBase):
         self.assertIn("Tu posición principal es FIMA-PREMIUM-A (31% de la cartera).", txt)
         self.assertNotIn("FCI:", txt)
 
+    def test_v2_el_costo_lo_convierte_la_moneda_del_lote(self):
+        """Segunda revisión de la tanda 1 (02/12). El piso al costo pasaba a
+        dólares por la moneda del BROKER: una ON comprada en dólares dentro de
+        Cocos (pesos) se dividía por el MEP (US$ 1.000 → US$ 1). Lo convierte el
+        motor (`snapshots_job.position_cost_usd`), por la moneda del LOTE. Además:
+        dos compras de la misma ON son UNA tenencia sin cotización en la nota, y
+        un lote de un broker que ya no existe queda afuera, como en el motor."""
+        conn = main.get_db()
+        for qty in (5, 5):   # dos compras de la ON, cada una por US$ 500
+            conn.execute(
+                """INSERT INTO positions (user_id, broker, asset, quantity, invested, is_cash, currency)
+                   VALUES (?,?,?,?,?,0,'USD')""", (self.client_uid, "Cocos", "XYZ2O", qty, 500))
+        conn.execute(   # broker borrado sin cascada: el motor no lo valúa
+            """INSERT INTO positions (user_id, broker, asset, quantity, invested, is_cash, currency)
+               VALUES (?,?,?,?,?,0,'ARS')""", (self.client_uid, "BrokerBorrado", "YPFD", 10, 900000))
+        conn.commit(); conn.close()
+        p = self._generar_y_abrir()
+        tenencias = {h["asset"]: (h["value_usd"], h["a_costo"]) for h in p["holdings"]}
+        self.assertEqual(tenencias["XYZ2O"], (1000, True))   # no US$ 1
+        self.assertNotIn("YPFD", tenencias)
+        c = p["composicion"]
+        self.assertEqual(c["a_costo"], 1)                    # una tenencia, dos lotes
+        self.assertNotIn("BrokerBorrado", {x["key"] for x in c["cuenta"]})
+        # GGAL 150 + la ON 1.000 = 1.150, sin el lote huérfano.
+        self.assertEqual(round(sum(f["value_usd"] for f in c["tipo_filas"])), 1150)
+
     def test_v2_sin_cotizaciones_las_tortas_van_al_costo(self):
         # Antes no había tortas; desde la revisión de la tanda 1 lo que no tiene
         # cotización cuenta a su valor de compra, como en los grupos.

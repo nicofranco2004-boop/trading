@@ -23,6 +23,7 @@ import { pedirAlServidor } from '../utils/api'
 import { pctTxt } from '../utils/format'
 import { displayTicker } from '../utils/porciones'
 import { esInformeV2, tortasDelInforme, notasDeLasTortas } from '../utils/informeAsesor'
+import { isChunkLoadError, recargarUnaVez } from '../utils/chunkErrors'
 import Torta from '../components/reporte/Torta'
 
 // La paleta del PAPEL. Hex fijos a propósito: el informe se ve igual para
@@ -390,15 +391,23 @@ function Composicion({ composicion, asOf, clasificarDado = null }) {
   // (utils/assetClass). Se pide a demanda: esta página carga con la portada y
   // ese módulo arrastra la valuación (ver utils/informeAsesor).
   const [clasificar, setClasificar] = useState(null)
+  const [sinClasificador, setSinClasificador] = useState(false)
   useEffect(() => {
     if (clasificarDado || !Array.isArray(composicion?.tipo_filas)) return undefined
     let vivo = true
     import('../utils/assetClass')
       .then(m => { if (vivo) setClasificar(() => m.computeClassBreakdown) })
-      .catch(() => {})
+      .catch((e) => {
+        // Si no bajó porque la página es de una versión vieja (un deploy en el
+        // medio), la recarga única de la app lo arregla (utils/chunkErrors). Si
+        // no, la torta por tipo se saca: un cuadrado vacío para siempre, no.
+        if (isChunkLoadError(e?.message) && recargarUnaVez(e?.message)) return
+        if (vivo) setSinClasificador(true)
+      })
     return () => { vivo = false }
   }, [composicion, clasificarDado])
   const tortas = tortasDelInforme(composicion, { clasificar: clasificarDado || clasificar })
+    .filter(t => !(sinClasificador && t.porciones === null))
   if (tortas.length === 0) return null
   return (
     <div style={{ marginTop: 16, breakInside: 'avoid', pageBreakInside: 'avoid' }}>

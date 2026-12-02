@@ -9048,9 +9048,10 @@ _sp500_d_ultimo_intento = {"ts": 0.0}
 
 
 def _sp500_diario_viejo(sp_d) -> bool:
+    from fechas import hoy_art_date
     try:
         ultimo = max(k for k, v in (sp_d or {}).items() if v)
-        return (date.today() - date.fromisoformat(str(ultimo)[:10])).days > _SP500_D_VIEJO_DIAS
+        return (hoy_art_date() - date.fromisoformat(str(ultimo)[:10])).days > _SP500_D_VIEJO_DIAS
     except (ValueError, TypeError):
         return False
 
@@ -13990,7 +13991,9 @@ def _libro_por_lote(conn, uid: int) -> dict:
     import accion_local
     from snapshots_job import _broker_name_sets
     filas = conn.execute(
-        """SELECT p.user_id, p.asset, p.asset_type, p.broker, p.is_cash, ac.label
+        # `currency` (la del COSTO del lote): `es_lote_local` → `position_price_key`
+        # la mira para un GGAL comprado en pesos en una cuenta en dólares.
+        """SELECT p.user_id, p.asset, p.asset_type, p.broker, p.is_cash, p.currency, ac.label
            FROM advisor_clients ac
            JOIN positions p ON p.user_id = ac.client_uid
            WHERE ac.advisor_uid=? AND ac.status='active'
@@ -58388,12 +58391,15 @@ def _composicion_del_informe(conn, client_uid: int, lotes: list, efectivo: list)
                                       "value_usd": 0.0})
         f["value_usd"] += valor
 
-    a_costo = 0
+    # Cuántos ACTIVOS van al costo, no cuántos lotes: tres compras de la misma ON
+    # son un renglón en «Principales tenencias» y una tenencia en la nota.
+    activos_a_costo = set()
     for l in lotes:
         valor = float(l.get("value_usd") or 0)
         if valor <= 0:
             continue
-        a_costo += 1 if l.get("a_costo") else 0
+        if l.get("a_costo"):
+            activos_a_costo.add(l["asset"])
         cuenta, moneda = cuentas.get(l["broker"], (l["broker"], ""))
         _fila_tipo(l["asset"], l.get("asset_type"), l.get("is_ar_market"), False, valor)
         _sumar("moneda", moneda or "otra", _MONEDA_DE_LA_CUENTA.get(moneda, moneda or "Otra"), valor)
@@ -58410,7 +58416,7 @@ def _composicion_del_informe(conn, client_uid: int, lotes: list, efectivo: list)
     total = sum(p["value_usd"] for p in tortas["cuenta"].values())
     if total <= 0:
         return None
-    out = {"a_costo": a_costo,
+    out = {"a_costo": len(activos_a_costo),
            "tipo_filas": [{**f, "value_usd": round(f["value_usd"], 2)}
                           for f in sorted(filas_tipo.values(), key=lambda f: -f["value_usd"])]}
     for nombre, porciones in tortas.items():
@@ -58606,7 +58612,7 @@ def _advisor_report_payload(conn, advisor_uid: int, client_uid: int, label: str,
     # «Acciones de EE.UU. 85,7 %» (revisión de la tanda 1, 02/12).
     import advisor_groups as _ag
     valued, _sk = _advisor_positions_valued(conn, [client_uid], tc_blue, tc_mep)
-    lotes = _ag.lotes_con_piso(conn, [client_uid], valued, tc_mep)
+    lotes = _ag.lotes_con_piso(conn, [client_uid], valued, tc_blue, tc_mep)
     efectivo, _huerfanos = _advisor_cash_usd(conn, [client_uid], tc_mep)
     total_hoy = (sum(l["value_usd"] for l in lotes if l["value_usd"] > 0)
                  + sum(float(c.get("value_usd") or 0) for c in efectivo
@@ -60080,7 +60086,7 @@ def _advisor_positions_valued(conn, ids: list, tc_blue: float, tc_mep: float,
         all_brokers.setdefault(r["user_id"], []).append(dict(r))
     all_pos = {}
     for r in conn.execute(
-        f"""SELECT user_id, broker, asset, asset_type, is_cash, invested,
+        f"""SELECT id, user_id, broker, asset, asset_type, is_cash, invested,
                    quantity, commissions, price_override, currency
             FROM positions WHERE user_id IN ({ph}) AND COALESCE(is_cash,0)=0""", ids
     ).fetchall():
@@ -60134,6 +60140,10 @@ def _advisor_positions_valued(conn, ids: list, tc_blue: float, tc_mep: float,
             except Exception:
                 continue
             rows.append({
+                # De QUÉ lote es este valor: `advisor_groups.lotes_con_piso` lo
+                # empareja por acá (antes, por orden de lista, y dos lotes del
+                # mismo activo podían intercambiar valor, tipo y mercado).
+                "position_id": p.get("id"),
                 "client_uid": cid, "asset": p["asset"], "broker": p["broker"],
                 # asset_type e is_ar_market ya se leían en el SELECT y se
                 # tiraban acá: son lo que el clasificador del frontend
