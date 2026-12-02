@@ -307,9 +307,10 @@ class Balanz(_Base):
 
     def test_lo_que_anticipa_el_informe_es_lo_que_sube_la_ganancia(self):
         # Caso real (uid 1390, 02/12): el informe anticipó US$ 419,76 de ganancia y
-        # subió US$ 460,22. La ganancia de un interés en pesos se anota con el dólar
-        # de la CONFIG (persister `_persist_dividend_or_interest`), no con el de
-        # cada día que llevan las patas: el informe tiene que anticipar ése.
+        # subió US$ 460,22: el informe y el persister usaban dólares distintos. Ahora
+        # los dos usan `persister.dolares_de_un_cobro` (el dólar de las patas). Con un
+        # dólar de config distinto al de las patas, si alguno de los dos vuelve a la
+        # config esto da rojo (medido: 78,93 anticipado contra 66,30 anotado).
         def ganancia(uid):
             return sum(v[2] for v in self._mensual(uid).values())
         conn = main.get_db()
@@ -365,6 +366,48 @@ class Balanz(_Base):
         # Las mismas filas vivas, con la MISMA huella: un Excel que se superpone
         # se reconoce igual que en una cuenta importada con el código nuevo.
         self.assertEqual(self._vivas(self.vieja), self._vivas(self.nueva))
+
+    def test_lo_reparado_con_el_dolar_de_la_config_se_pone_al_dia(self):
+        # Caso real (uid 1390, reparado el 02/12 15:12 con el código de entonces): las
+        # filas de interés nuevas llevan el dólar de sus patas, pero sus operaciones
+        # se anotaron con el de la CONFIG (419,76 que salieron del aportado contra
+        # 460,22 de ganancia). La puesta al día de los cobros en pesos
+        # (`reanotar_ganancia_de_cobros`) tiene que agarrar ESAS filas también, y
+        # dejar la cuenta igual que si se hubiera importado con el código de hoy.
+        conn = main.get_db()
+        try:
+            conn.execute("UPDATE config SET value='1200' WHERE user_id=? AND key='tc_blue'",
+                         (self.vieja,))
+            conn.commit()
+        finally:
+            conn.close()
+        self._reparar(self.vieja)
+        conn = main.get_db()
+        try:
+            with conn:
+                # Lo que escribió el persister de entonces: monto ÷ dólar de la config.
+                n = conn.execute(
+                    "UPDATE operations SET pnl_usd = ROUND(quantity / 1200.0, 2) "
+                    "WHERE user_id=? AND op_type='Interés' AND broker='Balanz'",
+                    (self.vieja,)).rowcount
+                self.assertEqual(n, 2)          # agosto y septiembre, en pesos
+                main._recalc_pnl_realized_from_ops(conn, self.vieja)
+            self.assertNotEqual(self._mensual(self.vieja), self._mensual(self.nueva))
+            with conn:
+                r = ps.reanotar_ganancia_de_cobros(conn, self.vieja)
+                main._recalc_pnl_realized_from_ops(conn, self.vieja)
+        finally:
+            conn.close()
+        self.assertEqual(r["cambiadas"], 2, r)
+        self.assertEqual(self._mensual(self.vieja), self._mensual(self.nueva))
+        self.assertEqual(self._operaciones(self.vieja), self._operaciones(self.nueva))
+        # Y una segunda pasada no hace nada.
+        conn = main.get_db()
+        try:
+            self.assertEqual(ps.reanotar_ganancia_de_cobros(conn, self.vieja, aplicar=False)
+                             ["cambiadas"], 0)
+        finally:
+            conn.close()
 
     def test_la_caja_no_se_mueve(self):
         antes = self._caja(self.vieja)
