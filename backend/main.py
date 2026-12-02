@@ -58252,10 +58252,20 @@ def _cuentas_del_cliente(conn, uid: int) -> dict:
         "SELECT id, name, currency, parent_broker_id FROM brokers WHERE user_id=?",
         (uid,)).fetchall()]
     por_id = {f["id"]: f for f in filas}
+    from snapshots_job import _is_ar_usd_subbroker
     out = {}
     for f in filas:
         padre = por_id.get(f["parent_broker_id"]) if f["parent_broker_id"] is not None else None
-        out[f["name"]] = ((padre or f)["name"], (f["currency"] or "").upper())
+        moneda = (f["currency"] or "").upper()
+        # La moneda que se VE: espejo de `brokerCurrencyLabel` (frontend/src/utils/
+        # valuation.js). «Cocos · USD» se crea con 'USDT' (`_ensure_usd_sibling`:
+        # "el currency field es plumbing interno"), pero son dólares MEP, no Tether.
+        # Mismo discriminador: USDT con padre en pesos o, sin padre, el nombre «· USD».
+        if moneda == "USDT" and (
+                (padre is not None and (padre["currency"] or "").upper() == "ARS")
+                or (f["parent_broker_id"] is None and _is_ar_usd_subbroker(f["name"]))):
+            moneda = "USD"
+        out[f["name"]] = ((padre or f)["name"], moneda)
     return out
 
 
@@ -58310,8 +58320,7 @@ def _composicion_del_informe(conn, client_uid: int, valued: list, sin_precio: in
         valor = float(c.get("value_usd") or 0)
         if valor <= 0:
             continue
-        cuenta, _m = cuentas.get(c["broker"], (c["broker"], ""))
-        moneda = c.get("currency") or ""
+        cuenta, moneda = cuentas.get(c["broker"], (c["broker"], c.get("currency") or ""))
         _sumar("tipo", "efectivo", "Efectivo", valor)
         _sumar("moneda", moneda or "otra", _MONEDA_DE_LA_CUENTA.get(moneda, moneda or "Otra"), valor)
         _sumar("cuenta", cuenta, cuenta, valor)

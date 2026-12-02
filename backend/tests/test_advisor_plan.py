@@ -1815,11 +1815,12 @@ class AdvisorReportsTest(AdvisorBase):
 
     def test_v2_tortas_por_tipo_moneda_y_cuenta(self):
         conn = main.get_db()
-        cocos = conn.execute("SELECT id FROM brokers WHERE user_id=? AND name='Cocos'",
-                             (self.client_uid,)).fetchone()["id"]
-        # «Cocos · USD» es la pata en dólares de Cocos: UNA cuenta, no dos.
-        conn.execute("INSERT INTO brokers (user_id, name, currency, parent_broker_id) VALUES (?,?,?,?)",
-                     (self.client_uid, "Cocos · USD", "USD", cocos))
+        cocos = conn.execute("SELECT * FROM brokers WHERE user_id=? AND name='Cocos'",
+                             (self.client_uid,)).fetchone()
+        # «Cocos · USD» es la pata en dólares de Cocos: UNA cuenta, no dos. Se crea
+        # por el camino de producción, que la guarda con moneda 'USDT'.
+        pata = main._ensure_usd_sibling(conn, self.client_uid, dict(cocos))
+        self.assertEqual(pata["currency"], "USDT")
         conn.execute("INSERT INTO brokers (user_id, name, currency) VALUES (?,?,?)",
                      (self.client_uid, "Schwab", "USD"))
         for broker, asset, qty, inv, cash, ccy in (
