@@ -58701,7 +58701,16 @@ def advisor_get_profile(uid: int = Depends(get_current_user)):
     try:
         _require_advisor(conn, uid)
         cargada = _advisor_marca_cargada(conn, uid)
-        return {**(cargada or _advisor_branding(conn, uid)), "cargada": cargada is not None}
+        if cargada:
+            return {**cargada, "cargada": True}
+        # Sin marca cargada, el formulario arranca con su nombre de cuenta (o
+        # vacío) — NUNCA con «Tu asesor»: ese respaldo es del informe público
+        # (`_advisor_branding`), y precargado en el campo bastaba un «Guardar
+        # marca» para que quedara como su marca en cada imagen del gráfico
+        # (revisión de la tanda 1, 02/12).
+        u = conn.execute("SELECT name FROM users WHERE id=?", (uid,)).fetchone()
+        return {"name": (u["name"] if u and u["name"] else None),
+                "matricula": None, "logo": None, "cargada": False}
     finally:
         conn.close()
 

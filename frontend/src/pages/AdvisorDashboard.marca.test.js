@@ -129,6 +129,28 @@ describe('Tu marca: guardarla sin generar un informe', () => {
     expect(boton('Guardar marca')).toBeTruthy()
   })
 
+  it('mientras la marca guardada no llegó, no se edita ni se manda: no borra el logo ni la matrícula', async () => {
+    // Revisión de la tanda 1 (02/12): con el servidor lento, escribir el nombre y
+    // tocar «Guardar marca» mandaba matrícula y logo VACÍOS (los borraba) y, al
+    // llegar el perfil viejo, la pantalla decía «Marca guardada» con el logo a la vista.
+    let soltarPerfil
+    perfil = new Promise((r) => { soltarPerfil = r })
+    await abrir()
+    const deshabilitado = (n) => n?.disabled === true || n?.getAttribute?.('disabled') != null
+    expect(deshabilitado(campo('Nombre / estudio'))).toBe(true)
+    await escribir(campo('Nombre / estudio'), 'Estudio X')
+    await vueltas()
+    const b = boton('Guardar marca')
+    if (b) { await enActo(async () => { clic(montado.contenedor, b) }); await vueltas() }
+    expect(api.patch).not.toHaveBeenCalled()
+    await enActo(async () => {
+      soltarPerfil({ name: 'Estudio MB', matricula: '1.234', logo: 'data:image/png;base64,iVBORw0KGgo=', cargada: true })
+    })
+    await vueltas()
+    expect(deshabilitado(campo('Nombre / estudio'))).toBe(false)
+    expect(pantalla()).not.toContain('Marca guardada')
+  })
+
   it('«Generar» con la marca tocada: si no se puede guardar, no genera nada (como antes)', async () => {
     perfil = { name: 'Estudio MB', matricula: null, logo: null, cargada: true }
     guardar = async () => { throw new Error('Sin conexión') }

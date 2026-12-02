@@ -2004,8 +2004,16 @@ class AdvisorReportsTest(AdvisorBase):
         `cargada` dice si el asesor cargó su marca: sin eso, `name` es el respaldo
         del informe y la imagen sale con la marca de Rendi. Adentro de un cliente
         la marca sigue siendo la del asesor (prefijo exento del contexto)."""
+        # Asesor SIN nombre de cuenta (es opcional al registrarse): el caso en que
+        # el formulario recibía el respaldo «Tu asesor» del informe y un «Guardar
+        # marca» lo dejaba como su marca en cada imagen (revisión 02/12).
+        conn = main.get_db()
+        conn.execute("UPDATE users SET name=NULL WHERE id=?", (self.advisor,))
+        conn.commit()
+        conn.close()
         antes = self.http.get("/api/advisor/profile", headers=self._hdr(self.advisor)).json()
         self.assertIs(antes["cargada"], False)
+        self.assertIsNone(antes["name"])
         self.http.patch("/api/advisor/profile",
                         json={"display_name": "Estudio MB", "cnv_matricula": "1.234"},
                         headers=self._hdr(self.advisor))

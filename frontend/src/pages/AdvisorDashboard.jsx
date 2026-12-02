@@ -858,6 +858,12 @@ function DistributionCard({ dist }) {
 // link público /i/{token} + texto listo para WhatsApp. La marca (nombre +
 // matrícula CNV) se pide acá mismo la primera vez y queda guardada.
 
+// El logo más grande que acepta el servidor (AdvisorProfileIn.logo_data en
+// backend/main.py, max_length=200_000). Si la pantalla dejara pasar más, la
+// vista previa lo mostraría bien y «Guardar marca» fallaría con un error de
+// validación crudo (revisión de la tanda 1, 02/12: acá decía 390.000).
+export const LOGO_MAX_CHARS = 200_000
+
 export function ReportModal({ onClose }) {
   const toast = useToast()
   const today = new Date()
@@ -893,6 +899,12 @@ export function ReportModal({ onClose }) {
   // la matrícula guardados con los campos vacíos del form (audit): bloqueamos
   // el PATCH hasta que la marca guardada haya cargado de verdad.
   const [profileError, setProfileError] = useState(false)
+  // …y lo mismo MIENTRAS todavía no llegó (revisión de la tanda 1, 02/12): con
+  // el servidor lento, escribir el nombre y tocar «Guardar marca» mandaba la
+  // matrícula y el logo VACÍOS — los borraba — y al llegar el perfil viejo la
+  // pantalla los volvía a mostrar con «Marca guardada». Hasta que llegue, la
+  // marca no se edita ni se manda.
+  const [profileLoaded, setProfileLoaded] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [results, setResults] = useState(null)
   const [history, setHistory] = useState(null)   // null=cerrado; 'loading'; array
@@ -906,6 +918,7 @@ export function ReportModal({ onClose }) {
     api.get('/advisor/profile').then(p => {
       setBrand({ name: p.name || '', matricula: p.matricula || '', logo: p.logo || null })
       setBrandNeverSaved(p.cargada === false)
+      setProfileLoaded(true)
     }).catch(() => setProfileError(true))
   }, [])
 
@@ -963,8 +976,11 @@ export function ReportModal({ onClose }) {
       canvas.width = Math.round(img.width * scale)
       canvas.height = Math.round(img.height * scale)
       canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
-      const data = canvas.toDataURL('image/png')
-      if (data.length > 390_000) {
+      // PNG para conservar la transparencia; si una imagen tipo foto pesa
+      // demasiado en PNG, JPG. El tope es el del servidor.
+      let data = canvas.toDataURL('image/png')
+      if (data.length > LOGO_MAX_CHARS) data = canvas.toDataURL('image/jpeg', 0.9)
+      if (data.length > LOGO_MAX_CHARS) {
         toast.push('El logo quedó muy pesado — probá con una imagen más simple', { type: 'error' })
         return
       }
@@ -981,6 +997,10 @@ export function ReportModal({ onClose }) {
   const saveBrand = async (siFalla = '') => {
     if (profileError) {
       toast.push('No pudimos cargar tu marca guardada — cerrá y reabrí el modal antes de editarla (para no pisarla).', { type: 'error' })
+      return false
+    }
+    if (!profileLoaded) {
+      toast.push('Todavía estamos trayendo tu marca guardada — esperá un segundo y volvé a tocar.', { type: 'error' })
       return false
     }
     const edits = brandEdits.current
@@ -1212,10 +1232,10 @@ export function ReportModal({ onClose }) {
         <div className="border-t border-line/40 pt-3">
           <p className="text-xs text-ink-2 mb-1.5">Tu marca en el informe y en las imágenes del gráfico</p>
           <div className="grid grid-cols-2 gap-2">
-            <input className={inputCls} value={brand.name} maxLength={80}
+            <input className={inputCls} value={brand.name} maxLength={80} disabled={!profileLoaded}
               onChange={e => editBrand({ ...brand, name: e.target.value })}
               placeholder="Nombre / estudio" />
-            <input className={inputCls} value={brand.matricula} maxLength={40}
+            <input className={inputCls} value={brand.matricula} maxLength={40} disabled={!profileLoaded}
               onChange={e => editBrand({ ...brand, matricula: e.target.value })}
               placeholder="Matrícula CNV (opcional)" />
           </div>
@@ -1227,18 +1247,18 @@ export function ReportModal({ onClose }) {
             )}
             <label className="text-[11.5px] font-medium text-data-violet border border-data-violet/30 hover:bg-data-violet/10 rounded-md px-2.5 py-1.5 cursor-pointer transition-colors">
               {brand.logo ? 'Cambiar logo' : 'Subir logo'}
-              <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" disabled={!profileLoaded}
                 onChange={e => { onLogoFile(e.target.files?.[0]); e.target.value = '' }} />
             </label>
             {brand.logo && (
-              <button type="button" onClick={() => editBrand(b => ({ ...b, logo: null }))}
+              <button type="button" onClick={() => editBrand(b => ({ ...b, logo: null }))} disabled={!profileLoaded}
                 className="text-[11.5px] text-ink-3 hover:text-ink-1 transition-colors">
                 Quitar
               </button>
             )}
             {/* Guardarla sin generar un informe (antes sólo se guardaba al generar). */}
             {brandDirty || brandNeverSaved ? (
-              <button type="button" onClick={saveBrandOnly} disabled={savingBrand || generating}
+              <button type="button" onClick={saveBrandOnly} disabled={savingBrand || generating || !profileLoaded}
                 className="ml-auto text-[11.5px] font-semibold text-data-violet border border-data-violet/30 hover:bg-data-violet/10 disabled:opacity-50 rounded px-2.5 py-1.5 transition-colors">
                 {savingBrand ? 'Guardando…' : 'Guardar marca'}
               </button>
@@ -1271,7 +1291,7 @@ export function ReportModal({ onClose }) {
           </button>
           <button type="button" onClick={onClose} className="text-xs text-ink-2 hover:text-ink-0 px-3 py-2 transition-colors">Cancelar</button>
           <button type="button" onClick={generate}
-                  disabled={generating || clients === null || !checked?.size} className={btnPrimary}>
+                  disabled={generating || savingBrand || clients === null || !checked?.size} className={btnPrimary}>
             <FileText size={13} strokeWidth={1.75} />
             {generating ? 'Generando…'
               : `Generar ${checked?.size ?? 0} informe${(checked?.size ?? 0) === 1 ? '' : 's'}`}
