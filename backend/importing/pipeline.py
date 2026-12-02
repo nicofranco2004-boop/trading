@@ -1833,35 +1833,56 @@ def store_preview_txs(conn, uid: int, *, broker: str, parser_format: str,
                                             conn=conn if _hist else None,
                                             date=tx.date if _hist else None)
         tx.gross_amount_usd = gross_usd
-        # Las seis de «Mover a otro broker» (traspaso_id … costo_nativo) van tal cual:
-        # sólo las llena un pase entre brokers (importing/traspaso_a_mano.py), que
-        # escribe sus dos lotes por acá; en el resto de las filas quedan NULL.
-        # `load_session_for_confirm` las devuelve: el persister las necesita en el
-        # confirm, que rehidrata de la base y no de la lista en memoria.
-        conn.execute(
-            """INSERT INTO import_normalized_tx
-               (batch_id, raw_row_id, date, broker, operation_type, asset_symbol, asset_name, asset_type,
-                quantity, unit_price, gross_amount, fees, taxes, currency, settlement_currency, notes,
-                fingerprint, gross_amount_usd, transfer_out, transfer_in, tc_compra,
-                asset_symbol_raw,
-                traspaso_id, fecha_compra, valor_usd, valor_ars, costo_usd, costo_nativo)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (batch_id, raw_id, tx.date, tx.broker, tx.operation_type,
-             tx.asset_symbol, tx.asset_name, tx.asset_type,
-             tx.quantity, tx.unit_price, tx.gross_amount,
-             tx.fees, tx.taxes, tx.currency, tx.settlement_currency, tx.notes,
-             _row_fingerprint(tx), gross_usd,
-             1 if getattr(tx, "transfer_out", False) else 0,
-             1 if getattr(tx, "transfer_in", False) else 0,
-             getattr(tx, "tc_compra", None),
-             getattr(tx, "asset_symbol_raw", None),
-             getattr(tx, "traspaso_id", None),
-             getattr(tx, "fecha_compra", None),
-             getattr(tx, "valor_usd", None),
-             getattr(tx, "valor_ars", None),
-             getattr(tx, "costo_usd", None),
-             getattr(tx, "costo_nativo", None)))
+        guardar_tx_normalizada(conn, batch_id, raw_id, tx)
     return batch_id
+
+
+def guardar_tx_normalizada(conn, batch_id: str, raw_id: int, tx: NormalizedTx, *,
+                           fingerprint: Optional[str] = None) -> int:
+    """Escribe UNA fila en `import_normalized_tx` con todas sus columnas, y
+    devuelve su id. `tx.gross_amount_usd` ya tiene que venir estampado.
+
+    `fingerprint`: la huella del anti-duplicados. Por defecto la de `tx` tal como
+    está; quien ya cambió el broker de la fila (la reparación de cauciones, que la
+    escribe en la cuenta «· USD» donde vive su plata) pasa la que tenía antes, que
+    es la que calcula la vista previa —el ruteo del confirm cambia el broker de la
+    fila, no su huella—.
+
+    La usan `store_preview_txs` y la reparación de los imports viejos con
+    cauciones (scripts/reparar_cauciones.py). Las seis de «Mover a otro broker»
+    (traspaso_id … costo_nativo) van tal cual: sólo las llena un pase entre
+    brokers (importing/traspaso_a_mano.py), que escribe sus dos lotes por
+    `store_preview_txs`; en el resto de las filas quedan NULL.
+    `load_session_for_confirm` las devuelve: el persister las necesita en el
+    confirm, que rehidrata de la base y no de la lista en memoria.
+    ⚠️ La vista previa de un archivo (`_run_preview_una_vez`) y el confirm con
+    «Estado inicial» (`load_session_with_seed_revalidate`) todavía escriben su
+    propia copia de este INSERT, sin las seis columnas del pase."""
+    cur = conn.execute(
+        """INSERT INTO import_normalized_tx
+           (batch_id, raw_row_id, date, broker, operation_type, asset_symbol, asset_name, asset_type,
+            quantity, unit_price, gross_amount, fees, taxes, currency, settlement_currency, notes,
+            fingerprint, gross_amount_usd, transfer_out, transfer_in, tc_compra,
+            asset_symbol_raw,
+            traspaso_id, fecha_compra, valor_usd, valor_ars, costo_usd, costo_nativo)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (batch_id, raw_id, tx.date, tx.broker, tx.operation_type,
+         tx.asset_symbol, tx.asset_name, tx.asset_type,
+         tx.quantity, tx.unit_price, tx.gross_amount,
+         tx.fees, tx.taxes, tx.currency, tx.settlement_currency, tx.notes,
+         fingerprint if fingerprint is not None else _row_fingerprint(tx),
+         tx.gross_amount_usd,
+         1 if getattr(tx, "transfer_out", False) else 0,
+         1 if getattr(tx, "transfer_in", False) else 0,
+         getattr(tx, "tc_compra", None),
+         getattr(tx, "asset_symbol_raw", None),
+         getattr(tx, "traspaso_id", None),
+         getattr(tx, "fecha_compra", None),
+         getattr(tx, "valor_usd", None),
+         getattr(tx, "valor_ars", None),
+         getattr(tx, "costo_usd", None),
+         getattr(tx, "costo_nativo", None)))
+    return cur.lastrowid
 
 
 def load_session_for_confirm(conn, *, uid: int, session_id: str
@@ -2173,6 +2194,11 @@ def reconstruct_csv_from_batch(conn, *, uid: int, batch_id: str) -> Optional[byt
             continue
         # Excluir filas sintéticas del seed — las nuevas se generan en el redo
         if d.get("_synthetic_seed"):
+            continue
+        # Ni la fila neta que agregó la reparación de cauciones: las patas
+        # originales siguen en el lote y el redo las vuelve a juntar
+        # (`cauciones.netear`). Con las dos, el interés entraba dos veces.
+        if _cauciones.MARCA_REPARACION in d:
             continue
         _b = d.get("broker")
         if isinstance(_b, str) and _b.strip():

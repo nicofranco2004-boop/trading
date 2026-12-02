@@ -26348,15 +26348,10 @@ def update_operation(oid: int, op: OperationIn, uid: int = Depends(get_effective
 
 
 def _config_tc_blue(conn, uid: int) -> float:
-    """tc_blue del config del user (fallback 1415). Mismo criterio que _recalc."""
-    r = conn.execute(
-        "SELECT value FROM config WHERE user_id=? AND key='tc_blue'", (uid,)
-    ).fetchone()
-    try:
-        v = float(r["value"]) if r else 1415.0
-        return v if v > 0 else 1415.0
-    except (TypeError, ValueError):
-        return 1415.0
+    """tc_blue del config del user (fallback 1415). Mismo criterio que _recalc.
+    La regla vive en el persister (`tc_blue_de_la_config`), que la usa al aplicar
+    un import: acá había una copia idéntica."""
+    return _import_persister.tc_blue_de_la_config(conn, uid)
 
 
 _MANUAL_LEGACY_MSG = (

@@ -62,6 +62,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import OrderedDict
+from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from .normalizer import _coerce_op_type, _norm_currency, parse_date, parse_number
@@ -85,6 +86,13 @@ _SEP_NOTA = " · "
 
 _ENTRA = {OP_INTEREST, OP_DIVIDEND, OP_DEPOSIT}
 _SALE = {OP_FEE, OP_TAX, OP_WITHDRAW}
+
+# La clave que lleva, en `import_raw_rows.raw_json`, la fila neta que agregó la
+# reparación de un import que entró ANTES de este paso (scripts/reparar_cauciones.py):
+# {"patas": [ids de import_raw_rows de las patas que reemplaza], "fecha": día}.
+# Las patas siguen guardadas en el lote (apagadas): «Editar y rehacer»
+# (`pipeline.reconstruct_csv_from_batch`) saltea la fila neta y las vuelve a juntar.
+MARCA_REPARACION = "_reparacion_caucion"
 
 # Un neto mayor a esto (sobre el capital colocado) no es un interés: es una pata
 # que falta. El máximo real medido es 3,4 % (p99 1,2 %); 25 % deja margen para
@@ -192,10 +200,33 @@ def _fmt(x: float) -> str:
     return repr(round(x, 4))
 
 
-def netear(raw_rows: List[RawRow], *, ya_en_patas: Optional[Set[tuple]] = None) -> List[RawRow]:
-    """Las filas de un import con cada caución completa reducida a su interés (o
-    costo) neto por moneda. `ya_en_patas`: los días que el usuario ya tiene con
-    las patas sueltas (`en_la_base`) — esos no se netean. Ver el docstring."""
+@dataclass
+class Caucion:
+    """Una caución del archivo y qué se hace con ella (lo arma `planear`).
+
+    `patas`: los índices (en la lista de filas) de TODAS sus patas.
+    `filas`: si se netea, cada fila neta (una por moneda) con los índices de las
+             patas que reemplaza, de menor a mayor —la fila va en el lugar de la
+             primera—. Una moneda cuyo neto es 0 no deja fila, pero sus patas
+             igual salen.
+    `motivo`: si NO se netea porque no parece una caución completa, por qué; sus
+             patas quedan como vinieron, con ese texto en las notas.
+    `ya_en_patas`: si NO se netea porque el usuario ya tiene ese día con las patas
+             sueltas (`en_la_base`); sus patas quedan como vinieron, sin nota.
+
+    Lo usan el importador (`netear`) y la reparación de los imports que entraron
+    antes de este paso (scripts/reparar_cauciones.py): las dos tienen que juntar
+    las mismas patas en las mismas filas, o la reparación no dejaría lo mismo que
+    volver a importar el archivo."""
+    patas: List[int]
+    filas: List[Tuple[RawRow, List[int]]] = field(default_factory=list)
+    motivo: Optional[str] = None
+    ya_en_patas: bool = False
+
+
+def planear(raw_rows: List[RawRow], *, ya_en_patas: Optional[Set[tuple]] = None) -> List[Caucion]:
+    """Las cauciones de un import, en el orden en que aparecen, y qué fila neta
+    deja cada una. No cambia `raw_rows`. Ver el docstring del módulo."""
     ya_en_patas = ya_en_patas or set()
     # 1) Reconocer las patas y agruparlas.
     grupos: "OrderedDict[tuple, List[Tuple[int, str, float, Dict]]]" = OrderedDict()
@@ -224,13 +255,12 @@ def netear(raw_rows: List[RawRow], *, ya_en_patas: Optional[Set[tuple]] = None) 
             firmado = abs(monto)
         grupos.setdefault(clave, []).append((i, mon_fila, firmado, pata))
 
-    reemplazo: Dict[int, RawRow] = {}     # índice de la 1ª pata de cada moneda → fila neta
-    descartar: set = set()
-    anotar: Dict[int, str] = {}           # patas que se dejan como vinieron, con su motivo
-
+    plan: List[Caucion] = []
     for (_broker, fecha, fam, mon_cauc), patas in grupos.items():
         if (fecha, fam, mon_cauc) in ya_en_patas:
-            continue          # ya importado con patas: quedan como vinieron (ver docstring)
+            # Ya importado con patas: quedan como vinieron (ver docstring).
+            plan.append(Caucion(patas=sorted(p[0] for p in patas), ya_en_patas=True))
+            continue
         principal = [p for p in patas if p[1] == mon_cauc]
         con = [p for p in principal if p[3]["lado"] == "con"]
         fut = [p for p in principal if p[3]["lado"] == "fut"]
@@ -243,9 +273,9 @@ def netear(raw_rows: List[RawRow], *, ya_en_patas: Optional[Set[tuple]] = None) 
             motivo = "caución cuyo neto tiene el signo al revés: quedó como movimiento de caja"
         elif capital <= 0 or abs(neto_principal) > _TOPE_INTERES * capital:
             motivo = "caución cuyo neto no parece un interés: quedó como movimiento de caja"
+        caucion = Caucion(patas=sorted(p[0] for p in patas), motivo=motivo)
+        plan.append(caucion)
         if motivo:
-            for p in patas:
-                anotar[p[0]] = motivo
             continue
 
         # 2) Grupo completo → una fila por moneda con el neto.
@@ -258,7 +288,6 @@ def netear(raw_rows: List[RawRow], *, ya_en_patas: Optional[Set[tuple]] = None) 
         for mon_fila, ps in por_moneda.items():
             neto = sum(p[2] for p in ps)
             primera = ps[0][0]
-            descartar.update(p[0] for p in ps)
             if abs(neto) < 0.005:
                 continue       # no movió plata en esta moneda: no hay fila que emitir
             if mon_fila == mon_cauc:
@@ -275,7 +304,28 @@ def netear(raw_rows: List[RawRow], *, ya_en_patas: Optional[Set[tuple]] = None) 
                 base.pop(k, None)
             base.update({"tipo": tipo, "monto": _fmt(abs(neto)),
                          "notas": f"{que} de caución {tipo_caucion} (boletos {boletos})"})
-            reemplazo[primera] = RawRow(row_index=raw_rows[primera].row_index, data=base)
+            caucion.filas.append((RawRow(row_index=raw_rows[primera].row_index, data=base),
+                                  [p[0] for p in ps]))
+    return plan
+
+
+def netear(raw_rows: List[RawRow], *, ya_en_patas: Optional[Set[tuple]] = None) -> List[RawRow]:
+    """Las filas de un import con cada caución completa reducida a su interés (o
+    costo) neto por moneda. `ya_en_patas`: los días que el usuario ya tiene con
+    las patas sueltas (`en_la_base`) — esos no se netean. Ver el docstring."""
+    reemplazo: Dict[int, RawRow] = {}     # índice de la 1ª pata de cada moneda → fila neta
+    descartar: set = set()
+    anotar: Dict[int, str] = {}           # patas que se dejan como vinieron, con su motivo
+    for c in planear(raw_rows, ya_en_patas=ya_en_patas):
+        if c.ya_en_patas:
+            continue
+        if c.motivo:
+            for i in c.patas:
+                anotar[i] = c.motivo
+            continue
+        descartar.update(c.patas)
+        for fila, patas in c.filas:
+            reemplazo[patas[0]] = fila
 
     out: List[RawRow] = []
     for i, r in enumerate(raw_rows):
