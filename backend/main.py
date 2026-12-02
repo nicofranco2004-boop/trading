@@ -1880,6 +1880,59 @@ def _migrar_tokens_link_a_huella(conn) -> int:
     return convertidos
 
 
+# Lotes de bono en pesos cargados A MANO mientras el precio sugerido era el de CADA
+# 100 nominales leído como de 1 (hasta 0bb1331b, 02/12/2026; ver `_escala_bono`).
+# (id, cuenta, papel, la cantidad mala tal como quedó guardada).
+_BONOS_A_MANO_CADA_100 = (
+    (596508, 1228, "TZXS7", 86.273063),
+    (598869, 1228, "TZXS7", 316.3628),
+    (598979, 1228, "TZXS7", 912.8),
+    (613595, 1228, "TZXS7", 14.650022),
+    (620980, 1228, "TZXS7", 16.138657),
+)
+
+
+def _reparar_bonos_a_mano_cada_100(conn) -> int:
+    """Corrige los lotes de `_BONOS_A_MANO_CADA_100`: cantidad ×100 y precio ÷100.
+    Devuelve cuántos corrigió (0 si ya estaban hechos).
+
+    QUÉ PASÓ. «Agregar posición» completa solo el precio actual del papel y, si se
+    escribe cuánto se pagó, saca la cantidad dividiendo. Hasta el 02/12/2026 el
+    precio de un bono en pesos era el de cada 100 nominales leído como si fuera de
+    uno (TZXS7 a 110,8 en vez de 1,108), así que la cantidad salió 100 veces más
+    chica: 35.053 pesos ÷ 110,8 = 316 nominales, cuando eran 31.636. El costo, en
+    cambio, es la plata que salió de la caja, y está bien. Medido en producción ese
+    día: de los 6 lotes de bonos en pesos cargados a mano, los únicos así eran estos
+    5, de una sola cuenta (los otros 15 de TZXS7 de esa cuenta, a ~1 por nominal,
+    vinieron bien). Desde `0bb1331b` el formulario sugiere el precio de 1 nominal.
+
+    QUÉ SE CAMBIA. Cantidad ×100 y precio de compra ÷100: el costo (`invested`)
+    queda igual. Uno de los cinco (de antes del arreglo del 10/10 que empezó a
+    guardar el costo) tiene el costo vacío: se completa con precio × cantidad, que
+    no cambia al escalar y es exactamente lo que se descontó de la caja
+    (`undo_meta_json.cost` = 9.352). La caja NO se toca: ya se descontó bien.
+
+    IDEMPOTENTE: cada lote se corrige sólo si su cantidad sigue siendo la mala y su
+    precio sigue siendo el de cada 100 (> 20 pesos por nominal: un TZXS7 vale ~1).
+    Corrida dos veces, la segunda no encuentra nada. Son lotes a mano: ninguna
+    reconstrucción de importación los vuelve a escribir.
+    """
+    n = 0
+    for pid, uid, papel, mala in _BONOS_A_MANO_CADA_100:
+        donde = ("id=? AND user_id=? AND asset=? AND is_cash=0 "
+                 "AND ABS(quantity - ?) < 0.000001 AND buy_price > 20")
+        fila = conn.execute(f"SELECT 1 FROM positions WHERE {donde}",
+                            (pid, uid, papel, mala)).fetchone()
+        if not fila:
+            continue
+        _tomar_turnos_en_orden(conn, [uid])
+        n += conn.execute(
+            "UPDATE positions SET quantity = quantity * 100, buy_price = buy_price / 100, "
+            f"invested = COALESCE(invested, quantity * buy_price) WHERE {donde}",
+            (pid, uid, papel, mala)).rowcount or 0
+    return n
+
+
 def reparaciones_de_arranque(conn):
     """Lo que Rendi se arregla sola CADA VEZ que arranca. Corre en LOS DOS MOTORES.
 
@@ -2046,6 +2099,17 @@ def reparaciones_de_arranque(conn):
     except Exception as ex:
         conn.rollback()
         log.warning("no se pudo limpiar el precio de las cajas vacías: %s", ex)
+
+    # Bonos en pesos cargados A MANO con el precio viejo ×100 (ver
+    # `_reparar_bonos_a_mano_cada_100`). En WARNING y en cada boot, como las de
+    # arriba: "0 ahora" es la confirmación de que ya estaba hecho.
+    try:
+        _n = _reparar_bonos_a_mano_cada_100(conn)
+        conn.commit()
+        log.warning("bonos a mano con la cantidad ÷100: %d corregidos ahora", _n)
+    except Exception as ex:
+        conn.rollback()
+        log.warning("no se pudieron corregir los bonos a mano con la cantidad ÷100: %s", ex)
 
     # Tokens de reseteo: hasta 2026-10 se guardaban en claro y no se borraban
     # los vencidos (RENDI-10). La migración (borrar usados/vencidos + pasar a
