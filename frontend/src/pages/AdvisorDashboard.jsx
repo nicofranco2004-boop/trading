@@ -858,7 +858,7 @@ function DistributionCard({ dist }) {
 // link público /i/{token} + texto listo para WhatsApp. La marca (nombre +
 // matrícula CNV) se pide acá mismo la primera vez y queda guardada.
 
-function ReportModal({ onClose }) {
+export function ReportModal({ onClose }) {
   const toast = useToast()
   const today = new Date()
   // Fecha LOCAL (audit: toISOString es UTC — de noche en Argentina devolvía
@@ -880,6 +880,15 @@ function ReportModal({ onClose }) {
   const [note, setNote] = useState('')
   const [brand, setBrand] = useState({ name: '', matricula: '', logo: null })
   const [brandDirty, setBrandDirty] = useState(false)
+  const [savingBrand, setSavingBrand] = useState(false)   // «Guardar marca» en curso
+  const [brandSaved, setBrandSaved] = useState(false)     // se guardó y no se tocó después
+  // Si nunca la guardó, el nombre viene lleno con el de su cuenta (el respaldo
+  // del informe) y parece guardada: la imagen del gráfico sale con la de Rendi
+  // hasta que la guarde (GET /advisor/profile → `cargada`).
+  const [brandNeverSaved, setBrandNeverSaved] = useState(false)
+  // Cuántas veces se tocó la marca: lo que se escribió MIENTRAS se guardaba no
+  // quedó guardado, y no se puede dar por guardado.
+  const brandEdits = useRef(0)
   // Si el GET del perfil falló, editar la marca y generar PISARÍA el logo y
   // la matrícula guardados con los campos vacíos del form (audit): bloqueamos
   // el PATCH hasta que la marca guardada haya cargado de verdad.
@@ -894,7 +903,10 @@ function ReportModal({ onClose }) {
       setClients(cs)
       setChecked(new Set(cs.map(c => c.client_uid)))  // arranca con todos tildados
     }).catch(() => { setClients([]); setChecked(new Set()) })
-    api.get('/advisor/profile').then(p => setBrand({ name: p.name || '', matricula: p.matricula || '', logo: p.logo || null })).catch(() => setProfileError(true))
+    api.get('/advisor/profile').then(p => {
+      setBrand({ name: p.name || '', matricula: p.matricula || '', logo: p.logo || null })
+      setBrandNeverSaved(p.cargada === false)
+    }).catch(() => setProfileError(true))
   }, [])
 
   // Cortar el link público de un informe ya enviado: es la única salida si el
@@ -956,38 +968,61 @@ function ReportModal({ onClose }) {
         toast.push('El logo quedó muy pesado — probá con una imagen más simple', { type: 'error' })
         return
       }
-      setBrand(b => ({ ...b, logo: data }))
-      setBrandDirty(true)
+      editBrand(b => ({ ...b, logo: data }))
     }
     img.onerror = () => toast.push('No pudimos leer esa imagen', { type: 'error' })
     img.src = URL.createObjectURL(file)
   }
 
-  const generate = async () => {
-    if (generating) return
-    if (brandDirty && profileError) {
+  // Guardar «Tu marca» (nombre, matrícula, logo): el ÚNICO lugar que la
+  // manda. Lo usan «Guardar marca» (sin generar nada: la marca también sale en
+  // la imagen del gráfico que comparte el asesor, CompartirGrafico.jsx) y
+  // «Generar». Devuelve si quedó guardada; si no, ya avisó por qué.
+  const saveBrand = async (siFalla = '') => {
+    if (profileError) {
       toast.push('No pudimos cargar tu marca guardada — cerrá y reabrí el modal antes de editarla (para no pisarla).', { type: 'error' })
-      return
+      return false
     }
+    const edits = brandEdits.current
+    try {
+      await api.patch('/advisor/profile', {
+        display_name: brand.name.trim() || null,
+        cnv_matricula: brand.matricula.trim() || null,
+        logo_data: brand.logo ?? '',   // '' = borrar; data-URI = guardar
+      })
+      setBrandNeverSaved(false)
+      if (brandEdits.current === edits) setBrandDirty(false)
+      return true
+    } catch (e) {
+      // Mostrar el motivo real (audit del caso en prod: el genérico no
+      // dejaba diagnosticar si era validación, red o deploy a medias).
+      toast.push(`No se pudo guardar tu marca${siFalla}. ${e.message || 'Probá de nuevo.'}`, { type: 'error' })
+      return false
+    }
+  }
+  const saveBrandOnly = async () => {
+    if (savingBrand || generating) return
+    setSavingBrand(true)
+    const edits = brandEdits.current
+    if (await saveBrand()) {
+      setBrandSaved(brandEdits.current === edits)
+      toast.push('Marca guardada: sale en tus próximos informes y en las imágenes del gráfico que compartas')
+    }
+    setSavingBrand(false)
+  }
+  // Tocar la marca después de guardarla saca el «Guardada».
+  const editBrand = (next) => { brandEdits.current++; setBrand(next); setBrandDirty(true); setBrandSaved(false) }
+
+  const generate = async () => {
+    if (generating || savingBrand) return
     setGenerating(true)
     try {
-      if (brandDirty) {
-        // Si el guardado de la marca falla, ABORTAR: el lote se congela con
-        // el branding del server y no hay forma de regenerar el mismo link
-        // (audit: el catch silencioso mandaba informes con la marca vieja).
-        try {
-          await api.patch('/advisor/profile', {
-            display_name: brand.name.trim() || null,
-            cnv_matricula: brand.matricula.trim() || null,
-            logo_data: brand.logo ?? '',   // '' = borrar; data-URI = guardar
-          })
-        } catch (e) {
-          // Mostrar el motivo real (audit del caso en prod: el genérico no
-          // dejaba diagnosticar si era validación, red o deploy a medias).
-          toast.push(`No se pudo guardar tu marca — no generé nada. ${e.message || 'Probá de nuevo.'}`, { type: 'error' })
-          setGenerating(false)
-          return
-        }
+      // Si el guardado de la marca falla, ABORTAR: el lote se congela con
+      // el branding del server y no hay forma de regenerar el mismo link
+      // (audit: el catch silencioso mandaba informes con la marca vieja).
+      if (brandDirty && !await saveBrand(' — no generé nada')) {
+        setGenerating(false)
+        return
       }
       const p = PERIODS.find(x => x.key === period)
       const body = {
@@ -1175,16 +1210,16 @@ function ReportModal({ onClose }) {
         </div>
 
         <div className="border-t border-line/40 pt-3">
-          <p className="text-xs text-ink-2 mb-1.5">Tu marca en el informe</p>
+          <p className="text-xs text-ink-2 mb-1.5">Tu marca en el informe y en las imágenes del gráfico</p>
           <div className="grid grid-cols-2 gap-2">
             <input className={inputCls} value={brand.name} maxLength={80}
-              onChange={e => { setBrand({ ...brand, name: e.target.value }); setBrandDirty(true) }}
+              onChange={e => editBrand({ ...brand, name: e.target.value })}
               placeholder="Nombre / estudio" />
             <input className={inputCls} value={brand.matricula} maxLength={40}
-              onChange={e => { setBrand({ ...brand, matricula: e.target.value }); setBrandDirty(true) }}
+              onChange={e => editBrand({ ...brand, matricula: e.target.value })}
               placeholder="Matrícula CNV (opcional)" />
           </div>
-          <div className="mt-2 flex items-center gap-3">
+          <div className="mt-2 flex flex-wrap items-center gap-3">
             {brand.logo ? (
               <img src={brand.logo} alt="Logo" className="h-9 max-w-[120px] object-contain rounded bg-white/90 p-0.5" />
             ) : (
@@ -1196,15 +1231,29 @@ function ReportModal({ onClose }) {
                 onChange={e => { onLogoFile(e.target.files?.[0]); e.target.value = '' }} />
             </label>
             {brand.logo && (
-              <button type="button" onClick={() => { setBrand(b => ({ ...b, logo: null })); setBrandDirty(true) }}
+              <button type="button" onClick={() => editBrand(b => ({ ...b, logo: null }))}
                 className="text-[11.5px] text-ink-3 hover:text-ink-1 transition-colors">
                 Quitar
               </button>
+            )}
+            {/* Guardarla sin generar un informe (antes sólo se guardaba al generar). */}
+            {brandDirty || brandNeverSaved ? (
+              <button type="button" onClick={saveBrandOnly} disabled={savingBrand || generating}
+                className="ml-auto text-[11.5px] font-semibold text-data-violet border border-data-violet/30 hover:bg-data-violet/10 disabled:opacity-50 rounded px-2.5 py-1.5 transition-colors">
+                {savingBrand ? 'Guardando…' : 'Guardar marca'}
+              </button>
+            ) : brandSaved && (
+              <span role="status" className="ml-auto text-[11.5px] text-ink-3">Marca guardada</span>
             )}
           </div>
           <p className="text-[10.5px] text-ink-3 mt-1.5">
             PNG o JPG, ideal con fondo transparente y formato apaisado (ej. 600×200 px) — lo achicamos solo.
           </p>
+          {brandNeverSaved && !brandDirty && (
+            <p className="text-[10.5px] text-ink-2 mt-1">
+              Todavía no la guardaste: las imágenes del gráfico que compartís salen con la marca de Rendi.
+            </p>
+          )}
         </div>
 
         <p className="text-[11px] text-ink-3 leading-relaxed">
