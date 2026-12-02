@@ -2,8 +2,8 @@
 
 Hasta `importing/cauciones.py`, Balanz Movimientos y el lector genérico guardaban
 las dos patas de una caución como RETIRO + DEPÓSITO (el interés quedaba como
-capital aportado) e inviu como COMISIÓN + INTERÉS (comisiones e intereses
-inflados en el capital entero). El arreglo corrige los imports NUEVOS;
+capital aportado) e inviu como COMISIÓN + INTERÉS (la ganancia realizada inflada
+por el capital entero). El arreglo corrige los imports NUEVOS;
 `scripts/reparar_cauciones.py` corrige los que ya estaban.
 
 Cómo se prueba, por el MISMO camino que producción:
@@ -446,6 +446,21 @@ class Inviu(_Base):
         self.assertEqual(self._vivas(self.vieja), self._vivas(self.nueva))
         intereses = [o for o in self._operaciones(self.vieja) if o[2] == "Interés"]
         self.assertEqual([o[3] for o in intereses], [450.5])
+
+    def test_solo_mirar_dice_cuanta_ganancia_se_corrige(self):
+        # Lo que el informe dice que sale y entra de la ganancia realizada es la
+        # diferencia REAL entre la cuenta vieja y una importada con el código nuevo.
+        def ganancia(uid):
+            return sum(v[2] for v in self._mensual(uid).values())
+        conn = main.get_db()
+        try:
+            with redirect_stdout(io.StringIO()):
+                t = rc.mirar(conn, self.vieja, por_cliente=True)
+        finally:
+            conn.close()
+        self.assertGreater(t["ganancia_sale_usd"], 100 * t["ganancia_entra_usd"])  # el capital entero
+        self.assertAlmostEqual(t["ganancia_sale_usd"] - t["ganancia_entra_usd"],
+                               ganancia(self.vieja) - ganancia(self.nueva), places=1)
 
 
 if __name__ == "__main__":

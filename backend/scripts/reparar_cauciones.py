@@ -7,8 +7,10 @@ día: sale el capital (APCOLCON) y vuelve capital + interés (APCOLFUT). Hasta e
 arreglo de `importing/cauciones.py`, Balanz Movimientos y el lector genérico las
 guardaban como RETIRO + DEPÓSITO: la caja cerraba, pero el interés quedaba como
 CAPITAL APORTADO en vez de GANANCIA. inviu las guardaba como COMISIÓN + INTERÉS:
-la ganancia neta daba bien, pero comisiones e intereses inflados en el capital
-entero. El arreglo corrige los imports NUEVOS. Esto corrige los que ya estaban.
+la comisión no entra en la ganancia realizada (el recálculo sólo cuenta
+operaciones) pero el interés sí, así que la ganancia REALIZADA quedaba inflada por
+todo el capital caucionado. El arreglo corrige los imports NUEVOS. Esto corrige
+los que ya estaban.
 
 CÓMO (por lote, en UNA transacción)
 ───────────────────────────────────
@@ -337,6 +339,10 @@ def resumen_lote(plan: PlanLote) -> dict:
            # de las patas, en dólares estampados (lo que suma el recálculo) y en
            # la moneda de cada pata.
            "aportado_usd": 0.0, "aportado_nativo": defaultdict(float),
+           # La ganancia realizada que se corrige: la que hoy cuentan las patas que
+           # entraron como INTERÉS (inviu: capital + interés) y la que deja la fila
+           # neta (el interés real), en dólares estampados.
+           "ganancia_sale_usd": 0.0, "ganancia_entra_usd": 0.0,
            "patas_sin_dolar": 0, "desde": None, "hasta": None}
     out["por_que_raras"] = defaultdict(int)
     for g in plan.grupos:
@@ -351,7 +357,14 @@ def resumen_lote(plan: PlanLote) -> dict:
         for n in g.netas:
             k = "interes" if n.tx.operation_type == "INTEREST" else "costo"
             out[k][(n.tx.currency or "").upper()] += float(n.tx.gross_amount)
+            if n.tx.operation_type == "INTEREST":
+                out["ganancia_entra_usd"] += float(n.tx.gross_amount_usd or 0)
         for p in g.patas:
+            if p.op in ("INTEREST", "DIVIDEND"):
+                if p.usd is None:
+                    out["patas_sin_dolar"] += 1
+                else:
+                    out["ganancia_sale_usd"] += p.usd
             if p.op in ("DEPOSIT", "WITHDRAW"):
                 out["aportado_nativo"][p.moneda] += p.monto
                 if p.usd is None:
@@ -482,6 +495,7 @@ def mirar(conn, uid: Optional[int], por_cliente: bool) -> dict:
     totales = {"cuentas": set(), "lotes": 0, "estados": defaultdict(int), "sin_netear": 0,
                "interes": defaultdict(float), "costo": defaultdict(float),
                "aportado_usd": 0.0, "aportado_nativo": defaultdict(float),
+               "ganancia_sale_usd": 0.0, "ganancia_entra_usd": 0.0,
                "en_otro_lote": 0, "patas_sin_dolar": 0,
                "formatos": defaultdict(set), "por_que_raras": defaultdict(int)}
     lineas = []
@@ -501,6 +515,8 @@ def mirar(conn, uid: Optional[int], por_cliente: bool) -> dict:
             for mon, v in r[k].items():
                 totales[k][mon] += v
         totales["aportado_usd"] += r["aportado_usd"]
+        totales["ganancia_sale_usd"] += r["ganancia_sale_usd"]
+        totales["ganancia_entra_usd"] += r["ganancia_entra_usd"]
         totales["en_otro_lote"] += r["en_otro_lote"]
         totales["patas_sin_dolar"] += r["patas_sin_dolar"]
         for k, v in r["por_que_raras"].items():
@@ -509,14 +525,16 @@ def mirar(conn, uid: Optional[int], por_cliente: bool) -> dict:
             lineas.append(r)
     if por_cliente:
         print("uid   lote      formato              confirmado  días  ya  fuera  borr  raras  "
-              "interés ARS        interés USD   gastos ARS   aportado que sale (US$)")
+              "interés ARS        interés USD   gastos ARS   aportado que sale (US$)  "
+              "ganancia sale / entra (US$)")
         for r in lineas:
             e = r["estados"]
             print(f"{r['uid']:<5} {r['lote'][:8]}  {r['formato'][:20]:<20} {r['confirmado']:<10} "
                   f"{e.get('a_reparar', 0):>5} {e.get('reparada', 0):>3} {e.get('fuera_del_lote', 0):>6} "
                   f"{e.get('pata_borrada', 0):>5} {e.get('rara', 0):>6}  "
                   f"{_fmt(r['interes'].get('ARS', 0)):>16} {_fmt(r['interes'].get('USD', 0)):>12} "
-                  f"{_fmt(r['costo'].get('ARS', 0)):>12} {_fmt(r['aportado_usd']):>16}")
+                  f"{_fmt(r['costo'].get('ARS', 0)):>12} {_fmt(r['aportado_usd']):>16}  "
+                  f"{_fmt(r['ganancia_sale_usd']):>12} / {_fmt(r['ganancia_entra_usd'])}")
         print()
     e = totales["estados"]
     print("== Cauciones que entraron sueltas en imports confirmados ==")
@@ -540,6 +558,9 @@ def mirar(conn, uid: Optional[int], por_cliente: bool) -> dict:
           f"(en dólares estampados; "
           + " + ".join(f"{_fmt(v)} {k}" for k, v in sorted(totales["aportado_nativo"].items()))
           + " en su moneda)")
+    print(f"   ganancia realizada: deja de contar US$ {_fmt(totales['ganancia_sale_usd'])} "
+          f"(patas que entraron como interés con el capital adentro: inviu) y pasa a "
+          f"contar US$ {_fmt(totales['ganancia_entra_usd'])} (el interés real)")
     if totales["patas_sin_dolar"]:
         print(f"   ⚠️ patas sin dólar estampado (no entran en el US$ de arriba): "
               f"{totales['patas_sin_dolar']}")
