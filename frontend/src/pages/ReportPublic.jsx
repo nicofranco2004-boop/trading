@@ -241,7 +241,7 @@ export function PapelDelInforme({ r }) {
                 {r.movements.map((m, i) => (
                   <tr key={i} style={{ borderBottom: `1px solid ${P.line2}` }}>
                     <td style={{ padding: '7px 6px', color: P.ink2, whiteSpace: 'nowrap' }}>{m.date}</td>
-                    <td style={{ padding: '7px 6px' }}>{m.type || 'Operación'} {m.asset}{m.quantity ? ` · ${m.quantity}` : ''}</td>
+                    <td style={{ padding: '7px 6px' }}>{m.type || 'Operación'} {displayTicker(m.asset)}{m.quantity ? ` · ${m.quantity}` : ''}</td>
                   </tr>
                 ))}
               </tbody>

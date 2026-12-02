@@ -59,16 +59,10 @@
   ],
   "movements": [
     {
-      "date": "2026-10-10",
-      "asset": "GGAL",
+      "date": "2026-11-10",
+      "asset": "FCI:FIMA-PREMIUM-A",
       "type": "Compra",
       "quantity": 100
-    },
-    {
-      "date": "2026-10-20",
-      "asset": "AL30",
-      "type": "Renta",
-      "quantity": null
     }
   ],
   "movements_total": 2,

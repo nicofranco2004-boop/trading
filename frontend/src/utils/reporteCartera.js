@@ -10,10 +10,12 @@
 // en false, el objeto que sale no tiene NINGUNA cifra de plata (ni montos por
 // porción, ni total, ni resultado por activo), sólo porcentajes.
 
-import { agruparPorciones } from './porciones'
+import { agruparPorciones, displayTicker } from './porciones'
 import { pctConSigno, fechaDeHoy, diferenciaEnPuntos, signoVisible } from './shareCard'
 
-const ticker = (t) => String(t || '').replace(/^FCI:/, '')
+// El nombre que se muestra (sin el prefijo interno FCI:): la misma función que
+// el informe del asesor y la torta de la app, no una copia.
+const ticker = displayTicker
 
 /**
  * @param {object}   a
