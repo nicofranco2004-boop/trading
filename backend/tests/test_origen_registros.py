@@ -93,7 +93,7 @@ class OrigenDeLosRegistros(unittest.TestCase):
         """Lo mismo que manda Login.jsx: email, clave, nombre y, si la visita
         trajo código, `origen` + `origen_visto`."""
         r = self.client.post("/api/auth/register",
-                             json={"email": email, "password": PASS, "name": "x", **extra})
+                             json={"acepta_terminos": True, "email": email, "password": PASS, "name": "x", **extra})
         self.assertEqual(r.status_code, 200, r.text)
         self.client.cookies.clear()
         return self._q("SELECT * FROM users WHERE email=?", (email,))
@@ -269,7 +269,7 @@ class OrigenDeLosRegistros(unittest.TestCase):
     # ── 4. quién entra en la cuenta ─────────────────────────────────────────
 
     def test_cuentas_internas_y_clientes_de_asesor_no_cuentan(self):
-        r = self.client.post("/api/auth/register", json={
+        r = self.client.post("/api/auth/register", json={"acepta_terminos": True, 
             "email": f"interno-{self.tag}@rendi.test", "password": PASS, "name": "x",
             "origen": self.codigo})
         self.assertEqual(r.status_code, 200, r.text)

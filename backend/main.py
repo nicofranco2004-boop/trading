@@ -4202,6 +4202,13 @@ def init_db():
                 _subs._migrar_aviso_vencimiento(conn)
             except Exception as _ex:
                 log.warning("migración aviso_vencimiento_de: %s", _ex)
+        # Cuándo aceptó la persona los Términos y Condiciones y la Política de
+        # Privacidad (la casilla de frontend/src/components/AceptarLegales.jsx).
+        # La escriben `/api/auth/register` y `/api/auth/claim`, que rechazan el
+        # alta sin la casilla. NULL = cuenta de antes del 02/12/2026, cuando la
+        # casilla no existía (o una cuenta que un asesor cargó y nadie reclamó).
+        if user_cols_after and 'legales_aceptados_at' not in user_cols_after:
+            conn.execute("ALTER TABLE users ADD COLUMN legales_aceptados_at TEXT")
         conn.commit()
 
         # Marca de "este email ya usó su trial", en su PROPIA tabla: borrar la
@@ -5171,7 +5178,16 @@ def cuenta_en_pausa(conn, uid: int) -> bool:
 def motivo_de_pausa(conn, uid: int) -> Optional[str]:
     """POR QUÉ está en pausa una cuenta que `cuenta_en_pausa` dio por pausada.
 
-    Son dos situaciones distintas y decir la equivocada es mentir:
+    Son tres situaciones distintas y decir la equivocada es mentir:
+      · 'plan_terminado'   → lo último que tuvo fue un PLAN —pagado o
+        regalado— y se le terminó. Se distingue por `credit_anchor_plan`: lo
+        escriben sólo el pago y el regalo, y la prueba lo pone en NULL al
+        arrancar (billing/trial.py `start`), así que si está, el último crédito
+        fue un plan y no la prueba. Sin este caso, a un cliente que pagó tres
+        meses de Plus y no renovó el muro le decía "Ya usaste tu prueba gratis"
+        (nunca hizo ninguna), y a quien recibió un regalo después de su prueba
+        "Terminaron tus 20 días de prueba". Pasó con las cuentas del beta que
+        el 1/11 tenían un plan vigente (2/12/2026).
       · 'prueba_terminada' → hizo sus 20 días y se le acabaron.
       · 'prueba_usada'     → la prueba NUNCA arrancó en esta cuenta porque esa
         casilla de mail ya la había usado antes (`trial_consumed` sobrevive al
@@ -5179,16 +5195,19 @@ def motivo_de_pausa(conn, uid: int) -> Optional[str]:
         puntos de Gmail como la misma bandeja). A esa persona el muro le decía
         "terminaron tus 20 días" el día que se registró, sin haber tenido
         ninguno acá.
-    Se distingue por `trial_started_at`: si nunca arrancó, es NULL.
+    Entre las dos últimas se distingue por `trial_started_at`: si nunca
+    arrancó, es NULL.
 
-    Lo usan el muro (`/api/auth/me`) y el panel de admin, para que los dos
-    digan lo mismo. None si no se pudo leer.
+    Lo usan el muro (`/api/auth/me`), el panel de admin y el mail a las
+    cuentas en pausa, para que los tres digan lo mismo. None si no se pudo leer.
     """
     try:
-        arrancó = conn.execute(
-            "SELECT trial_started_at FROM users WHERE id=?", (uid,)
-        ).fetchone()["trial_started_at"]
-        return "prueba_terminada" if arrancó else "prueba_usada"
+        row = conn.execute(
+            "SELECT trial_started_at, credit_anchor_plan FROM users WHERE id=?",
+            (uid,)).fetchone()
+        if row["credit_anchor_plan"]:
+            return "plan_terminado"
+        return "prueba_terminada" if row["trial_started_at"] else "prueba_usada"
     except Exception as ex:
         log.warning("pausa_motivo falló uid=%s: %s", uid, ex)
         return None
@@ -5359,6 +5378,11 @@ class RegisterIn(BaseModel):
     # una cuenta por un dato de medición sería medir al revés.
     origen: Optional[Any] = None
     origen_visto: Optional[Any] = None
+    # La casilla «Acepto los Términos y Condiciones y la Política de Privacidad».
+    # Sin ella el alta se rechaza (ver `_exigir_legales`). Default False y no
+    # obligatorio en el modelo a propósito: así quien no la manda recibe el
+    # mensaje en criollo y no un 422 de validación.
+    acepta_terminos: bool = False
 
     @field_validator('origen', mode='before')
     @classmethod
@@ -5677,6 +5701,32 @@ def _send_verification_email_async(email: str, name: Optional[str], code: str) -
         log.error("Verification email (async) failed for %s: %s", email, ex)
 
 
+LEGALES_SIN_ACEPTAR = ("Para seguir tenés que aceptar los Términos y Condiciones "
+                       "y la Política de Privacidad.")
+
+
+def _exigir_legales(acepta: bool) -> None:
+    """Las DOS puertas por las que una persona crea su acceso —el registro y
+    «Activá tu cuenta» (claim) del cliente de un asesor— exigen la casilla de
+    los legales. Vive en el servidor y no sólo en la pantalla: la casilla de la
+    pantalla se saltea con un pedido armado a mano."""
+    if not acepta:
+        raise HTTPException(400, LEGALES_SIN_ACEPTAR)
+
+
+def _anotar_legales_aceptados(conn, uid: int) -> None:
+    """Guarda CUÁNDO aceptó: es la constancia del consentimiento. Con red y
+    punto de guardado, como `origen`: una base sin la columna todavía no puede
+    tumbar un alta (en Postgres un UPDATE fallido aborta la transacción y el
+    commit del final se volvería un ROLLBACK de la cuenta entera)."""
+    try:
+        with _si_falla_se_deshace_solo_esto(conn, "anotar_legales"):
+            conn.execute("UPDATE users SET legales_aceptados_at=datetime('now') WHERE id=?",
+                         (uid,))
+    except Exception as ex:
+        log.error("No se pudo anotar la aceptación de los legales uid=%s: %s", uid, ex)
+
+
 @app.post("/api/auth/register")
 @reintentar_si_trabada
 def register(data: RegisterIn, request: Request, response: Response,
@@ -5686,6 +5736,7 @@ def register(data: RegisterIn, request: Request, response: Response,
     if not ALLOW_REGISTRATION and not is_admin_signup:
         raise HTTPException(403, "Registro deshabilitado")
     _check_rate_limit(request, max_calls=5, window_seconds=300, suffix="register")  # 5 / 5min por IP
+    _exigir_legales(data.acepta_terminos)
 
     with db_abierta() as conn:
         try:
@@ -5732,6 +5783,7 @@ def register(data: RegisterIn, request: Request, response: Response,
                      email_verified),
                 )
             uid = cur.lastrowid
+            _anotar_legales_aceptados(conn, uid)
 
             # De qué post vino. Aparte del INSERT y con red, por el mismo motivo
             # que `requires_plan`: anotar el origen no puede tumbar un registro.
@@ -11845,7 +11897,12 @@ def _fetch_data912_bonds():
         result = {}
         pcts = {}
         vols = {}
-        for endpoint in ('arg_bonds', 'arg_corp'):
+        # `arg_notes`: las letras (Lecap) y los dólar-linked (D31M7, D15E7…). Se
+        # dejaba afuera porque el clasificador por magnitud que había en
+        # `_escala_bono` los leía mal; con la regla de "todo por cada 100" entran
+        # igual que el resto. Sin esta lista, un dólar-linked caía a Yahoo y al
+        # último precio guardado, los dos por cada 100 → valuado al costo.
+        for endpoint in ('arg_bonds', 'arg_corp', 'arg_notes'):
             r = requests.get(f"https://data912.com/live/{endpoint}", timeout=8)
             if r.status_code != 200:
                 continue
@@ -11898,19 +11955,6 @@ def _data912_bond_pct(symbol):
     except (TypeError, ValueError):
         return None
     return pct if math.isfinite(pct) else None
-
-
-def _data912_peso_per_usd(prices):
-    """Pesos por USD (≈MEP) implícito en data912, de un par soberano per-100 líquido
-    (quote ARS / quote USD-D del MISMO bono). Sirve para clasificar la convención de
-    unidad de los quotes en pesos sin atarse a un umbral fijo que la devaluación
-    erosiona. Fallback ~1450 si no hay un par usable."""
-    for ref in ('AL30', 'GD30', 'AL35', 'AE38', 'GD35'):
-        a = prices.get(ref)
-        d = prices.get(ref + 'D')
-        if a and d and a > 0 and 0 < d < 1000:   # d<1000 descarta 'D' mal-denominados
-            return a / d
-    return 1450.0
 
 
 _data912_eq_cache = {'data': None, 'ts': 0}
@@ -12033,14 +12077,16 @@ def _resolve_ar_equity_price(symbol):
 # hay cierre medido, y sin cierre medido esa persona no puede medir una semana,
 # ni un mes, ni su variación diaria.
 #
-# LA UNIDAD ESTÁ DECLARADA, NO ADIVINADA — y es la razón por la que se eligió
-# ESTA fuente y no el endpoint `arg_notes` de data912. Ahí conviven letras en
-# pesos cerca de 100 con dólar-linked cerca de 150.000, y el clasificador per-100
-# vs per-1 de `_resolve_ar_bond_price` decide por MAGNITUD: leería una letra a
-# 105,565 como precio por unidad cuando cotiza por cada 100, y la valuaría 100×
-# más cara. Acá el campo se llama `precioArs` y viene con `paridadPorcentaje`, así
-# que la convención es explícita: se divide por 100 una sola vez, acá, y lo que
-# sale ya es per-1 VN como el resto del sistema.
+# LA UNIDAD ESTÁ DECLARADA: el campo se llama `precioArs` y viene con
+# `paridadPorcentaje`, así que la convención es explícita: se divide por 100 una
+# sola vez, acá, y lo que sale ya es per-1 VN como el resto del sistema.
+#
+# (Antes esta fuente se eligió EN VEZ de la lista `arg_notes` de data912, porque
+# el clasificador por magnitud de `_escala_bono` leía mal las letras de esa lista.
+# Desde el 2026-12-02 ese clasificador no existe —todo data912 viene por cada
+# 100— y `arg_notes` se pide junto con los bonos: trae además los dólar-linked.
+# ArgentinaDatos queda para las letras que data912 no lista y para el pago al
+# vencer del calendario de cobros.)
 #
 # VERIFICADO contra data912 en los 6 tickers que están en las dos fuentes
 # (S13N6, S16O6, S29E7, S30N6, S30O6, S30S6): la diferencia máxima fue 0,1 %.
@@ -12094,15 +12140,16 @@ def _fetch_argentinadatos_letras():
 def _resolve_ar_bond_price(symbol):
     """Resuelve el precio per-1 VN de un bono AR usando data912.
 
-    Cobertura: TODO el universo de bonos/ONs que data912 devuelve (arg_bonds +
-    arg_corp), NO una allowlist hardcodeada. Mapeo según el símbolo que pide el front:
+    Cobertura: TODO el universo de renta fija que data912 devuelve (arg_bonds +
+    arg_corp + arg_notes), NO una allowlist hardcodeada. Mapeo según el símbolo que pide el front:
       • Sufijo .BA (broker ARS, y sub-broker '· USD' que pide .BA): ticker base → ARS.
       • Sin sufijo (broker USD puro): ticker base + 'D' → USD MEP.
     Devuelve None si data912 no tiene ese ticker → el caller cae a yfinance.
 
-    UNIDAD: data912 NO es uniforme (soberanos per-100, CER per-1). Clasificamos por
-    la magnitud en USD-equivalente y dividimos por 100 SOLO a los per-100. Seguro
-    para no-bonos: una acción/CEDEAR no está en los endpoints de bonos → None.
+    UNIDAD: data912 publica TODA la renta fija por cada 100 nominales y el sistema
+    guarda todo por 1 nominal → `_escala_bono` divide por 100, sin excepciones (ver
+    ahí por qué no se adivina). Seguro para no-bonos: una acción/CEDEAR no está en
+    los endpoints de bonos → None.
     """
     if not symbol:
         return None
@@ -12112,33 +12159,21 @@ def _resolve_ar_bond_price(symbol):
     # ARS si vino con .BA (ticker base), USD MEP si no (base + 'D')
     raw = prices.get(base) if is_ars else prices.get(base + 'D')
 
-    # ⚠️ LA UNIDAD DECLARADA LE GANA A LA ADIVINADA.
-    #
-    # El clasificador de más abajo deduce per-100 vs per-1 por la MAGNITUD en
-    # dólares, y con las letras se equivoca: cotizan cerca de 100 pesos por cada
-    # 100 nominales, o sea ~0,07 USD, muy por debajo del umbral de 3 → las leía
-    # como precio por unidad y las devolvía CIEN VECES más caras. Medido el
-    # 2026-09-15 contra la unidad declarada: TTD26 daba 170,2 cuando vale 1,70;
-    # T15E7 148,64 cuando vale 1,49. Siete de las trece letras vivas.
-    #
-    # Para estos tickers no hace falta adivinar: ArgentinaDatos publica el precio
-    # con su unidad (`precioArs` por cada 100, con `paridadPorcentaje` al lado), y
-    # el propio feed lo confirma por otra vía — `volumenEfectivoArs / volumen` da
-    # exactamente `precioArs / 100`, que es el precio por unidad nominal.
-    #
-    # Se usa la fuente que DECLARA para la unidad y, cuando está, el precio VIVO
-    # de data912 para el valor: lo mejor de las dos. Si data912 no lo tiene
-    # (7 de 13 letras), se sirve el de ArgentinaDatos, que ya viene per-1.
+    # Una letra que data912 no lista (eran 7 de 13 el 2026-09-15) se sirve de
+    # ArgentinaDatos, que declara su unidad (`precioArs` por cada 100, con
+    # `paridadPorcentaje` al lado; `volumenEfectivoArs / volumen` da exactamente
+    # `precioArs / 100`) y sale ya por 1 nominal. Si data912 la tiene, manda su
+    # precio vivo, con la misma regla que el resto.
     if is_ars and not (raw and raw > 0):
         _letras = _fetch_argentinadatos_letras()
         if base in _letras:
             return _letras[base]
-    return _escala_bono(base, raw, is_ars, lambda: _data912_peso_per_usd(prices))
+    return _escala_bono(raw)
 
 
-def _escala_bono(base, raw, is_ars, peso_por_usd):
-    """Precio de data912 (`raw`, en pesos si `is_ars`, si no en dólares) → precio
-    por 1 nominal. None si no hay precio.
+def _escala_bono(raw):
+    """Precio de data912 (por cada 100 nominales, en pesos o en dólares) → precio
+    por 1 nominal, que es como el sistema guarda la cantidad. None si no hay precio.
 
     UNA sola regla para el precio en vivo (`_resolve_ar_bond_price`) y para el
     cierre histórico con que la reconstrucción valúa los meses pasados
@@ -12146,20 +12181,31 @@ def _escala_bono(base, raw, is_ars, peso_por_usd):
     manera, la foto de fin de mes y la de hoy medirían el mismo bono en dos
     unidades y la resta inventaría una ganancia o una pérdida de 100 veces.
 
-    `peso_por_usd` es una función (se llama sólo si hace falta: un precio en
-    dólares no la necesita) que da los pesos por dólar de ESE precio — en vivo,
-    el MEP implícito del feed; en la historia, el de la misma rueda.
+    ⚠️ TODO VIENE POR CADA 100 — no se adivina por la magnitud.
+
+    Hasta el 2026-12-02 esto decidía «cada 100» o «cada 1» según cuántos DÓLARES
+    valía el número (≥ 3 → ÷100). Esa regla sólo es cierta para los bonos en
+    dólares (AO27: 169.550 pesos = ~100 dólares cada 100). Un bono en PESOS vale
+    cada 100 nominales entre 0,05 y 2 dólares, así que se leía «por 1» y quedaba
+    100 veces más caro: TX31 1.437,5 cuando un nominal vale 14,375 (la cuenta de
+    Balanz del caso lo tenía comprado a ~14,57 por nominal). El guard
+    anti-distorsión lo rechazaba y la posición caía al costo
+    — ganancia 0 en toda la renta fija en pesos. Medido contra el feed en vivo
+    del 02/12/2026, la convención es la misma en sus tres listas:
+      · un Boncap recién emitido (TZXM8 104,8, TZXS8 98,8): un papel de 1 peso de
+        nominal no puede valer 100 pesos a meses de salir — es por cada 100;
+      · TX26 a 765,9 el 30/10/2026 es su capital residual (20 %) ajustado por un
+        CER de ~37× (`_serie_cer_o_uva`): 100 × 37 × 0,2 ≈ 750, por cada 100;
+      · la letra S29E7 a 107,39 y el dólar-linked D31M7 a 161.000 (100 dólares al
+        oficial), los dos por cada 100.
+    El «CER por cada 1» que se escribió el 2026-06-27 (`fb1e295b`) se validó
+    contra costos que también estaban guardados por cada 100 (la foto de IEB
+    siembra el PPP, que viene por cada 100): precio y costo coincidían en estar
+    mal, y el que cargaba bien (todo importador por movimientos) quedaba al costo.
     """
     if raw is None or raw <= 0:
         return None
-    # Letras: la unidad declarada le gana a la adivinada (ver arriba, en
-    # `_resolve_ar_bond_price`): siempre por cada 100 nominales.
-    if is_ars and base in _fetch_argentinadatos_letras():
-        return raw / 100.0
-    # Clasificación per-100 vs per-1 por USD-equivalente: per-1 ≈ parity/100 (<~2 USD),
-    # per-100 ≈ parity (5-150 USD). Umbral 3 USD (entre ambos, robusto a devaluación).
-    usd_equiv = raw if not is_ars else (raw / peso_por_usd())
-    return raw / 100.0 if usd_equiv >= 3.0 else raw
+    return raw / 100.0
 
 
 def _bond_price_per1(symbol, currency):
@@ -12177,7 +12223,8 @@ def _bond_price_per1(symbol, currency):
 
 def _is_data912_bond(ticker):
     """True si data912 cotiza este ticker como renta fija — universo COMPLETO
-    (arg_bonds + arg_corp): soberanos, CER, BOPREAL y obligaciones negociables (ONs).
+    (arg_bonds + arg_corp + arg_notes): soberanos, CER, BOPREAL, obligaciones
+    negociables (ONs), letras y dólar-linked.
     Sirve para tagear el tipo de activo sin lista curada — igual que el pricing.
     Seguro para no-renta-fija: una acción/CEDEAR no está en esos endpoints → False."""
     if not ticker:
@@ -26427,15 +26474,10 @@ def update_operation(oid: int, op: OperationIn, uid: int = Depends(get_effective
 
 
 def _config_tc_blue(conn, uid: int) -> float:
-    """tc_blue del config del user (fallback 1415). Mismo criterio que _recalc."""
-    r = conn.execute(
-        "SELECT value FROM config WHERE user_id=? AND key='tc_blue'", (uid,)
-    ).fetchone()
-    try:
-        v = float(r["value"]) if r else 1415.0
-        return v if v > 0 else 1415.0
-    except (TypeError, ValueError):
-        return 1415.0
+    """tc_blue del config del user (fallback 1415). Mismo criterio que _recalc.
+    La regla vive en el persister (`tc_blue_de_la_config`), que la usa al aplicar
+    un import: acá había una copia idéntica."""
+    return _import_persister.tc_blue_de_la_config(conn, uid)
 
 
 _MANUAL_LEGACY_MSG = (
@@ -35097,10 +35139,11 @@ def admin_fin_del_beta(apply: int = 0, limite: int = 5000,
         try:
             res = _trial.fin_del_beta(conn, apply=True, limit=limite)
             log.info("fin_del_beta: arrancaron %s pruebas, %s sin verificar, "
-                     "fallaron %s, salteados %s",
+                     "%s marcados por tener plan, fallaron %s %s, salteados %s",
                      res["les_arranca_la_prueba"],
                      res["marca_sin_prueba_por_no_verificar"],
-                     len(res["fallaron"]), res["salteados"])
+                     res["marca_sin_prueba_por_tener_plan"],
+                     len(res["fallaron"]), res["fallaron"][:20], res["salteados"])
         finally:
             conn.close()
 
@@ -57644,6 +57687,9 @@ def claim_preview(token: str, request: Request):
 class ClaimAccountIn(BaseModel):
     token: str = Field(..., min_length=20, max_length=128)
     new_password: str = Field(..., min_length=10, max_length=128)
+    # La casilla de los legales: activar la cuenta es el primer ingreso de la
+    # persona (la cuenta la cargó su asesor). Ver `_exigir_legales`.
+    acepta_terminos: bool = False
 
 
 @app.post("/api/auth/claim")
@@ -57652,6 +57698,9 @@ def claim_account(data: ClaimAccountIn, request: Request, response: Response):
     pasa a loguear sola (approved=1). Mismo patrón que reset-password —
     rota password_changed_at (invalida sesiones viejas) y auto-loguea."""
     _check_rate_limit(request, max_calls=10, window_seconds=300, suffix="claim_ip")
+    # ANTES de tocar el token: sin la casilla, el link sigue sirviendo para
+    # volver a intentar con la casilla tildada.
+    _exigir_legales(data.acepta_terminos)
     conn = get_db()
     try:
         row = conn.execute(
@@ -57700,6 +57749,7 @@ def claim_account(data: ClaimAccountIn, request: Request, response: Response):
                        password_changed_at=datetime('now'), managed_by=NULL
                    WHERE id=?""",
                 (row["email"], new_hash, row["user_id"]))
+            _anotar_legales_aceptados(conn, row["user_id"])
         user = conn.execute("SELECT name, password_changed_at FROM users WHERE id=?",
                            (row["user_id"],)).fetchone()
         # Reclamar la cuenta deja a la persona adentro: es su primer ingreso.

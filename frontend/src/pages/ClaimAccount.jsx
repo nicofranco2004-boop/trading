@@ -27,6 +27,7 @@ import RendiLogo from '../components/RendiLogo'
 import { useAuth } from '../contexts/AuthContext'
 import PageMeta from '../components/PageMeta'
 import { pedirAlServidor } from '../utils/api'
+import AceptarLegales, { LEGALES_SIN_ACEPTAR } from '../components/AceptarLegales'
 
 export default function ClaimAccount() {
   const [searchParams] = useSearchParams()
@@ -43,6 +44,10 @@ export default function ClaimAccount() {
   const [previewError, setPreviewError] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  // Activar la cuenta es el primer ingreso de la persona a Rendi (la cuenta la
+  // cargó su asesor): acá acepta los legales, igual que en el registro.
+  const [aceptaLegales, setAceptaLegales] = useState(false)
+  const [faltaLegales, setFaltaLegales] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
@@ -84,12 +89,17 @@ export default function ClaimAccount() {
       setError('Las contraseñas no coinciden.')
       return
     }
+    if (!aceptaLegales) {
+      setFaltaLegales(true)
+      setError(LEGALES_SIN_ACEPTAR)
+      return
+    }
     setLoading(true)
     try {
       const res = await pedirAlServidor('/auth/claim', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, new_password: password }),
+        body: JSON.stringify({ token, new_password: password, acepta_terminos: aceptaLegales }),
       }, { freno: false })
       const data = await res.json()
       if (!res.ok) {
@@ -220,6 +230,15 @@ export default function ClaimAccount() {
                     </p>
                   )}
                 </div>
+
+                <AceptarLegales
+                  aceptado={aceptaLegales}
+                  marcarFalta={faltaLegales}
+                  onCambio={v => {
+                    setAceptaLegales(v)
+                    if (v && faltaLegales) { setFaltaLegales(false); setError('') }
+                  }}
+                />
 
                 {error && <p className="text-red-500 text-xs">{error}</p>}
 

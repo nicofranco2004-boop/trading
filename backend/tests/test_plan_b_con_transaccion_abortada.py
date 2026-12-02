@@ -52,7 +52,7 @@ class PlanBTest(unittest.TestCase):
         self.email = f"planb-{uuid.uuid4().hex[:10]}@rendi.test"
 
     def _alta(self, email=None):
-        return self.client.post("/api/auth/register", json={
+        return self.client.post("/api/auth/register", json={"acepta_terminos": True, 
             "email": email or self.email, "name": "Plan B", "password": "Secreta-123",
         })
 

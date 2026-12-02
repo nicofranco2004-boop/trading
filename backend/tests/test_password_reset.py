@@ -33,7 +33,7 @@ def tearDownModule():
 def _register_and_verify(client, email, password="Password123$"):
     """Helper: register + verify para crear un user logueable."""
     with patch("billing.emails._send"):
-        client.post("/api/auth/register", json={"email": email, "password": password})
+        client.post("/api/auth/register", json={"acepta_terminos": True, "email": email, "password": password})
     conn = main.get_db()
     code = conn.execute(
         """SELECT code FROM email_verification_codes

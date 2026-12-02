@@ -1274,6 +1274,66 @@ def _evaluar_fuera_de_rueda(conn, units: list, pendientes: list, now: datetime) 
 
 # ─── Loop principal ────────────────────────────────────────────────────────────
 
+# ─── Bonos: el precio pasó a ser el de 1 nominal (2026-12-02) ────────────────
+# Hasta esa fecha un bono en pesos (TX31, TZX28, Lecap, dólar-linked…) llegaba con
+# el precio de CADA 100 nominales leído como si fuera de 1 (ver `main._escala_bono`):
+# 100 veces más caro. Quien puso «avisame si TX31 baja de 1.400» guardó ese número,
+# y con el precio corregido (14,375) la alerta se cumpliría sola y mandaría el mail
+# sin que nada se haya movido. Lo mismo el precio ancla de un «% desde ahora».
+#
+# La primera vez que el ciclo ve el precio nuevo, el número guardado pasa a la
+# escala nueva y queda guardado. Sólo renta fija de data912, y sólo si está entre
+# 20 y 500 veces lejos del precio de hoy: un objetivo 20 veces arriba del precio de
+# un bono no tiene sentido, y la escala vieja deja el número ~100 veces lejos.
+# Una alerta puesta con el precio nuevo queda cerca del precio y no se toca.
+_ESCALA_VIEJA_DE_BONOS = (20.0, 500.0)
+
+
+def _bonos_a_un_nominal(conn, units: list, prices: dict) -> int:
+    """Pasa a la escala de 1 nominal el umbral (precio objetivo) o el ancla («%
+    desde ahora») de las alertas de bonos que quedaron con el precio viejo. Escribe
+    la corrección y cambia `units` en el lugar para que este mismo ciclo evalúe con
+    el número nuevo. Devuelve cuántas alertas corrigió."""
+    candidatas = {}   # id → (alerta, activo, campo, número guardado)
+    lo, hi = _ESCALA_VIEJA_DE_BONOS
+    for a, sym in units:
+        if a["kind"] == "price_target":
+            campo = "threshold"
+        elif ((a["baseline"] or "prev_close") == "set_price"
+              and (a["scope"] or "ticker") != "holdings"):
+            campo = "anchor_price"
+        else:
+            continue
+        guardado, precio = a[campo], prices.get(sym)
+        if guardado and precio and precio > 0 and lo < guardado / precio < hi:
+            candidatas.setdefault(a["id"], (a, sym, campo, guardado))
+    if not candidatas:
+        return 0
+    # ¿Es renta fija de data912? Lo que trajo `_prices_for` hace un instante está
+    # en el caché del feed: se pregunta ANTES de la primera escritura igual.
+    bonos: dict = {}
+    try:
+        import main
+        for _a, sym, _c, _g in candidatas.values():
+            if sym not in bonos:
+                bonos[sym] = bool(main._is_data912_bond(sym))
+    except Exception as ex:
+        log.warning("alerts: no se pudo saber qué activos son bonos: %s", ex)
+        return 0
+    corregidas: dict = {}
+    for a, sym, campo, guardado in candidatas.values():
+        if not bonos.get(sym):
+            continue
+        nuevo = guardado / 100.0
+        conn.execute(f"UPDATE alerts SET {campo}=? WHERE id=?", (nuevo, a["id"]))
+        log.warning("alert %s %s: %s %s → %s (bono: el precio ahora es el de 1 nominal)",
+                    a["id"], sym, campo, guardado, nuevo)
+        corregidas[a["id"]] = {**dict(a), campo: nuevo}
+    if corregidas:
+        units[:] = [(corregidas.get(a["id"], a), s) for a, s in units]
+    return len(corregidas)
+
+
 def evaluate_alerts(conn, only_user: int = None) -> dict:
     """Evalúa TODAS las alertas activas (o las de un user). Idempotente y seguro
     para correr cada N minutos desde un cron externo. Confirma lo que disparó
@@ -1340,6 +1400,9 @@ def evaluate_alerts(conn, only_user: int = None) -> dict:
             sesiones_byma = _fdh._sesiones_de_byma()
         except Exception as ex:
             log.warning("alerts: no se pudo saber qué días operó BYMA: %s", ex)
+    # Una alerta de bono puesta con el precio viejo (100 veces más caro), a la
+    # escala nueva: una vez, antes de evaluar. Ver `_bonos_a_un_nominal`.
+    _bonos_a_un_nominal(conn, units, prices)
     # Los avisos de este ciclo se acumulan acá y salen todos juntos al final,
     # un envío por alerta. Ver `_entregar_pendientes`.
     pendientes: list = []

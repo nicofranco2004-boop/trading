@@ -179,10 +179,6 @@ def _fetch_monthly_close(price_key: str, start_iso: str) -> dict:
 # sólo como señal de reintento.
 _DATA912_CAIDO = "data912:historia"
 
-# Bonos con los que se mide cuántos pesos vale un dólar en una rueda, igual que
-# en vivo (`main._data912_peso_per_usd`): el mismo bono en pesos y en dólares.
-_REFS_PESO_POR_USD = ("AL30", "GD30")
-
 
 def _serie_data912(papel: str) -> list:
     """[(fecha, cierre)] ordenado, de la historia de bonos de data912. Cacheada
@@ -199,44 +195,24 @@ def _serie_data912(papel: str) -> list:
     return serie
 
 
-def _cierre_al(serie: list, fecha: str):
-    """El último cierre de `serie` con fecha ≤ `fecha` (sin mirar el futuro)."""
-    import bisect
-    i = bisect.bisect_right(serie, (fecha, float("inf")))
-    return serie[i - 1][1] if i else None
-
-
 def _cierres_bono_data912(price_key: str) -> dict:
     """{YYYY-MM: precio por 1 nominal} de un bono, con el último cierre de cada
     mes en data912. {} si data912 no guarda ese bono (ONs, letras).
 
     El papel que se pide es el MISMO que en vivo (`main._resolve_ar_bond_price`):
     'AL35.BA' (cuenta en pesos) → AL35, en pesos; 'AL35' (cuenta en dólares) →
-    AL35D, en dólar-MEP. Y la escala también: `main._escala_bono`, con los pesos
-    por dólar de esa misma rueda en vez de los de hoy."""
+    AL35D, en dólar-MEP. Y la escala también: `main._escala_bono` (la historia
+    viene, como el precio en vivo, por cada 100 nominales)."""
     is_ars = price_key.endswith(".BA")
     base = price_key[:-3] if is_ars else price_key
     serie = _serie_data912(base if is_ars else base + "D")
     ultimo_del_mes: dict = {}
     for fecha, c in serie:
-        ultimo_del_mes[fecha[:7]] = (fecha, c)
-
-    def _peso_por_usd(fecha):
-        def _f():
-            precios = {}
-            for ref in _REFS_PESO_POR_USD:
-                for papel in (ref, ref + "D"):
-                    px = _cierre_al(_serie_data912(papel), fecha)
-                    if px is not None:
-                        precios[papel] = px
-                if ref in precios and ref + "D" in precios:
-                    break               # con un par alcanza, como en vivo
-            return main._data912_peso_per_usd(precios)
-        return _f
+        ultimo_del_mes[fecha[:7]] = c
 
     out = {}
-    for ym, (fecha, c) in ultimo_del_mes.items():
-        px = main._escala_bono(base, c, is_ars, _peso_por_usd(fecha))
+    for ym, c in ultimo_del_mes.items():
+        px = main._escala_bono(c)
         if px is not None:
             out[ym] = px
     return out

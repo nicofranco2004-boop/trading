@@ -199,3 +199,32 @@ describe('lo que los legales dicen de la medición y los anuncios sigue siendo c
     }
   })
 })
+
+describe('lo que la página dice sobre quién mira tu cuenta y dónde se guarda', () => {
+  // 02/12/2026: para resolver el error de carga que reportó un asesor se revisó
+  // la cuenta de su cliente en la base. La página sólo hablaba de diagnosticar
+  // errores «de forma agregada… no qué hace cada persona»: lo que ya se hacía
+  // (soporte sobre una cuenta puntual, el panel /admin) no estaba escrito.
+  const resumen = pagina.slice(0, pagina.indexOf('1. Introducción'))
+  const seccion3 = pagina.slice(pagina.indexOf('3. Cómo y para qué'), pagina.indexOf('4. Mervall-E AI'))
+
+  it('dice que el equipo puede revisar tu cuenta cuando pedís ayuda, también en el resumen', () => {
+    expect(resumen).toMatch(/pedís ayuda/i)
+    expect(seccion3).toMatch(/una\s+persona del equipo puede revisar los datos/i)
+    // El límite es lo que la hace aceptable: sólo lo necesario.
+    expect(seccion3).toMatch(/sólo los que hacen falta/i)
+  })
+
+  it('ya no promete que TODO diagnóstico de errores es agregado', () => {
+    // La frase vieja era incompatible con el soporte: si vuelve, se contradicen.
+    expect(pagina).not.toMatch(/diagnosticar errores y entender patrones de uso de forma agregada/i)
+  })
+
+  it('nombra al que guarda la base de datos', () => {
+    // La base pasó de Railway a Supabase en noviembre de 2026 y la página seguía
+    // diciendo que Railway «almacena la base de datos».
+    const seccion5 = pagina.slice(pagina.indexOf('5. Con quién compartimos'))
+    expect(seccion5).toMatch(/Supabase \(base de datos\)/)
+    expect(seccion5).not.toMatch(/Railway[^<]*<\/strong>\{' '\}\s*Almacena/)
+  })
+})

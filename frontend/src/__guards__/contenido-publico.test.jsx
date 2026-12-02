@@ -149,7 +149,10 @@ describe('los links a proveedores de las páginas legales son direcciones compro
   //     200 el 16/11/2026 15:17 UTC.
   //   • Meta: a curl le contesta 400 (bloquea lo que no es un navegador); con
   //     un lector web abre «Política de privacidad de Meta».
+  //   • Supabase (la base de datos, sumada el 02/12/2026): 200, título
+  //     «Privacy Policy | Supabase».
   const COMPROBADAS = new Set([
+    'https://supabase.com/privacy',
     'https://www.rebill.com/es/privacy-policy',
     'https://www.anthropic.com/legal/privacy',
     'https://openai.com/policies/privacy-policy',

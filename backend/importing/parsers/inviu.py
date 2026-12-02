@@ -293,6 +293,9 @@ class InviuParser(Parser):
                 _emit(base("INTERES", monto=str(abs(neto))))
             else:
                 # Interest payment y cualquier otro genérico → por signo.
+                # Las CAUCIONES ("Boleto / N / APCOLCON|APCOLFUT / …") caen acá
+                # como COMISIÓN la que sale e INTERÉS la que vuelve; el pipeline
+                # (`importing/cauciones.py`) las junta y deja sólo el interés neto.
                 _emit(base("INTERES" if cash_in else "FEE", monto=str(abs(neto))))
 
         return result

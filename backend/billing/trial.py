@@ -2126,10 +2126,23 @@ def _resumen(personas: list, pagaron: set) -> dict:
 # beta — y el mail del 1/11 les promete 20 días sin asteriscos.
 #
 # ⭐ A QUIÉN NO SE TOCA. Exactamente a los mismos que el muro exime
-# (`main.cuenta_en_pausa`): admin y cuentas administradas por un asesor. Más
-# todo el que HOY no es free: el que paga, el asesor, el del plan regalado y el
-# que ya está probando. La regla "sólo los free" los cubre a todos de una, y es
-# la única que no puede pisarle el crédito a alguien que lo está usando.
+# (`main.cuenta_en_pausa`): admin y cuentas administradas por un asesor.
+#
+# ⭐ AL QUE HOY TIENE PLAN NO SE LE ARRANCA LA PRUEBA, PERO SÍ SE LE PONE LA
+# MARCA. El que paga, el asesor, el del plan regalado y el que ya está probando:
+# arrancarle una prueba le pisaría el crédito que está usando. Hasta el 2/12 se
+# lo salteaba ENTERO, y eso dejó un agujero: el 1/11 la herramienta salteó a
+# quien tenía un regalo o un plan vigente, y cuando se le venció volvió al plan
+# gratis de antes, que no se termina nunca (en /admin decía "free" y usaba
+# Rendi). La marca sola no le cambia nada mientras tenga plan —el muro
+# pregunta primero por el plan (`quota.get_tier`)— y recién actúa el día que
+# se le termina. A diferencia del que no tiene nada, a este la marca no le pone
+# el muro el día 1: el día 1 tiene su plan.
+#
+# ⭐ SI LA MARCA NO SE PUEDE GRABAR, SE AVISA. `_poner_marca_de_plan_requerido`
+# se tragaba el error con un warning en el registro, y la herramienta contaba
+# esa cuenta como hecha: el 2/11 a una persona le arrancó la prueba y la marca
+# no quedó, así que al terminarse volvió al plan gratis. Ahora va a `fallaron`.
 #
 # Idempotente: saltea a quien ya tiene `requires_plan`, así que correrla dos
 # veces no le reinicia la prueba a nadie.
@@ -2147,6 +2160,9 @@ def fin_del_beta(conn, apply: bool = False, limit: int = 5000) -> dict:
         # Si el tope cortó la lista: hay que volver a correrla mañana.
         "quedan_para_la_proxima_tanda": False,
         "marca_sin_prueba_por_no_verificar": 0,
+        # Tienen plan hoy (pagan, regalo, asesor o prueba en curso): marca sí,
+        # prueba no. Ver "AL QUE HOY TIENE PLAN" arriba.
+        "marca_sin_prueba_por_tener_plan": 0,
         "salteados": {"paga": 0, "no_es_free": 0, "admin": 0,
                       "cliente_de_asesor": 0, "ya_tenia_la_marca": 0},
         "fallaron": [],
@@ -2182,13 +2198,19 @@ def fin_del_beta(conn, apply: bool = False, limit: int = 5000) -> dict:
         if r["managed_by"] is not None:
             salida["salteados"]["cliente_de_asesor"] += 1
             continue
-        if _has_paid_sub(conn, uid):
-            salida["salteados"]["paga"] += 1
-            continue
         # ⭐ "Sólo los free" cubre de una al asesor, al plan regalado y al que ya
         # está probando: a ninguno se le puede pisar el crédito que está usando.
-        if quota.get_tier(conn, uid) not in (None, "free"):
-            salida["salteados"]["no_es_free"] += 1
+        # Se saltea la PRUEBA, no la marca (ver "AL QUE HOY TIENE PLAN" arriba).
+        tiene_plan = None
+        if _has_paid_sub(conn, uid):
+            tiene_plan = "paga"
+        elif quota.get_tier(conn, uid) not in (None, "free"):
+            tiene_plan = "no_es_free"
+        if tiene_plan:
+            salida["salteados"][tiene_plan] += 1
+            salida["marca_sin_prueba_por_tener_plan"] += 1
+            if apply and not _poner_marca_de_plan_requerido(conn, uid):
+                salida["fallaron"].append({"id": uid, "motivo": "no_se_pudo_marcar"})
             continue
 
         # Sin mail verificado no se le arranca la prueba AHORA: se le quemarían
@@ -2198,7 +2220,8 @@ def fin_del_beta(conn, apply: bool = False, limit: int = 5000) -> dict:
             salida["marca_sin_prueba_por_no_verificar"] += 1
             if apply:
                 _borrar_marca_de_prueba_usada(conn, uid, r["email"])
-                _poner_marca_de_plan_requerido(conn, uid)
+                if not _poner_marca_de_plan_requerido(conn, uid):
+                    salida["fallaron"].append({"id": uid, "motivo": "no_se_pudo_marcar"})
             continue
 
         if not apply:
@@ -2212,7 +2235,12 @@ def fin_del_beta(conn, apply: bool = False, limit: int = 5000) -> dict:
             salida["fallaron"].append(
                 {"id": uid, "motivo": res.get("reason") or "desconocido"})
             continue
-        _poner_marca_de_plan_requerido(conn, uid)
+        if not _poner_marca_de_plan_requerido(conn, uid):
+            # La prueba corre igual (no se deshace), pero sin la marca, al
+            # terminarse vuelve al plan gratis de antes. Re-correr la
+            # herramienta la marca: ya no es free mientras dura la prueba.
+            salida["fallaron"].append({"id": uid, "motivo": "prueba_sin_marca"})
+            continue
         salida["les_arranca_la_prueba"] += 1
 
     salida["nota"] = (
@@ -2261,10 +2289,15 @@ def _borrar_marca_de_prueba_usada(conn, user_id: int, email: str) -> None:
                     (email or "")[:40], ex)
 
 
-def _poner_marca_de_plan_requerido(conn, user_id: int) -> None:
+def _poner_marca_de_plan_requerido(conn, user_id: int) -> bool:
+    """True si la marca quedó grabada. Quien llama TIENE que mirar el
+    resultado: tragarse el error dejaba a la cuenta con el plan gratis de antes
+    para siempre, y la herramienta la contaba como hecha."""
     try:
         with conn:
             conn.execute("UPDATE users SET requires_plan = 1 WHERE id = ?",
                          (user_id,))
+        return True
     except Exception as ex:
         log.warning("fin_del_beta: no se pudo marcar uid=%s: %s", user_id, ex)
+        return False

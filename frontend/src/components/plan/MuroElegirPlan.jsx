@@ -82,16 +82,19 @@ export function hermanosDe(nodo) {
   return Array.from(padre.children).filter(el => el !== nodo)
 }
 
-function TarjetaPlan({ plan, anual, destacado, onElegir }) {
+// `cartel`: la frase arriba de la tarjeta destacada, o null para no ponerla.
+// "El que usaste los primeros 10 días" es verdad sólo para quien hizo la
+// prueba: al que se le terminó un plan (p. ej. pagaba Plus) le mentía.
+function TarjetaPlan({ plan, anual, destacado, cartel, onElegir }) {
   const p = PLANES[plan]
   const precio = anual ? p.anualEq : p.mensual
   return (
     <div className={`relative flex flex-col rounded-xl border p-6 bg-bg-1 ${
       destacado ? 'border-data-violet' : 'border-line'}`}>
-      {destacado && (
+      {destacado && cartel && (
         <div className="absolute -top-2.5 left-6 rounded px-2 py-0.5 bg-data-violet
                         text-[11px] font-bold text-bg-0">
-          El que usaste los primeros 10 días
+          {cartel}
         </div>
       )}
       <div className="text-[15px] font-semibold text-ink-0">{p.nombre}</div>
@@ -231,13 +234,19 @@ export default function MuroElegirPlan({ anual, onCambiarPeriodo, resumen, motiv
   // Sin el dato, la frase omite el número en vez de inventarlo.
   const dias = trial?.total_days
 
-  // ⚠️ Hay DOS formas de llegar a esta pantalla y decirle la equivocada es
-  // mentirle: quien hizo sus 20 días y se le acabaron, y quien NUNCA los tuvo
+  // ⚠️ Hay TRES formas de llegar a esta pantalla (el backend las distingue en
+  // `motivo_de_pausa`) y decirle la equivocada es mentirle. Las dos primeras:
+  // quien hizo sus 20 días y se le acabaron, y quien NUNCA los tuvo
   // acá porque esa casilla de mail ya había usado la prueba en otra cuenta
   // (la marca sobrevive al borrado, y el +alias y los puntos de Gmail son la
   // misma bandeja). Al segundo el muro le decía "terminaron tus 20 días" el
   // día que se registraba, sin haber tenido ninguno.
+  //
+  // Y una tercera: a quien se le terminó un PLAN (pagado o regalado), no una
+  // prueba. Al ex-cliente que pagó tres meses de Plus el muro le decía "Ya
+  // usaste tu prueba" sin que hubiera hecho ninguna (2/12/2026).
   const yaLaUso = motivo === 'prueba_usada'
+  const terminoElPlan = motivo === 'plan_terminado'
 
   useEffect(() => { track('paywall_muro_visto') }, [])
 
@@ -338,7 +347,9 @@ export default function MuroElegirPlan({ anual, onCambiarPeriodo, resumen, motiv
                              text-data-violet">
               {yaLaUso
                 ? 'Ya usaste tu prueba'
-                : (dias ? `Terminaron tus ${dias} días de prueba` : 'Terminó tu prueba')}
+                : terminoElPlan
+                  ? 'Terminó tu plan'
+                  : (dias ? `Terminaron tus ${dias} días de prueba` : 'Terminó tu prueba')}
             </span>
           </div>
           <h1 id="muro-titulo"
@@ -392,7 +403,8 @@ export default function MuroElegirPlan({ anual, onCambiarPeriodo, resumen, motiv
             <TarjetaPlan plan="plus" anual={anual} onElegir={elegir} />
           </div>
           <div className="order-1 sm:order-2">
-            <TarjetaPlan plan="pro" anual={anual} destacado onElegir={elegir} />
+            <TarjetaPlan plan="pro" anual={anual} destacado onElegir={elegir}
+              cartel={terminoElPlan ? null : 'El que usaste los primeros 10 días'} />
           </div>
         </div>
 

@@ -16,7 +16,7 @@ import PageMeta from '../components/PageMeta'
 // La fecha de esta versión se escribe UNA vez: la usan el renglón «Última
 // actualización» y la descripción para Google. Eran dos textos a mano y
 // nada impedía que se actualizara uno solo.
-const ACTUALIZACION = '26 de noviembre de 2026'
+const ACTUALIZACION = '2 de diciembre de 2026'
 const MES_ACTUALIZACION = ACTUALIZACION.replace(/^\d+ de /, '')  // «4 de octubre de 2026» → «octubre de 2026»
 
 export default function Privacidad() {
@@ -46,6 +46,7 @@ export default function Privacidad() {
           <ul className="text-sm text-ink-1 leading-relaxed space-y-1.5 list-disc pl-5 [&_li]:marker:text-data-violet">
             <li>Guardamos solo lo que vos cargás (operaciones, posiciones, plazos fijos, entradas mensuales) más tu email y nombre.</li>
             <li>No tenemos acceso a tu dinero ni a tus cuentas: no hay integración bancaria. Vos cargás los datos manualmente o por CSV.</li>
+            <li>Si nos pedís ayuda o nos reportás un error (vos o el asesor que lleva tu cartera), alguien del equipo de Rendi puede revisar los datos de tu cuenta: sólo lo necesario para resolverlo (ver la sección 3).</li>
             <li>No vendemos ni alquilamos tus datos, y los de tu cartera (montos, cantidades, operaciones) no se usan para publicidad. Para medir las visitas y nuestros anuncios usamos Google Analytics y el píxel de Meta (ver la sección 7).</li>
             <li>El pago lo procesa Rebill: nunca almacenamos datos de tu tarjeta o medio de pago.</li>
             <li>Mervall-E AI usa Claude (Anthropic) para pensar la respuesta y OpenAI para leerla en voz alta: la lectura viene activada y la apagás con el botón del parlante. Ninguno de los dos entrena sus modelos con tus datos.</li>
@@ -185,9 +186,20 @@ export default function Privacidad() {
               integridad del servicio para todos.
             </li>
             <li>
+              <strong className="text-ink-0">Ayudarte y corregir errores en tu cuenta (ejecución del contrato).</strong>{' '}
+              Cuando nos escribís por un problema —vos, o el asesor que administra tu cartera
+              en Rendi—, o cuando encontramos un error de Rendi que afecta tu cuenta, una
+              persona del equipo puede revisar los datos de esa cuenta para encontrar la
+              causa: sólo los que hacen falta para resolverlo. Si el error es nuestro,
+              corregimos tus datos para que vuelvan a estar bien. Para ese análisis podemos
+              ayudarnos con Claude, la inteligencia artificial de Anthropic, que procesa
+              esos datos por cuenta nuestra.
+            </li>
+            <li>
               <strong className="text-ink-0">Mantener y mejorar el producto (interés legítimo).</strong>{' '}
-              Para diagnosticar errores y entender patrones de uso de forma agregada: cuántos
-              usan cada parte de Rendi, no qué hace cada persona.
+              Para entender patrones de uso de forma agregada —cuántos usan cada parte de
+              Rendi, no qué hace cada persona— y encontrar errores que afectan a muchas
+              cuentas a la vez.
             </li>
             <li>
               <strong className="text-ink-0">Medir las visitas y nuestros anuncios (interés legítimo).</strong>{' '}
@@ -304,7 +316,13 @@ export default function Privacidad() {
           <ul>
             <li>
               <strong className="text-ink-0">Railway (hosting del backend).</strong>{' '}
-              Almacena y procesa la base de datos y la lógica del servidor.
+              Corre la lógica del servidor.
+            </li>
+            <li>
+              <strong className="text-ink-0">Supabase (base de datos).</strong>{' '}
+              Almacena la base de datos con tu cuenta y tu cartera, en servidores de Amazon
+              Web Services en Estados Unidos. Política:{' '}
+              <a href="https://supabase.com/privacy" target="_blank" rel="noopener noreferrer" className="text-data-violet hover:underline">supabase.com/privacy</a>.
             </li>
             <li>
               <strong className="text-ink-0">Vercel (hosting del frontend).</strong>{' '}

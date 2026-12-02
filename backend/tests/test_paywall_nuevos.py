@@ -369,6 +369,25 @@ class LaCasillaQueYaUsoLaPrueba(Base):
         self.assertTrue(me["cuenta_en_pausa"])
         self.assertEqual(me["pausa_motivo"], "prueba_terminada")
 
+    def test_al_que_PAGO_despues_de_la_prueba_y_no_renovo_le_termino_el_plan(self):
+        """2/12/2026: lo último que tuvo fue un plan pago, no la prueba. Decirle
+        "Terminaron tus 20 días de prueba" a quien pagó un mes es mentirle; y al
+        que pagó sin haber hecho nunca la prueba el muro le decía "Ya usaste tu
+        prueba"."""
+        from billing import credits
+        uid = self._usuario()
+        self._viajar(uid, tr.TRIAL_TOTAL_DAYS + 1)
+        credits.grant_payment_credit(
+            self.conn, user_id=uid, plan="plus", period="monthly",
+            amount_usd=None, subscription_id="s1", payment_id="p1")
+        self.assertFalse(self._en_pausa(uid))
+        self.conn.execute("UPDATE users SET credit_active_until=? WHERE id=?",
+                          (_iso(datetime.utcnow() - timedelta(days=1)), uid))
+        self.conn.commit()
+        me = self.client.get("/api/auth/me", headers=self._headers(uid)).json()
+        self.assertTrue(me["cuenta_en_pausa"])
+        self.assertEqual(me["pausa_motivo"], "plan_terminado")
+
     def test_sin_pausa_no_hay_motivo(self):
         uid = self._usuario()
         me = self.client.get("/api/auth/me", headers=self._headers(uid)).json()

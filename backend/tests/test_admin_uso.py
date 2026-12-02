@@ -82,7 +82,7 @@ class Base(unittest.TestCase):
     def _registrar_y_confirmar(self, quien):
         email = f"{quien}-{self.tag}@ejemplo.com"
         r = self.client.post("/api/auth/register",
-                             json={"email": email, "password": PASS, "name": quien})
+                             json={"acepta_terminos": True, "email": email, "password": PASS, "name": quien})
         self.assertEqual(r.status_code, 200, r.text)
         code = self._q(
             """SELECT code FROM email_verification_codes

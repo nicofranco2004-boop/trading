@@ -78,7 +78,7 @@ class IngresosEnElPanel(unittest.TestCase):
 
     def _registrar_y_confirmar(self, email):
         r = self.client.post("/api/auth/register",
-                             json={"email": email, "password": PASS, "name": "x"})
+                             json={"acepta_terminos": True, "email": email, "password": PASS, "name": "x"})
         self.assertEqual(r.status_code, 200, r.text)
         code = self._q(
             """SELECT code FROM email_verification_codes

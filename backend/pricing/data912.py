@@ -13,10 +13,12 @@ PNDCO, para letras como S30N6 y para un ticker inventado — la historia de bono
 cubre soberanos, CER y BOPREAL, no `arg_corp` ni `arg_notes`). Un código que no
 es 200 es otra cosa: una ruta que no existe o el servidor que no contesta.
 
-UNIDAD: la misma que el feed en vivo. Los soberanos vienen por cada 100
-nominales (AL35 = 105.900 pesos el 30/10/2026) y los CER por cada 1 (TX26 =
-765,9). Quien lo use para valuar pasa el número por `main._escala_bono`, la
-misma regla que el precio en vivo.
+UNIDAD: la misma que el feed en vivo, por cada 100 nominales para toda la renta
+fija: soberanos (AL35 = 105.900 pesos el 30/10/2026) y también los CER (TX26 =
+765,9 ese día: su 20 % de capital residual ajustado por un CER de ~37×, cada 100
+nominales — no «por 1», como se creyó hasta el 2026-12-02). Quien lo use para
+valuar pasa el número por `main._escala_bono`, la misma regla que el precio en
+vivo.
 
 Antes había tres copias de esta bajada (el chat, la liquidez del papel y los
 cambios de ratio), cada una con su forma de decidir "no hay datos".

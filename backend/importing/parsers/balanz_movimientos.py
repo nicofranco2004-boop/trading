@@ -668,6 +668,11 @@ class BalanzMovimientosParser(Parser):
             # cualquier otra → flujo de caja por SIGNO (sale→RETIRO, entra→DEPOSITO).
             # Sin esto, la pata de caución que ENTRA se contaba como FEE (sale) →
             # cash mal por millones. El signo de Importe siempre manda para el cash.
+            # ⚠️ Las patas de caución NO llegan así a la base: el pipeline
+            # (`importing/cauciones.py`, para todos los formatos) junta las de un
+            # mismo día y deja sólo el INTERÉS neto. Leídas sueltas, el interés
+            # quedaba como capital aportado. Por eso las notas tienen que llevar
+            # el texto del boleto tal cual ("Boleto / N / APCOLCON / 0 / $").
             if kind == "boleto":
                 op_tok = ""
                 _parts = [p.strip() for p in desc_raw.split("/")]

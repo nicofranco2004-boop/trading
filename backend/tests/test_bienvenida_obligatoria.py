@@ -83,7 +83,7 @@ class _Base(unittest.TestCase):
         mail confirmado: exactamente lo que tiene la persona al llegar a la app."""
         email = f"bienvenida-{uuid.uuid4().hex[:10]}@rendi.test"
         r = self.http.post("/api/auth/register",
-                           json={"email": email, "password": "Password123$", "name": nombre})
+                           json={"acepta_terminos": True, "email": email, "password": "Password123$", "name": nombre})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertTrue(r.json().get("needs_verification"), r.text)
         conn = main.get_db()
@@ -210,7 +210,7 @@ class _Base(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertTrue(tokens, "el mail de la invitación no salió")
         r = self.http.post("/api/auth/claim",
-                           json={"token": tokens[-1], "new_password": "unaClaveLarga1"})
+                           json={"acepta_terminos": True, "token": tokens[-1], "new_password": "unaClaveLarga1"})
         self.assertEqual(r.status_code, 200, r.text)
         token = r.json()["token"]
         self.http.cookies.clear()

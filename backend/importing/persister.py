@@ -193,6 +193,25 @@ def _fila_de_pase_sin_plata(tx) -> bool:
             and not float(tx.unit_price or 0) and not float(tx.gross_amount or 0))
 
 
+def tc_blue_de_la_config(conn, uid: int) -> float:
+    """TC con que el persister convierte a dólares lo que guarda en
+    `monthly_entries` y la ganancia de un interés o dividendo en pesos
+    (`_persist_dividend_or_interest`): el `tc_blue` de la config del usuario, con
+    el mismo default que el endpoint manual. Lo lee `persist_batch` una vez por
+    lote, y la reparación de cauciones (scripts/reparar_cauciones.py) para anotar
+    el interés con el mismo dólar que un import nuevo."""
+    tc_blue_row = conn.execute(
+        "SELECT value FROM config WHERE user_id=? AND key='tc_blue'", (uid,),
+    ).fetchone()
+    try:
+        tc_blue = float(tc_blue_row["value"]) if tc_blue_row else 1415.0
+        if tc_blue <= 0:
+            tc_blue = 1415.0
+    except (TypeError, ValueError):
+        tc_blue = 1415.0
+    return tc_blue
+
+
 def persist_batch(
     conn,
     *,
@@ -476,18 +495,7 @@ def persist_batch(
     # un fallo puntual no aborta todo el batch.
     skipped: List[Dict[str, Any]] = []
 
-    # TC para convertir movimientos ARS a USD-equivalente al cargar
-    # monthly_entries (que almacena todo en USD). Lo leemos una vez de la
-    # config del usuario; mismo default que usa el endpoint manual.
-    tc_blue_row = conn.execute(
-        "SELECT value FROM config WHERE user_id=? AND key='tc_blue'", (uid,),
-    ).fetchone()
-    try:
-        tc_blue = float(tc_blue_row["value"]) if tc_blue_row else 1415.0
-        if tc_blue <= 0:
-            tc_blue = 1415.0
-    except (TypeError, ValueError):
-        tc_blue = 1415.0
+    tc_blue = tc_blue_de_la_config(conn, uid)
 
     for i, tx in enumerate(sorted_txs):
         raw_row_id = raw_row_ids_by_index.get(tx.row_index)
