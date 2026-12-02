@@ -37,7 +37,7 @@ os.environ["DB_PATH"] = TMP_DB.name
 
 from importing import pipeline as pl
 from importing import persister as ps
-from importing import rebuild as rb
+
 import main
 
 
@@ -116,19 +116,10 @@ class BalanzCaucionE2E(unittest.TestCase):
                 self.conn, uid=self.uid, file_bytes=CSV, file_name="movimientos.csv",
                 broker_hint=self.BROKER, parser_format="balanz_movimientos")
         sid = payload["session_id"]
-        with self.conn:
-            txs, raw = pl.load_session_for_confirm(self.conn, uid=self.uid, session_id=sid)
-            ps.persist_batch(self.conn, uid=self.uid, batch_id=sid, txs=txs,
-                             raw_row_ids_by_index=raw, helpers=_helpers())
-            tc = ps._read_tc_blue(self.conn, uid=self.uid)
-            rb.rebuild_fifo_after_import(self.conn, self.uid, sid, tc_blue=tc)
-        # Lo que el confirm de producción corre DESPUÉS del rebuild (main.py,
-        # «Auto-recalc post-import»): la contabilidad mensual se rearma desde
-        # las operaciones y los imports. Sin este paso el test mira el estado
-        # incremental del persister, que no es el que ve el usuario.
-        with self.conn:
-            main._recalc_pnl_realized_from_ops(self.conn, self.uid)
-            ps._backfill_snapshots_from_monthly(self.conn, self.uid)
+        # El confirm REAL de producción: anti-duplicados, persistencia, rebuild,
+        # sweeps y el «Auto-recalc post-import» que rearma la contabilidad
+        # mensual (sin ese recálculo, una comisión suelta figura como retiro).
+        main.import_confirm(main.ImportConfirmIn(session_id=sid), self.uid)
         self.batch_id = sid
 
     def _usd(self, ars):

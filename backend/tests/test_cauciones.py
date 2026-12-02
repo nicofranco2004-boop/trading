@@ -8,7 +8,7 @@ Cada caso es una forma REAL medida en la copia de producción del 2026-12-02
 """
 import unittest
 
-from importing.cauciones import netear, pata_de_caucion
+from importing.cauciones import fila_neta_de_caucion, netear, pata_de_caucion
 from importing.schema import RawRow
 
 ENTRA = {"DEPOSITO", "INTERES", "DIVIDENDO"}
@@ -189,6 +189,53 @@ class CaucionesTest(unittest.TestCase):
             out = self._netea(res.raw_rows)
             self.assertEqual([(r.data["tipo"], round(float(r.data["monto"]), 2)) for r in out],
                              [("INTERES", interes)], nombre)
+
+    def test_dia_ya_importado_con_patas_no_se_netea(self):
+        # El usuario ya tiene ese día con la forma vieja: las patas quedan como
+        # vinieron (sin nota) para que el anti-duplicados las reconozca.
+        rows = [
+            _f(1, "2026-08-11", "RETIRO", "25000000.0", "Boleto / 8895532 / APCOLCON / 0 / $"),
+            _f(2, "2026-08-11", "DEPOSITO", "25013851.98", "Boleto / 8895533 / APCOLFUT / 1 / $"),
+            _f(3, "2026-09-14", "RETIRO", "100", "Boleto / 9 / APCOLCON / 0 / $"),
+            _f(4, "2026-09-14", "DEPOSITO", "101", "Boleto / 10 / APCOLFUT / 1 / $"),
+        ]
+        out = self._netea_con(rows, {("2026-08-11", "col", "ARS")})
+        self.assertEqual([r.data for r in out[:2]], [r.data for r in rows[:2]])
+        self.assertEqual([(r.data["tipo"], r.data["monto"]) for r in out[2:]], [("INTERES", "1.0")])
+
+    def _netea_con(self, rows, ya):
+        out = netear(rows, ya_en_patas=ya)
+        self.assertEqual(_caja(out), _caja(rows), "la caja por moneda cambió")
+        return out
+
+    def test_la_pata_anotada_se_sigue_reconociendo_y_la_nota_no_se_repite(self):
+        # «Editar y rehacer» vuelve a pasar por netear las filas ya guardadas.
+        una = netear([_f(1, "2026-11-30", "RETIRO", "1000000", "Boleto / 9 / APCOLCON / 0 / $")])
+        notas = una[0].data["notas"]
+        self.assertEqual(pata_de_caucion(notas)["lado"], "con")
+        dos = netear(una)
+        self.assertEqual(dos[0].data["notas"], notas)
+        self.assertEqual(notas.count("sin su otra pata"), 1)
+
+    def test_monto_negativo_en_una_entrada_resta_como_en_el_normalizer(self):
+        # Un lector que mande la salida como DEPOSITO con monto negativo: el
+        # normalizer la convierte en RETIRO, así que también resta acá.
+        out = self._netea([
+            _f(1, "2026-08-11", "DEPOSITO", "-25000000", "Boleto / 1 / APCOLCON / 0 / $"),
+            _f(2, "2026-08-11", "DEPOSITO", "25013851.98", "Boleto / 2 / APCOLFUT / 1 / $"),
+        ])
+        self.assertEqual([(r.data["tipo"], round(float(r.data["monto"]), 2)) for r in out],
+                         [("INTERES", 13851.98)])
+
+    def test_reconoce_las_filas_que_emite(self):
+        neta = netear([
+            _f(1, "2026-08-11", "RETIRO", "25000000.0", "Boleto / 1 / APCOLCON / 0 / $"),
+            _f(2, "2026-08-11", "DEPOSITO", "25013851.98", "Boleto / 2 / APCOLFUT / 1 / $"),
+        ])[0].data["notas"]
+        self.assertEqual(fila_neta_de_caucion(neta), "col")
+        self.assertEqual(fila_neta_de_caucion("Costo de caución tomadora (boletos 7, 8)"), "tom")
+        self.assertIsNone(fila_neta_de_caucion("Interés caución"))
+        self.assertIsNone(pata_de_caucion(neta))
 
     def test_es_idempotente(self):
         rows = [

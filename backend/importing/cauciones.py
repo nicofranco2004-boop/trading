@@ -11,10 +11,11 @@ broker que liquide por ahí (Balanz, inviu, …):
 Los parsers leen cada fila por su signo. Balanz (y el lector genérico que arma la
 IA) emitían RETIRO por la que sale y DEPÓSITO por la que vuelve: la caja cerraba,
 pero los 13.851,98 de interés quedaban contados como PLATA QUE PUSO EL CLIENTE
-(capital aportado) en vez de como GANANCIA. Un cliente que caucionaba todos los
-días veía el rendimiento de sus cauciones como aportes. inviu emitía COMISIÓN por
-la que sale e INTERÉS por la que vuelve: la ganancia neta daba bien, pero
-«comisiones» e «intereses» quedaban inflados en 25 millones cada uno.
+(capital aportado) en vez de como GANANCIA. inviu emitía COMISIÓN por la que sale
+e INTERÉS por la que vuelve, y eso era peor: la comisión no entra en la ganancia
+realizada (el recálculo sólo cuenta operaciones) pero el interés sí, así que la
+ganancia realizada quedaba inflada por TODO el capital caucionado (25.013.851,98
+en vez de 13.851,98).
 
 LA REGLA, para todos los formatos (corre en `pipeline.run_preview` sobre la
 salida de CUALQUIER parser, igual que `movimientos_internos`):
@@ -39,17 +40,33 @@ salida de CUALQUIER parser, igual que `movimientos_internos`):
     al revés, o más del 25 % del capital — el máximo real medido es 3,4 %), NO
     se toca: queda como lo emitió el parser, con una nota que lo dice. No
     inventamos un interés ni una pérdida que el archivo no muestra.
+
+RE-IMPORTS QUE SE SOLAPAN (el anti-duplicados reconoce una fila por su huella:
+fecha + broker + tipo + activo + cantidad + precio + monto, ver
+`pipeline._fp_from`). Neteado, un día de caución cambia de forma y su huella ya
+no coincide con la de lo que el usuario importó antes. Dos reglas lo cubren, y
+las dos miran lo que YA está en la base (`en_la_base`):
+
+  · Día que el usuario ya tiene con las PATAS sueltas (todo lo importado antes
+    de este arreglo; medido: 5 usuarios con días de caución en dos lotes) → ese
+    día NO se netea en el archivo nuevo (`netear(..., ya_en_patas=…)`). Sus
+    patas tienen la huella de siempre y se omiten como repetidas; si al lote
+    viejo le faltaba una, entra la que falta. Sin esto, el interés del día
+    entraba OTRA VEZ como interés encima de las patas viejas: contado dos veces.
+  · Pata suelta de un día que ya está NETEADO en la base → es una repetida
+    (`patas_ya_neteadas`, desde `pipeline.repeticiones`): ese día ya está
+    contado entero. Sin esto, la pata entraba y movía la caja por el capital.
 """
 from __future__ import annotations
 
 import re
 import unicodedata
 from collections import OrderedDict
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from .normalizer import _coerce_op_type, _norm_currency, parse_date, parse_number
 from .schema import (OP_DEPOSIT, OP_DIVIDEND, OP_FEE, OP_INTEREST, OP_TAX,
-                     OP_WITHDRAW, RawRow)
+                     OP_WITHDRAW, RawRow, tx_vivas)
 
 # "boleto / <nro> / AP(COL|TOM)(CON|FUT)[C] / <días> / <moneda>" sobre el texto
 # normalizado. El sufijo opcional es la "C" de APTOMCONC/APTOMFUTC (visto así en
@@ -57,6 +74,14 @@ from .schema import (OP_DEPOSIT, OP_DIVIDEND, OP_FEE, OP_INTEREST, OP_TAX,
 _PATA = re.compile(
     r"^boleto / (?P<nro>\d+) / ap(?P<fam>col|tom)(?P<lado>con|fut)c?"
     r"(?: / (?P<dias>\d+))?(?: / (?P<mon>[^/]*?))?\s*$")
+
+# Las notas de las filas que emite `netear` (ver abajo): reconocerlas en la base
+# es lo que dice que un día ya está neteado.
+_NETA = re.compile(
+    r"^(?:interes|costo|gastos|reintegro) de caucion (?P<tipo>colocadora|tomadora) \(boletos ")
+
+# Separa la nota que `netear` agrega a una pata que deja como vino.
+_SEP_NOTA = " · "
 
 _ENTRA = {OP_INTEREST, OP_DIVIDEND, OP_DEPOSIT}
 _SALE = {OP_FEE, OP_TAX, OP_WITHDRAW}
@@ -70,6 +95,11 @@ _TOPE_INTERES = 0.25
 def _texto(s: Optional[str]) -> str:
     s = unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode()
     return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _sin_nota(notas: Optional[str]) -> str:
+    """La descripción del broker, sin la nota que `netear` le agrega a una pata."""
+    return str(notas or "").split(_SEP_NOTA)[0].strip()
 
 
 def _moneda_caucion(tok: Optional[str]) -> Optional[str]:
@@ -86,21 +116,81 @@ def _moneda_caucion(tok: Optional[str]) -> Optional[str]:
 
 
 def pata_de_caucion(notas: Optional[str]) -> Optional[Dict[str, str]]:
-    """Si la fila es una pata de caución, sus partes; si no, None."""
-    m = _PATA.match(_texto(notas))
+    """Si la fila es una pata de caución, sus partes; si no, None. Reconoce
+    también la pata a la que `netear` le agregó una nota (ya importada así)."""
+    m = _PATA.match(_texto(_sin_nota(notas)))
     if not m:
         return None
     return {"nro": m.group("nro"), "fam": m.group("fam"), "lado": m.group("lado"),
             "mon": _moneda_caucion(m.group("mon")) or ""}
 
 
+def fila_neta_de_caucion(notas: Optional[str]) -> Optional[str]:
+    """'col' / 'tom' si la fila es una de las que emite `netear`; si no, None."""
+    m = _NETA.match(_texto(notas))
+    if not m:
+        return None
+    return "col" if m.group("tipo") == "colocadora" else "tom"
+
+
+def en_la_base(conn, uid: int) -> Tuple[Set[tuple], Set[tuple]]:
+    """Los días de caución que el usuario YA tiene en lotes confirmados:
+    (con patas sueltas → {(fecha, 'col'|'tom', moneda)}, neteados → {(fecha, 'col'|'tom')}).
+
+    Sin el broker en la clave a propósito: el nombre guardado es el de la cuenta
+    (o su "· USD", o un nombre que el usuario le puso), no el del archivo. Si un
+    usuario cauciona el mismo día desde DOS cuentas, lo peor que pasa es que ese
+    día quede como antes del arreglo — nunca que se cuente dos veces."""
+    patas: Set[tuple] = set()
+    netas: Set[tuple] = set()
+    try:
+        filas = conn.execute(
+            f"""SELECT n.date AS fecha, n.notes AS notas, n.currency AS moneda
+                  FROM {tx_vivas('n', 'b')}
+                 WHERE b.user_id = ?
+                   AND (LOWER(n.notes) LIKE 'boleto / %/ ap%'
+                        OR n.notes LIKE '% de caución %')""",
+            (uid,)).fetchall()
+    except Exception:       # tablas de import aún no existen (base nueva)
+        return patas, netas
+    for r in filas:
+        fecha = parse_date(str(r["fecha"] or "")[:10])
+        if not fecha:
+            continue
+        pata = pata_de_caucion(r["notas"])
+        if pata:
+            patas.add((fecha, pata["fam"], pata["mon"] or _norm_currency(r["moneda"]) or ""))
+            continue
+        fam = fila_neta_de_caucion(r["notas"])
+        if fam:
+            netas.add((fecha, fam))
+    return patas, netas
+
+
+def patas_ya_neteadas(txs: Iterable, netas: Set[tuple], saltear=()) -> Set[int]:
+    """row_index de las patas de caución (ya normalizadas) cuyo día está NETEADO
+    en la base: ese día ya está contado entero, la pata es una repetida."""
+    if not netas:
+        return set()
+    out = set()
+    for t in txs:
+        if t.row_index in saltear:
+            continue
+        pata = pata_de_caucion(getattr(t, "notes", None))
+        if pata and ((t.date or "")[:10], pata["fam"]) in netas:
+            out.add(t.row_index)
+    return out
+
+
 def _fmt(x: float) -> str:
     return repr(round(x, 4))
 
 
-def netear(raw_rows: List[RawRow]) -> List[RawRow]:
+def netear(raw_rows: List[RawRow], *, ya_en_patas: Optional[Set[tuple]] = None) -> List[RawRow]:
     """Las filas de un import con cada caución completa reducida a su interés (o
-    costo) neto por moneda. Ver el docstring del módulo."""
+    costo) neto por moneda. `ya_en_patas`: los días que el usuario ya tiene con
+    las patas sueltas (`en_la_base`) — esos no se netean. Ver el docstring."""
+    ya_en_patas = ya_en_patas or set()
     # 1) Reconocer las patas y agruparlas.
     grupos: "OrderedDict[tuple, List[Tuple[int, str, float, Dict]]]" = OrderedDict()
     for i, r in enumerate(raw_rows):
@@ -119,14 +209,22 @@ def netear(raw_rows: List[RawRow]) -> List[RawRow]:
         # Fila sin moneda: es la de la caución (no una fila de gastos en otra).
         mon_fila = _norm_currency(d.get("moneda")) or mon_cauc
         clave = (_texto(d.get("broker")), fecha, pata["fam"], mon_cauc)
-        firmado = abs(monto) if op in _ENTRA else -abs(monto)
+        # El signo, igual que el normalizer: una salida (RETIRO/COMISIÓN) siempre
+        # resta; una entrada con monto NEGATIVO también resta (el normalizer la
+        # convierte en retiro/comisión).
+        if op in _SALE or monto < 0:
+            firmado = -abs(monto)
+        else:
+            firmado = abs(monto)
         grupos.setdefault(clave, []).append((i, mon_fila, firmado, pata))
 
     reemplazo: Dict[int, RawRow] = {}     # índice de la 1ª pata de cada moneda → fila neta
     descartar: set = set()
     anotar: Dict[int, str] = {}           # patas que se dejan como vinieron, con su motivo
 
-    for (_broker, _fecha, fam, mon_cauc), patas in grupos.items():
+    for (_broker, fecha, fam, mon_cauc), patas in grupos.items():
+        if (fecha, fam, mon_cauc) in ya_en_patas:
+            continue          # ya importado con patas: quedan como vinieron (ver docstring)
         principal = [p for p in patas if p[1] == mon_cauc]
         con = [p for p in principal if p[3]["lado"] == "con"]
         fut = [p for p in principal if p[3]["lado"] == "fut"]
@@ -182,7 +280,8 @@ def netear(raw_rows: List[RawRow]) -> List[RawRow]:
             continue
         if i in anotar:
             d = dict(r.data or {})
-            d["notas"] = f"{d.get('notas') or ''} · {anotar[i]}".strip(" ·")
+            # Sobre la descripción ORIGINAL: re-netear (Editar y rehacer) no repite la nota.
+            d["notas"] = f"{_sin_nota(d.get('notas'))}{_SEP_NOTA}{anotar[i]}"
             r = RawRow(row_index=r.row_index, data=d)
         out.append(r)
     return out
