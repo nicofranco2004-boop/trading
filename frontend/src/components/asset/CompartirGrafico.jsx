@@ -17,7 +17,11 @@
 // (prefijo exento del contexto de cliente). Sin marca cargada en «Tu marca», o
 // si el pedido falla, la imagen sale con la de Rendi, como la de cualquiera.
 // La marca se pide al montar el botón (el pedido de las dos copias del botón
-// —compu y celular— es uno solo) y al tocar se espera, si todavía no llegó.
+// —compu y celular— es uno solo) y al tocar se espera, si todavía no llegó:
+// mientras tanto el botón gira y no se puede volver a tocar, y la espera tiene
+// tope (TOPE_MARCA_MS; pasado el tope, la de Rendi, como si hubiera fallado).
+// Probado en la app con el servidor contestando la marca a los 15 s: sin el
+// tope y sin el aviso, tocar «Compartir» no hacía NADA durante 9 s (02/12).
 // `antes`: lo que el gráfico tiene que cambiar ANTES de armarla (con «Desde
 // que lo tenés» pasa a «Todo»: ver LecturaTecnica). Entonces se arma recién
 // después de que el gráfico se vuelve a dibujar (dos vueltas: en la primera el
@@ -40,11 +44,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Share2 } from 'lucide-react'
+import { Loader2, Share2 } from 'lucide-react'
 import ShareCardModal from '../ShareCardModal'
 import { useAuth } from '../../contexts/AuthContext'
 import { api } from '../../utils/api'
-import { marcaParaLaImagen } from '../../utils/shareCard'
+import { conTope, marcaParaLaImagen } from '../../utils/shareCard'
+
+// Lo más que se espera la marca después de tocar (el pedido salió al montar).
+export const TOPE_MARCA_MS = 5000
 
 // El pedido en curso, compartido por las copias del botón que se montan juntas.
 let pedidoEnCurso = null
@@ -74,12 +81,17 @@ function useMarcaDelAsesor() {
 
 export default function CompartirGrafico({ armar, antes = null, archivo = 'rendi-grafico.png', className = '' }) {
   const [spec, setSpec] = useState(null)
+  const [esperandoMarca, setEsperandoMarca] = useState(false)
   const marcaDelAsesor = useMarcaDelAsesor()
   // La imagen se arma en el acto (lo que se ve AHORA); la marca se le suma
-  // cuando llega. `false` = no hubo con qué armarla.
+  // cuando llega, o no, si pasa el tope. `false` = no hubo con qué armarla.
   const abrir = useCallback((armada) => {
     if (!armada || !marcaDelAsesor) { setSpec(armada || false); return }
-    marcaDelAsesor().then((marca) => setSpec(marca ? { ...armada, marca } : armada))
+    setEsperandoMarca(true)
+    conTope(marcaDelAsesor(), TOPE_MARCA_MS).then((marca) => {
+      setEsperandoMarca(false)
+      setSpec(marca ? { ...armada, marca } : armada)
+    })
   }, [marcaDelAsesor])
   // Vueltas de dibujo que faltan para armar la imagen (ver `antes`).
   const [esperando, setEsperando] = useState(0)
@@ -106,9 +118,12 @@ export default function CompartirGrafico({ armar, antes = null, archivo = 'rendi
   return (
     <>
       <button type="button" data-capa="compartir" onClick={tocar}
+        disabled={esperandoMarca} aria-busy={esperandoMarca || undefined}
         title="Una imagen de este gráfico, como lo estás viendo, para mandar por WhatsApp"
-        className={`inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 sm:min-h-8 sm:min-w-0 sm:px-3 rounded-lg border border-line-2 bg-bg-2 text-ink-0 text-xs font-medium hover:border-ink-3 transition-colors ${className}`}>
-        <Share2 size={16} aria-hidden="true" />
+        className={`inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 sm:min-h-8 sm:min-w-0 sm:px-3 rounded-lg border border-line-2 bg-bg-2 text-ink-0 text-xs font-medium hover:border-ink-3 disabled:cursor-wait transition-colors ${className}`}>
+        {esperandoMarca
+          ? <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+          : <Share2 size={16} aria-hidden="true" />}
         <span className="sr-only sm:not-sr-only">Compartir</span>
       </button>
       {abierto && typeof document !== 'undefined' && createPortal(

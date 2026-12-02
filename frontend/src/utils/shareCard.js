@@ -1983,7 +1983,8 @@ function imagenDe(src) {
 }
 
 // La promesa, o null si tarda más de `ms`: peor sin imagen que colgado.
-function conTope(promesa, ms) {
+// También la usa CompartirGrafico para no esperar sin fin la marca del asesor.
+export function conTope(promesa, ms) {
   return Promise.race([promesa, new Promise((resolve) => setTimeout(() => resolve(null), ms))])
 }
 

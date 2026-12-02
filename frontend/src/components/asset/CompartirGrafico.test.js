@@ -325,6 +325,48 @@ describe('Compartir el gráfico técnico', () => {
     expect(spec.marca).toBeUndefined()
   })
 
+  // Probado en la app (02/12) con el servidor dando la marca a los 15 s: tocar
+  // «Compartir» no hacía NADA durante 9 s, sin ningún aviso.
+  const ventanaAbierta = () => buscarEn(document.body, n => n.getAttribute?.('role') === 'dialog')
+  it('un asesor con la marca demorada: el botón avisa que está preparando (y no se re-toca), y la imagen sale con la marca cuando llega', async () => {
+    sesion = { user: { tier: 'advisor' } }
+    let soltar
+    respuestas = { '/tecnico/AAPL?moneda=usd': USD, '/advisor/profile': new Promise((r) => { soltar = r }) }
+    await dibujar({ asset: 'AAPL', symbolMiniChart: 'AAPL' })
+    const boton = botonCompartir()
+    expect(await compartir(boton)).toBeUndefined()
+    expect(ventanaAbierta()).toBeNull()
+    expect(boton.hasAttribute('disabled')).toBe(true)
+    expect(boton.getAttribute('aria-busy')).toBe('true')
+    await enActo(async () => { soltar(PERFIL) })
+    for (let i = 0; i < 3; i++) await enActo(async () => {})
+    expect(pedidas).toHaveLength(1)
+    expect(pedidas[0].marca.nombre).toBe('Estudio MB')
+    expect(ventanaAbierta()).not.toBeNull()
+    expect(boton.hasAttribute('disabled')).toBe(false)
+  })
+
+  it('un asesor cuya marca no llega: pasado el tope, la imagen sale igual, con la de Rendi', async () => {
+    const { TOPE_MARCA_MS } = await import('./CompartirGrafico')
+    sesion = { user: { tier: 'advisor' } }
+    respuestas = { '/tecnico/AAPL?moneda=usd': USD, '/advisor/profile': new Promise(() => {}) }
+    await dibujar({ asset: 'AAPL', symbolMiniChart: 'AAPL' })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      expect(await compartir()).toBeUndefined()
+      await enActo(() => vi.advanceTimersByTimeAsync(TOPE_MARCA_MS - 100))
+      expect(pedidas).toHaveLength(0)
+      await enActo(() => vi.advanceTimersByTimeAsync(200))
+    } finally {
+      vi.useRealTimers()
+    }
+    for (let i = 0; i < 3; i++) await enActo(async () => {})
+    expect(pedidas).toHaveLength(1)
+    expect(pedidas[0].kind).toBe('grafico')
+    expect(pedidas[0].marca).toBeUndefined()
+    expect(botonCompartir().hasAttribute('disabled')).toBe(false)
+  })
+
   it('cualquier otro usuario: ni se pide la marca, y la imagen es la de siempre', async () => {
     for (const tier of ['pro', 'free']) {
       sesion = { user: { tier } }
