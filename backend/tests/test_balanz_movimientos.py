@@ -15,7 +15,9 @@ ROWS = [
     "Boleto / 112 / COMPRA / 0 / GD46 / $,AL30,Bonos,2025-10-23,500,-1,2025-10-23,Pesos,-50",        # -50 ARS comisión (precio=-1)
     "Boleto / 113 / VENTA / 0 / GD46 / U$S,AL35,Bonos,2025-11-02,800,0.75,2025-11-02,Dólares,600",   # +600 USD venta
     "Boleto / 200 / APCOLCON / 0 / $,,,2025-11-05,0,-1,2025-11-05,Pesos,-200000",     # -200.000 ARS caución contado
-    "Boleto / 201 / APCOLFUT / 1 / $,,,2025-11-12,0,-1,2025-11-12,Pesos,205000",      # +205.000 ARS caución término
+    # Las dos patas de una caución tienen la MISMA fecha de concertación (así vienen
+    # en los exports reales); la futura se liquida días después.
+    "Boleto / 201 / APCOLFUT / 7 / $,,,2025-11-05,0,-1,2025-11-12,Pesos,205000",      # +205.000 ARS caución término
     "Dividendo en efectivo / XLE,XLE,Cedears,2025-12-15,0,-1,2025-12-15,Dólares,10",  # +10 USD dividendo
     "Dividendo en efectivo / XLE,XLE,Cedears,2025-12-15,0,-1,2025-12-15,Pesos,-3",    # -3 ARS retención
     "Comprobante de Pago / 999,,,2026-01-10,0,-1,2026-01-10,Pesos,-100000",           # -100.000 ARS retiro
@@ -58,11 +60,35 @@ class BalanzMovimientosTest(unittest.TestCase):
         self.assertAlmostEqual(emit["USD"], -390.0, places=2)
 
     def test_caucion_signs(self):
-        # APCOLCON (sale) → RETIRO ; APCOLFUT (entra) → DEPOSITO
+        # El parser emite cada pata por el SIGNO de Importe —APCOLCON (sale) →
+        # RETIRO ; APCOLFUT (entra) → DEPOSITO— con el texto del boleto en las
+        # notas: es lo que necesita el paso del pipeline que las netea
+        # (`importing/cauciones.py`). Leídas así, sueltas, el interés quedaría
+        # como capital aportado; ver test_caucion_llega_como_interes.
         retiros = [d["notas"] for d in self.by.get("RETIRO", [])]
         depos = [d["notas"] for d in self.by.get("DEPOSITO", [])]
         self.assertTrue(any("APCOLCON" in n for n in retiros))
         self.assertTrue(any("APCOLFUT" in n for n in depos))
+
+    def test_caucion_llega_como_interes(self):
+        # Lo que de verdad llega a la base (el pipeline netea las patas): UN
+        # interés por los 5.000 que volvieron de más, ningún depósito ni retiro
+        # de caución, y la caja por moneda igual al centavo.
+        from importing.cauciones import netear
+        rows = netear(self.res.raw_rows)
+        cauc = [r.data for r in rows if "cauci" in (r.data.get("notas") or "").lower()
+                or "APCOL" in (r.data.get("notas") or "")]
+        self.assertEqual(len(cauc), 1, cauc)
+        self.assertEqual(cauc[0]["tipo"], "INTERES")
+        self.assertAlmostEqual(float(cauc[0]["monto"]), 5000.0, places=2)
+        self.assertEqual(cauc[0]["moneda"], "ARS")
+        emit = {"ARS": 0.0, "USD": 0.0}
+        for rr in rows:
+            d = rr.data
+            m = float(d.get("monto") or 0)
+            emit[d["moneda"]] += (-m if d["tipo"] in OUT else (m if d["tipo"] in IN else 0))
+        self.assertAlmostEqual(emit["ARS"], 404897.0, places=2)
+        self.assertAlmostEqual(emit["USD"], -390.0, places=2)
 
     def test_trade_fee_is_fee_not_position(self):
         # la pata precio=-1 de un Boleto COMPRA es FEE (no crea posición)

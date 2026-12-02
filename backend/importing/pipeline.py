@@ -26,6 +26,7 @@ from . import traspasos as _traspasos
 from . import traspaso_a_mano as _pases      # «Mover a otro broker»: antiduplicado y freno (E8)
 from .tenencia import requiere_aprobacion as _requiere_aprobacion_notas
 from . import movimientos_internos as _movimientos_internos
+from . import cauciones as _cauciones
 from . import saldo_anterior as _saldo_anterior
 from .normalizer import normalize_rows
 from .fci_map import resolve_fci_by_name
@@ -1212,6 +1213,11 @@ def _run_preview_una_vez(
     # filas, para que el confirm —que vuelve a leer esas filas— vea lo mismo que el
     # preview. Ver `importing/movimientos_internos.py`.
     parse_result.raw_rows = _movimientos_internos.neutralizar(parse_result.raw_rows)
+    # Cauciones (APCOLCON/APCOLFUT…): las dos patas de un mismo día se reducen a
+    # su interés neto. Leídas por signo, el interés quedaba como capital aportado
+    # (Balanz, lector genérico) o inflaba comisiones e intereses (inviu). Mismo
+    # lugar y mismo motivo que el paso de arriba. Ver `importing/cauciones.py`.
+    parse_result.raw_rows = _cauciones.netear(parse_result.raw_rows)
 
     # Normalizar (lo mismo que hace la confirmación con «Estado inicial»)
     normalized, norm_errors = interpretar_filas(conn, uid, parse_result.raw_rows)
