@@ -229,5 +229,62 @@ class InviuCaucionE2E(BalanzCaucionReimportE2E):
         self.assertIn(("2024-04-15", 250.0), self._intereses())
 
 
+# ── Una cuenta de Balanz marcada EN DÓLARES que guarda pesos ────────────────
+class CuentaMarcadaEnDolaresE2E(BalanzCaucionReimportE2E):
+    """Medido el 2026-12-02: 5 cuentas con cauciones en pesos viviendo en un broker
+    marcado en dólares (daño viejo de esas cuentas). La ganancia de un interés se
+    pasa a dólares según la moneda de la CUENTA: en una «en dólares», 2,2 millones
+    de PESOS de interés serían 2,2 millones de DÓLARES de ganancia."""
+
+    # Los casos de la clase base no aplican a esta cuenta.
+    test_historial_viejo_mas_export_nuevo_no_duplica_el_interes = None
+    test_dos_imports_con_el_codigo_nuevo_se_deduplican = None
+    test_el_mismo_archivo_dos_veces_no_cambia_nada = None
+    test_pata_suelta_vieja_y_dia_completo_despues = None
+    test_dia_neteado_y_despues_una_pata_suelta = None
+
+    def setUp(self):
+        super().setUp()
+        self.uid_nuevo = self.uid
+        self.conn.execute("UPDATE brokers SET currency='USD' WHERE user_id=?", (self.uid,))
+        # Con datos: si estuviera vacía, la vista previa la pasa sola a pesos.
+        self.conn.execute(
+            "INSERT INTO positions (user_id, broker, asset, is_cash, buy_price, quantity) "
+            "VALUES (?,?,?,?,?,?)", (self.uid, self.BROKER, "AAPL", 0, 100, 1))
+        self.conn.commit()
+
+    def _resultado(self, uid):
+        ops = sorted((r["date"][:10], r["op_type"], round(float(r["pnl_usd"] or 0), 2))
+                     for r in self.conn.execute(
+                         "SELECT date, op_type, pnl_usd FROM operations WHERE user_id=?",
+                         (uid,)).fetchall())
+        mes = sorted((r["year"], r["month"], round(float(r["deposits"] or 0), 4),
+                      round(float(r["withdrawals"] or 0), 4), round(float(r["pnl_realized"] or 0), 2))
+                     for r in self.conn.execute(
+                         "SELECT year, month, deposits, withdrawals, pnl_realized FROM monthly_entries "
+                         "WHERE user_id=? AND broker='global'", (uid,)).fetchall())
+        caja = sorted((r["broker"], round(float(r["invested"] or 0), 2)) for r in self.conn.execute(
+            "SELECT broker, invested FROM positions WHERE user_id=? AND is_cash=1", (uid,)).fetchall())
+        return ops, mes, caja
+
+    def test_los_pesos_se_rechazan_y_no_se_inventa_ganancia(self):
+        # Hoy la vista previa RECHAZA cada fila en pesos que va a una cuenta en
+        # dólares con datos (`pipeline.que_hacer_con_pesos`): por eso el arreglo de
+        # cauciones no puede anotar pesos como dólares por esta puerta. Si esa regla
+        # cambia, esta prueba se pone roja: entonces el neteo de cauciones necesita
+        # su propio freno para estas cuentas (como el de scripts/reparar_cauciones).
+        with self.conn:
+            p = pl.run_preview(self.conn, uid=self.uid_nuevo, file_bytes=ACTUALIZADO,
+                               file_name="movimientos.csv", broker_hint=self.BROKER,
+                               parser_format=self.FORMATO)
+        msgs = [e.get("message") or "" for e in (p.get("errors") or [])]
+        self.assertTrue(msgs and all("está en dólares y esta fila está en pesos" in m for m in msgs),
+                        msgs)
+        self.uid = self.uid_nuevo
+        main.import_confirm(main.ImportConfirmIn(session_id=p["session_id"]), self.uid_nuevo)
+        ops, mes, caja = self._resultado(self.uid_nuevo)
+        self.assertLess(sum(m[4] for m in mes), 1_000, f"ganancia inventada: {mes}")
+        self.assertFalse([o for o in ops if o[1] == "Interés"], ops)
+
 if __name__ == "__main__":
     unittest.main()

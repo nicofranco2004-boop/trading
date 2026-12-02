@@ -281,6 +281,30 @@ class Balanz(_Base):
         self.assertAlmostEqual(self._aportado(self.vieja), aportado_antes - sum(patas.values()),
                                places=3)
 
+    def test_una_cuenta_marcada_en_dolares_con_pesos_no_se_toca(self):
+        # Medido el 02/12: 5 cuentas con cauciones en PESOS dentro de un broker
+        # marcado en dólares (daño viejo). La ganancia de un interés se pasa a
+        # dólares según la moneda de la cuenta: reparadas, 2,2 millones de pesos
+        # serían 2,2 millones de dólares de ganancia. No se tocan; el informe lo dice.
+        def ganancia(uid):
+            return sum(v[2] for v in self._mensual(uid).values())
+        conn = main.get_db()
+        try:
+            conn.execute("UPDATE brokers SET currency='USD' WHERE user_id=? AND name='Balanz'",
+                         (self.vieja,))
+            conn.commit()
+            with redirect_stdout(io.StringIO()):
+                t = rc.mirar(conn, self.vieja, por_cliente=False)
+        finally:
+            conn.close()
+        self.assertEqual(t["estados"].get("a_reparar", 0), 0, t["estados"])
+        self.assertEqual(t["estados"]["cuenta_en_dolares"], 3)
+        self.assertEqual(t["ganancia_entra_usd"], 0.0)
+        antes, caja = ganancia(self.vieja), self._caja(self.vieja)
+        self.assertEqual([x["reparadas"] for x in self._reparar(self.vieja)], [0])
+        self.assertEqual(ganancia(self.vieja), antes)
+        self.assertEqual(self._caja(self.vieja), caja)
+
     def test_lo_que_anticipa_el_informe_es_lo_que_sube_la_ganancia(self):
         # Caso real (uid 1390, 02/12): el informe anticipó US$ 419,76 de ganancia y
         # subió US$ 460,22. La ganancia de un interés en pesos se anota con el dólar

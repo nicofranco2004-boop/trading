@@ -122,7 +122,7 @@ class Grupo:
     fecha: str
     patas: List[Pata]
     netas: List[Neta] = field(default_factory=list)
-    # a_reparar | reparada | fuera_del_lote | pata_borrada | rara
+    # a_reparar | reparada | fuera_del_lote | pata_borrada | cuenta_en_dolares | rara
     estado: str = "a_reparar"
     detalle: str = ""
     en_otro_lote: bool = False   # alguna pata está viva TAMBIÉN en otro lote
@@ -285,6 +285,14 @@ def planear_lote(conn, uid: int, batch_id: str) -> Optional[PlanLote]:
                 g.estado, g.detalle = "rara", "la fila neta no se pudo interpretar"
                 break
             tx = txs[0]
+            # Pesos en una cuenta marcada en dólares (daño viejo: medido el 02/12 en 5
+            # cuentas). El persister pasa la ganancia a dólares según la moneda de la
+            # CUENTA: 2,2 millones de pesos de interés serían 2,2 millones de dólares.
+            # Hoy la vista previa ya rechaza esos pesos; acá tampoco se tocan.
+            if (tx.currency or "").upper() == "ARS" and _moneda_broker(ps[0].broker) != "ARS":
+                g.estado = "cuenta_en_dolares"
+                g.detalle = "pesos en una cuenta marcada en dólares"
+                break
             signo = 1.0 if tx.operation_type == "INTEREST" else -1.0
             if abs(signo * float(tx.gross_amount or 0) - sum(p.monto for p in ps)) > _TOL:
                 g.estado, g.detalle = "rara", "la fila neta no suma lo que sus patas"
@@ -530,7 +538,8 @@ def mirar(conn, uid: Optional[int], por_cliente: bool) -> dict:
                "aportado_usd": 0.0, "aportado_nativo": defaultdict(float),
                "ganancia_sale_usd": 0.0, "ganancia_entra_usd": 0.0,
                "en_otro_lote": 0, "patas_sin_dolar": 0,
-               "formatos": defaultdict(set), "por_que_raras": defaultdict(int)}
+               "formatos": defaultdict(set), "por_que_raras": defaultdict(int),
+               "cuentas_en_dolares": set()}
     lineas = []
     for u, bid in lotes_con_cauciones(conn, uid):
         plan = planear_lote(conn, u, bid)
@@ -541,6 +550,8 @@ def mirar(conn, uid: Optional[int], por_cliente: bool) -> dict:
         totales["sin_netear"] += r["sin_netear"]
         for k, v in r["estados"].items():
             totales["estados"][k] += v
+        if r["estados"].get("cuenta_en_dolares"):
+            totales["cuentas_en_dolares"].add(u)
         if r["estados"].get("a_reparar"):
             totales["cuentas"].add(u)
             totales["formatos"][r["formato"]].add(u)
@@ -575,6 +586,9 @@ def mirar(conn, uid: Optional[int], por_cliente: bool) -> dict:
     for fmt_, us in sorted(totales["formatos"].items()):
         print(f"     {fmt_ or '(sin formato)'}: {len(us)} cuentas")
     print(f"   días de caución a reparar: {e.get('a_reparar', 0)}")
+    print(f"   NO se tocan, cuenta marcada en dólares con pesos adentro: "
+          f"{e.get('cuenta_en_dolares', 0)} días en {len(totales['cuentas_en_dolares'])} cuentas "
+          f"(primero hay que corregir la moneda de esa cuenta)")
     print(f"   ya reparados: {e.get('reparada', 0)}  ·  fuera del lote (repetidos de otro): "
           f"{e.get('fuera_del_lote', 0)}  ·  con una pata borrada por la persona: "
           f"{e.get('pata_borrada', 0)}  ·  raros (no se tocan): {e.get('rara', 0)}")
