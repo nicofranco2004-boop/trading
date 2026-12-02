@@ -61,7 +61,7 @@ class EstadoEnElPanel(unittest.TestCase):
 
     def _registrarse(self, email):
         r = self.client.post("/api/auth/register",
-                             json={"email": email, "password": "Password123$",
+                             json={"acepta_terminos": True, "email": email, "password": "Password123$",
                                    "name": "benjamin"})
         self.assertEqual(r.status_code, 200, r.text)
         return self._uid(email)

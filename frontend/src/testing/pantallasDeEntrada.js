@@ -51,6 +51,11 @@ export function contestarEntrada(srv, method, path, body, porEmail) {
     const u = porEmail(body?.email); if (!u) return json({ detail: 'Credenciales inválidas' }, 401)
     srv.me = u; return json({ token: 't', name: u.name, is_admin: false })
   }
+  // Como el servidor de verdad (main.py `_exigir_legales`): sin la casilla de
+  // los legales, el alta y la activación se rechazan.
+  if ((path === '/auth/register' || path === '/auth/claim') && !body?.acepta_terminos) {
+    return json({ detail: 'Para seguir tenés que aceptar los Términos y Condiciones y la Política de Privacidad.' }, 400)
+  }
   if (path === '/auth/register') {
     if (srv.registroDirecto) { const u = porEmail(body?.email); srv.me = u; return json({ token: 't', name: u.name, is_admin: true }) }
     return json({ needs_verification: true, email: body?.email, message: 'Te enviamos un código' })
@@ -81,6 +86,7 @@ export const PUERTAS = {
     await t.escribir(t.input('text'), u.name)
     await t.escribir(t.input('email'), u.email)
     await t.escribir(t.input('password'), 'Password123$xx')
+    await t.tildar(t.input('checkbox'))
     await t.enviar()
     if (!(await t.esperarQue(() => t.ruta() === '/verify-email'))) throw new Error('no llegó a verificar el mail: ' + t.texto().slice(0, 200))
     await t.quieta(100)
@@ -93,6 +99,7 @@ export const PUERTAS = {
     await t.escribir(t.input('text'), u.name)
     await t.escribir(t.input('email'), u.email)
     await t.escribir(t.input('password'), 'Password123$xx')
+    await t.tildar(t.input('checkbox'))
     await t.enviar()
   } },
   'reclamar una cuenta': { ruta: () => '/claim?token=c1', antes: (srv, u) => { srv.claimPara = u }, async llenar(t) {
@@ -100,6 +107,7 @@ export const PUERTAS = {
     const [p1, p2] = t.inputs().filter(n => ['password', 'text'].includes(n.atributos?.type))
     await t.escribir(p1, 'NuevaClave123$')
     await t.escribir(p2, 'NuevaClave123$')
+    await t.tildar(t.input('checkbox'))
     await t.enviar()
   } },
   'restablecer la contraseña': { ruta: () => '/reset-password?token=r1', antes: (srv, u) => { srv.resetPara = u }, async llenar(t) {
@@ -128,6 +136,8 @@ export async function entrarPorLaPantalla(puerta, u, ctx) {
     texto: () => c().nav.texto(c().m.contenedor),
     ruta: () => c().ruta(),
     escribir: (n, v) => c().nav.escribir(n, v),
+    // La casilla de los legales: sin tildarla no se crea la cuenta (AceptarLegales).
+    tildar: (n) => c().nav.tildar(n),
     quieta: ctx.quieta,
     async esperarQue(fn, ms = 6000) {
       const t0 = Date.now()

@@ -2366,6 +2366,7 @@ CREATE TABLE IF NOT EXISTS users (
   app_instalada_at text,
   modo_rendimiento text,
   aviso_vencimiento_de text,
+  legales_aceptados_at text,
   UNIQUE (email)
 );
 
@@ -2442,6 +2443,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS app_instalada_at text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS modo_rendimiento text;
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS aviso_vencimiento_de text;
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS legales_aceptados_at text;
 
 CREATE TABLE IF NOT EXISTS uso_diario (
   user_id bigint NOT NULL,

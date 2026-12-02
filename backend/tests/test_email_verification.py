@@ -47,11 +47,11 @@ class RegisterEmailVerificationTest(unittest.TestCase):
         with patch("billing.emails._send"):
             # Primer signup OK
             r1 = self.client.post("/api/auth/register",
-                                  json={"email": email, "password": "Password123$"})
+                                  json={"acepta_terminos": True, "email": email, "password": "Password123$"})
             self.assertEqual(r1.status_code, 200)
             # Segundo con MISMO email → 409 estructurado
             r2 = self.client.post("/api/auth/register",
-                                  json={"email": email, "password": "OtroPassword123$"})
+                                  json={"acepta_terminos": True, "email": email, "password": "OtroPassword123$"})
             self.assertEqual(r2.status_code, 409)
             detail = r2.json().get("detail", {})
             self.assertEqual(detail.get("code"), "EMAIL_ALREADY_REGISTERED")
@@ -62,7 +62,7 @@ class RegisterEmailVerificationTest(unittest.TestCase):
         with patch("billing.emails._send") as mock_send:
             mock_send.return_value = True
             r = self.client.post("/api/auth/register",
-                                 json={"email": email, "password": "Password123$"})
+                                 json={"acepta_terminos": True, "email": email, "password": "Password123$"})
         self.assertEqual(r.status_code, 200)
         data = r.json()
         self.assertTrue(data.get("needs_verification"))
@@ -88,7 +88,7 @@ class RegisterEmailVerificationTest(unittest.TestCase):
         with patch("billing.emails._send") as mock_send:
             mock_send.return_value = True
             self.client.post("/api/auth/register",
-                            json={"email": email, "password": "Password123$"})
+                            json={"acepta_terminos": True, "email": email, "password": "Password123$"})
 
         # Leer el código real desde DB
         conn = main.get_db()
@@ -122,7 +122,7 @@ class RegisterEmailVerificationTest(unittest.TestCase):
         email = _unique_email()
         with patch("billing.emails._send"):
             self.client.post("/api/auth/register",
-                            json={"email": email, "password": "Password123$"})
+                            json={"acepta_terminos": True, "email": email, "password": "Password123$"})
         r = self.client.post("/api/auth/verify-email",
                             json={"email": email, "code": "000000"})
         self.assertEqual(r.status_code, 400)
@@ -132,7 +132,7 @@ class RegisterEmailVerificationTest(unittest.TestCase):
         email = _unique_email()
         with patch("billing.emails._send"):
             self.client.post("/api/auth/register",
-                            json={"email": email, "password": "Password123$"})
+                            json={"acepta_terminos": True, "email": email, "password": "Password123$"})
         conn = main.get_db()
         code = conn.execute(
             """SELECT code FROM email_verification_codes
@@ -154,7 +154,7 @@ class RegisterEmailVerificationTest(unittest.TestCase):
         email = _unique_email()
         with patch("billing.emails._send"):
             self.client.post("/api/auth/register",
-                            json={"email": email, "password": "Password123$"})
+                            json={"acepta_terminos": True, "email": email, "password": "Password123$"})
         # Forzamos el código a estar vencido
         conn = main.get_db()
         conn.execute(
@@ -185,7 +185,7 @@ class LoginVerificationGateTest(unittest.TestCase):
         email = _unique_email()
         with patch("billing.emails._send"):
             self.client.post("/api/auth/register",
-                            json={"email": email, "password": "Password123$"})
+                            json={"acepta_terminos": True, "email": email, "password": "Password123$"})
         # User no aprobó verificación todavía
         r = self.client.post("/api/auth/login",
                             json={"email": email, "password": "Password123$"})
@@ -198,7 +198,7 @@ class LoginVerificationGateTest(unittest.TestCase):
         email = _unique_email()
         with patch("billing.emails._send"):
             self.client.post("/api/auth/register",
-                            json={"email": email, "password": "Password123$"})
+                            json={"acepta_terminos": True, "email": email, "password": "Password123$"})
         conn = main.get_db()
         # Approve + get code
         conn.execute("UPDATE users SET approved=1 WHERE email=?", (email,))
@@ -228,7 +228,7 @@ class ResendVerificationTest(unittest.TestCase):
         email = _unique_email()
         with patch("billing.emails._send"):
             self.client.post("/api/auth/register",
-                            json={"email": email, "password": "Password123$"})
+                            json={"acepta_terminos": True, "email": email, "password": "Password123$"})
         conn = main.get_db()
         old_code = conn.execute(
             """SELECT code FROM email_verification_codes
@@ -268,7 +268,7 @@ class ResendVerificationTest(unittest.TestCase):
         email = _unique_email()
         with patch("billing.emails._send"):
             self.client.post("/api/auth/register",
-                            json={"email": email, "password": "Password123$"})
+                            json={"acepta_terminos": True, "email": email, "password": "Password123$"})
         # Marco como verificado
         conn = main.get_db()
         conn.execute("UPDATE users SET email_verified=1 WHERE email=?", (email,))

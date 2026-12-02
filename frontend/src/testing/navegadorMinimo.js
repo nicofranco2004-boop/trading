@@ -449,6 +449,19 @@ export async function escribir(campo, valor) {
   })
 }
 
+/**
+ * Tildar (o destildar) una casilla como el navegador: cambia `checked` y
+ * dispara el `click`, que es lo que React escucha para el `onChange` de una
+ * casilla (no el `input` de los campos de texto). La usan las pruebas del
+ * registro: sin la casilla de los legales tildada no se crea la cuenta.
+ */
+export async function tildar(campo, valor = true) {
+  await enActo(async () => {
+    campo.checked = valor
+    repartir('click', campo, {})
+  })
+}
+
 /** Apretar una tecla (`'Enter'`, `'Escape'`…) con el foco en `nodo`. */
 export async function tecla(nodo, key) {
   await enActo(async () => { repartir('keydown', nodo, { key }) })

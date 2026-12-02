@@ -483,3 +483,66 @@ describe('el pedido de acceso del asesor', () => {
     expect(srv.sinPersona).toEqual([])
   })
 })
+
+// ── La casilla de los legales (02/12/2026) ──────────────────────────────────
+// Las DOS pantallas donde una persona crea su acceso —«Crear cuenta» y
+// «Activá tu cuenta» del cliente de un asesor— no la dejan entrar sin tildar
+// «Acepto los Términos y Condiciones y la Política de Privacidad». El servidor
+// simulado la rechaza igual que el de verdad (main.py, `_exigir_legales`), así
+// que si la pantalla dejara pasar sin la casilla, igual no entraría.
+describe('la casilla de los legales', () => {
+  const texto = () => cur.nav.texto(cur.m.contenedor)
+  const campos = () => nodos(cur.m.contenedor, n => n.nodeName === 'INPUT')
+  const campo = (tipo) => campos().find(n => n.atributos?.type === tipo)
+  async function enviar() {
+    const f = nodos(cur.m.contenedor, n => n.nodeName === 'FORM')[0]
+    await enActo(async () => {
+      const ev = { type: 'submit', target: f, bubbles: true, cancelable: true, defaultPrevented: false, timeStamp: Date.now(),
+        preventDefault() { this.defaultPrevented = true }, stopPropagation() {} }
+      for (const fn of cur.m.contenedor.escuchas.submit || []) fn(ev)
+    })
+  }
+
+  it('«Crear cuenta» sin tildarla no crea la cuenta y dice por qué; tildada, entra', async () => {
+    navegadorLimpio(); reiniciarServidor(); srv.registroDirecto = true
+    await cargar('/login?mode=register')
+    expect(await esperarQue(() => !!campo('checkbox')), texto().slice(0, 200)).toBe(true)
+    expect(texto()).toMatch(/Acepto los Términos y Condiciones y la Política de Privacidad/)
+    // Los dos textos, para leerlos en una pestaña nueva (sin perder lo escrito).
+    const links = nodos(cur.m.contenedor, n => n.nodeName === 'A' && ['/terminos', '/privacidad'].includes(n.atributos?.href))
+    expect(links.map(a => a.atributos.href).sort()).toEqual(['/privacidad', '/terminos'])
+    expect(links.every(a => a.atributos.target === '_blank')).toBe(true)
+
+    await cur.nav.escribir(campo('text'), ANA.name)
+    await cur.nav.escribir(campo('email'), ANA.email)
+    await cur.nav.escribir(campo('password'), 'Password123$xx')
+    await enviar()
+    await quieta(200)
+    expect(texto()).toMatch(/tenés que aceptar los Términos y Condiciones/)
+    expect(cur.ruta()).toBe('/login')
+    expect(srv.me).toBe(null)
+
+    await cur.nav.tildar(campo('checkbox'))
+    expect(texto()).not.toMatch(/tenés que aceptar/)        // al tildarla, el aviso se va
+    await enviar()
+    expect(await esperarQue(() => cur.ruta() !== '/login'), texto().slice(0, 200)).toBe(true)
+    expect(srv.me?.email).toBe(ANA.email)
+  })
+
+  it('«Activá tu cuenta» (el cliente de un asesor) tampoco entra sin tildarla', async () => {
+    navegadorLimpio(); reiniciarServidor(); srv.claimPara = ANA
+    await cargar('/claim?token=c1')
+    expect(await esperarQue(() => !!campo('checkbox')), texto().slice(0, 200)).toBe(true)
+    const [p1, p2] = campos().filter(n => ['password', 'text'].includes(n.atributos?.type))
+    await cur.nav.escribir(p1, 'NuevaClave123$')
+    await cur.nav.escribir(p2, 'NuevaClave123$')
+    await enviar()
+    await quieta(200)
+    expect(texto()).toMatch(/tenés que aceptar los Términos y Condiciones/)
+    expect(srv.me).toBe(null)
+
+    await cur.nav.tildar(campo('checkbox'))
+    await enviar()
+    expect(await esperarQue(() => srv.me?.email === ANA.email), texto().slice(0, 200)).toBe(true)
+  })
+})

@@ -4202,6 +4202,13 @@ def init_db():
                 _subs._migrar_aviso_vencimiento(conn)
             except Exception as _ex:
                 log.warning("migración aviso_vencimiento_de: %s", _ex)
+        # Cuándo aceptó la persona los Términos y Condiciones y la Política de
+        # Privacidad (la casilla de frontend/src/components/AceptarLegales.jsx).
+        # La escriben `/api/auth/register` y `/api/auth/claim`, que rechazan el
+        # alta sin la casilla. NULL = cuenta de antes del 02/12/2026, cuando la
+        # casilla no existía (o una cuenta que un asesor cargó y nadie reclamó).
+        if user_cols_after and 'legales_aceptados_at' not in user_cols_after:
+            conn.execute("ALTER TABLE users ADD COLUMN legales_aceptados_at TEXT")
         conn.commit()
 
         # Marca de "este email ya usó su trial", en su PROPIA tabla: borrar la
@@ -5371,6 +5378,11 @@ class RegisterIn(BaseModel):
     # una cuenta por un dato de medición sería medir al revés.
     origen: Optional[Any] = None
     origen_visto: Optional[Any] = None
+    # La casilla «Acepto los Términos y Condiciones y la Política de Privacidad».
+    # Sin ella el alta se rechaza (ver `_exigir_legales`). Default False y no
+    # obligatorio en el modelo a propósito: así quien no la manda recibe el
+    # mensaje en criollo y no un 422 de validación.
+    acepta_terminos: bool = False
 
     @field_validator('origen', mode='before')
     @classmethod
@@ -5689,6 +5701,32 @@ def _send_verification_email_async(email: str, name: Optional[str], code: str) -
         log.error("Verification email (async) failed for %s: %s", email, ex)
 
 
+LEGALES_SIN_ACEPTAR = ("Para seguir tenés que aceptar los Términos y Condiciones "
+                       "y la Política de Privacidad.")
+
+
+def _exigir_legales(acepta: bool) -> None:
+    """Las DOS puertas por las que una persona crea su acceso —el registro y
+    «Activá tu cuenta» (claim) del cliente de un asesor— exigen la casilla de
+    los legales. Vive en el servidor y no sólo en la pantalla: la casilla de la
+    pantalla se saltea con un pedido armado a mano."""
+    if not acepta:
+        raise HTTPException(400, LEGALES_SIN_ACEPTAR)
+
+
+def _anotar_legales_aceptados(conn, uid: int) -> None:
+    """Guarda CUÁNDO aceptó: es la constancia del consentimiento. Con red y
+    punto de guardado, como `origen`: una base sin la columna todavía no puede
+    tumbar un alta (en Postgres un UPDATE fallido aborta la transacción y el
+    commit del final se volvería un ROLLBACK de la cuenta entera)."""
+    try:
+        with _si_falla_se_deshace_solo_esto(conn, "anotar_legales"):
+            conn.execute("UPDATE users SET legales_aceptados_at=datetime('now') WHERE id=?",
+                         (uid,))
+    except Exception as ex:
+        log.error("No se pudo anotar la aceptación de los legales uid=%s: %s", uid, ex)
+
+
 @app.post("/api/auth/register")
 @reintentar_si_trabada
 def register(data: RegisterIn, request: Request, response: Response,
@@ -5698,6 +5736,7 @@ def register(data: RegisterIn, request: Request, response: Response,
     if not ALLOW_REGISTRATION and not is_admin_signup:
         raise HTTPException(403, "Registro deshabilitado")
     _check_rate_limit(request, max_calls=5, window_seconds=300, suffix="register")  # 5 / 5min por IP
+    _exigir_legales(data.acepta_terminos)
 
     with db_abierta() as conn:
         try:
@@ -5744,6 +5783,7 @@ def register(data: RegisterIn, request: Request, response: Response,
                      email_verified),
                 )
             uid = cur.lastrowid
+            _anotar_legales_aceptados(conn, uid)
 
             # De qué post vino. Aparte del INSERT y con red, por el mismo motivo
             # que `requires_plan`: anotar el origen no puede tumbar un registro.
@@ -57531,6 +57571,9 @@ def claim_preview(token: str, request: Request):
 class ClaimAccountIn(BaseModel):
     token: str = Field(..., min_length=20, max_length=128)
     new_password: str = Field(..., min_length=10, max_length=128)
+    # La casilla de los legales: activar la cuenta es el primer ingreso de la
+    # persona (la cuenta la cargó su asesor). Ver `_exigir_legales`.
+    acepta_terminos: bool = False
 
 
 @app.post("/api/auth/claim")
@@ -57539,6 +57582,9 @@ def claim_account(data: ClaimAccountIn, request: Request, response: Response):
     pasa a loguear sola (approved=1). Mismo patrón que reset-password —
     rota password_changed_at (invalida sesiones viejas) y auto-loguea."""
     _check_rate_limit(request, max_calls=10, window_seconds=300, suffix="claim_ip")
+    # ANTES de tocar el token: sin la casilla, el link sigue sirviendo para
+    # volver a intentar con la casilla tildada.
+    _exigir_legales(data.acepta_terminos)
     conn = get_db()
     try:
         row = conn.execute(
@@ -57587,6 +57633,7 @@ def claim_account(data: ClaimAccountIn, request: Request, response: Response):
                        password_changed_at=datetime('now'), managed_by=NULL
                    WHERE id=?""",
                 (row["email"], new_hash, row["user_id"]))
+            _anotar_legales_aceptados(conn, row["user_id"])
         user = conn.execute("SELECT name, password_changed_at FROM users WHERE id=?",
                            (row["user_id"],)).fetchone()
         # Reclamar la cuenta deja a la persona adentro: es su primer ingreso.

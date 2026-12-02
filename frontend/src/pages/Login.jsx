@@ -10,6 +10,7 @@ import { origenParaElRegistro, olvidarOrigen } from '../utils/origen'
 import RendiLogo from '../components/RendiLogo'
 import PageMeta from '../components/PageMeta'
 import { pedirAlServidor } from '../utils/api'
+import AceptarLegales, { LEGALES_SIN_ACEPTAR } from '../components/AceptarLegales'
 
 export default function Login() {
   const [searchParams] = useSearchParams()
@@ -42,6 +43,10 @@ export default function Login() {
   // cuenta, o el user mete un caracter de más sin darse cuenta.
   const [showPassword, setShowPassword] = useState(false)
   const [name, setName] = useState('')
+  // La casilla de los legales (sólo en «Crear cuenta»). `faltaLegales` la marca
+  // en rojo cuando se intentó crear la cuenta sin tildarla.
+  const [aceptaLegales, setAceptaLegales] = useState(false)
+  const [faltaLegales, setFaltaLegales] = useState(false)
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   // Caso especial: email ya registrado al hacer signup. Mostramos un CTA
@@ -122,6 +127,11 @@ export default function Login() {
       setError('Ingresá tu nombre para crear la cuenta.')
       return
     }
+    if (mode === 'register' && !aceptaLegales) {
+      setFaltaLegales(true)
+      setError(LEGALES_SIN_ACEPTAR)
+      return
+    }
 
     setLoading(true)
     try {
@@ -130,7 +140,8 @@ export default function Login() {
       // código (ver utils/origen.js). Sin código no se manda nada.
       const body = mode === 'login'
         ? { email: cleanEmail, password }
-        : { email: cleanEmail, password, name: name.trim(), ...(origenParaElRegistro() || {}) }
+        : { email: cleanEmail, password, name: name.trim(), ...(origenParaElRegistro() || {}),
+            acepta_terminos: aceptaLegales }
       let res
       // Timeout de 20s: si Railway está en cold start y tarda demasiado, en vez
       // de dejar el botón en "Cargando…" indefinidamente damos un mensaje claro
@@ -444,6 +455,17 @@ export default function Login() {
                   </>
                 )}
               </div>
+            )}
+            {mode === 'register' && (
+              <AceptarLegales
+                aceptado={aceptaLegales}
+                marcarFalta={faltaLegales}
+                onCambio={v => {
+                  setAceptaLegales(v)
+                  // Al tildarla, el aviso de que faltaba deja de tener sentido.
+                  if (v && faltaLegales) { setFaltaLegales(false); setError('') }
+                }}
+              />
             )}
             {error && !emailExists && <p className="text-red-500 text-xs">{error}</p>}
             {info && <p className="text-emerald-600 dark:text-emerald-400 text-xs">{info}</p>}

@@ -871,7 +871,7 @@ class ClaimFlowTest(AdvisorBase):
         # el jar después para no contaminar las siguientes llamadas "como
         # asesor" de este mismo test (que usan Authorization header, pero
         # get_current_user prioriza la cookie si está presente).
-        r = self.http.post("/api/auth/claim", json={"token": token, "new_password": password})
+        r = self.http.post("/api/auth/claim", json={"acepta_terminos": True, "token": token, "new_password": password})
         self.http.cookies.clear()
         return r
 
@@ -931,7 +931,7 @@ class ClaimFlowTest(AdvisorBase):
         self._invite(email="juan.real@example.com")
         token = self._token_for_client()
         r = self.http.post("/api/auth/claim",
-                           json={"token": token, "new_password": "unaClaveLarga1"})
+                           json={"acepta_terminos": True, "token": token, "new_password": "unaClaveLarga1"})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertIn("token", r.json())
         conn = main.get_db()
@@ -4119,7 +4119,7 @@ class LinkRequestTest(AdvisorBase):
         # claim se capturó del mail (en la base está su huella, RENDI-10).
         claim_tok = self._claim_tokens[-1]
         rc = self.http.post("/api/auth/claim",
-                            json={"token": claim_tok, "new_password": "unaClaveLarga1"})
+                            json={"acepta_terminos": True, "token": claim_tok, "new_password": "unaClaveLarga1"})
         self.http.cookies.clear()
         self.assertEqual(rc.status_code, 200, rc.text)
 
