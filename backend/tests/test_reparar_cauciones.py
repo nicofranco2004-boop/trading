@@ -46,6 +46,7 @@ from importing import pipeline as pl  # noqa: E402
 from importing import persister as ps  # noqa: E402
 from importing.schema import TX_VIVAS  # noqa: E402
 from scripts import reparar_cauciones as rc  # noqa: E402
+from tests import _trabajo_de_fondo  # noqa: E402
 
 
 # ── El archivo de Balanz: la forma REAL de las filas (la de test_balanz_caucion_e2e) ──
@@ -139,6 +140,9 @@ class _Base(unittest.TestCase):
         finally:
             conn.close()
         main.import_confirm(main.ImportConfirmIn(session_id=sid), uid)
+        # El confirm lanza de fondo la reconstrucción a mercado, que reescribe las
+        # fotos: esperarla, o la prueba compara contra una foto a medio escribir.
+        _trabajo_de_fondo.esperar()
         return sid
 
     def _reparar(self, uid=None):
@@ -147,6 +151,7 @@ class _Base(unittest.TestCase):
             out = []
             for u, bid in rc.lotes_con_cauciones(conn, uid):
                 out.append(rc.aplicar_lote(conn, main, u, bid, "2026-12-02"))
+            _trabajo_de_fondo.esperar()      # ídem: lo que la cascada mande de fondo
             return out
         finally:
             conn.close()

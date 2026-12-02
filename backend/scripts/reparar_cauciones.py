@@ -135,8 +135,10 @@ class PlanLote:
 
 # ─── Encontrar los lotes ─────────────────────────────────────────────────────
 
-def lotes_con_cauciones(conn, uid: Optional[int] = None) -> List[tuple]:
+def lotes_con_cauciones(conn, uid: Optional[int]) -> List[tuple]:
     """(uid, batch_id) de los imports CONFIRMADOS con alguna fila de caución.
+    `uid` = None quiere decir TODAS las cuentas, y se pasa a propósito: sin
+    default, olvidarlo da error en vez de cambiar a quién se repara.
     El filtro por texto es sólo para no leer todos los lotes: quien decide qué es
     una caución es `cauciones.planear`."""
     sql = ("SELECT DISTINCT b.user_id AS uid, b.id AS bid, b.confirmed_at AS c "
