@@ -99,6 +99,9 @@ class Pata:
     monto: float         # con signo: + entró plata a la caja, − salió
     usd: Optional[float]  # gross_amount_usd con el mismo signo (None si no lo tiene)
     viva: bool
+    # La ganancia realizada que hoy cuenta esta pata: el pnl de las operaciones que
+    # creó (sólo las que entraron como INTERÉS/DIVIDENDO, inviu). Es lo que se borra.
+    ganancia_usd: float = 0.0
 
 
 @dataclass
@@ -107,6 +110,11 @@ class Neta:
     patas: List[Pata]    # las patas de esta moneda que reemplaza
     tx: object = None    # NormalizedTx lista para guardar (broker y dólar de las patas)
     huella: str = ""     # la del anti-duplicados, como la calcula la vista previa
+    # La ganancia realizada que va a anotar: la MISMA cuenta que el persister
+    # (`_persist_dividend_or_interest`): en un broker en pesos, monto ÷ el dólar de
+    # la CONFIG, no el de cada día que llevan las patas (caso uid 1390: el informe
+    # anticipaba US$ 419,76 y subió US$ 460,22).
+    ganancia_usd: float = 0.0
 
 
 @dataclass
@@ -114,7 +122,7 @@ class Grupo:
     fecha: str
     patas: List[Pata]
     netas: List[Neta] = field(default_factory=list)
-    # a_reparar | reparada | fuera_del_lote | pata_borrada | rara
+    # a_reparar | reparada | fuera_del_lote | pata_borrada | cuenta_en_dolares | rara
     estado: str = "a_reparar"
     detalle: str = ""
     en_otro_lote: bool = False   # alguna pata está viva TAMBIÉN en otro lote
@@ -209,6 +217,26 @@ def planear_lote(conn, uid: int, batch_id: str) -> Optional[PlanLote]:
                 (batch_id, *tanda)).fetchall():
             interpretadas[int(t["raw_row_id"])].append(t)
 
+    # Lo que las patas ya anotaron como ganancia (las operaciones que se borran).
+    ganancia_por_raw: Dict[int, float] = defaultdict(float)
+    for k in range(0, len(raw_ids), 500):
+        tanda = raw_ids[k:k + 500]
+        for t in conn.execute(
+                f"""SELECT l.raw_row_id, o.pnl_usd
+                      FROM import_op_links l JOIN operations o ON o.id = l.operation_id
+                     WHERE l.batch_id=? AND o.user_id=?
+                       AND l.raw_row_id IN ({",".join("?" * len(tanda))})""",
+                (batch_id, uid, *tanda)).fetchall():
+            ganancia_por_raw[int(t["raw_row_id"])] += float(t["pnl_usd"] or 0)
+    moneda_de_broker: Dict[str, str] = {}
+
+    def _moneda_broker(nombre: str) -> str:
+        if nombre not in moneda_de_broker:
+            r = conn.execute("SELECT currency FROM brokers WHERE user_id=? AND name=?",
+                             (uid, nombre)).fetchone()
+            moneda_de_broker[nombre] = ((r["currency"] if r else "") or "").upper()
+        return moneda_de_broker[nombre]
+
     tc_config = None
     grupos: List[Grupo] = []
     for c in plan:
@@ -233,7 +261,8 @@ def planear_lote(conn, uid: int, batch_id: str) -> Optional[PlanLote]:
                             broker=t["broker"] or "", op=op,
                             moneda=(t["currency"] or "").upper(),
                             monto=s if s is not None else 0.0, usd=su,
-                            viva=t["excluded_at"] is None)
+                            viva=t["excluded_at"] is None,
+                            ganancia_usd=ganancia_por_raw.get(ids[i], 0.0))
         g = Grupo(min(p.fecha for p in patas.values()), list(patas.values()))
         grupos.append(g)
         if all(p.raw_id in ya_reparadas and not p.viva for p in g.patas):
@@ -256,6 +285,14 @@ def planear_lote(conn, uid: int, batch_id: str) -> Optional[PlanLote]:
                 g.estado, g.detalle = "rara", "la fila neta no se pudo interpretar"
                 break
             tx = txs[0]
+            # Pesos en una cuenta marcada en dólares (daño viejo: medido el 02/12 en 5
+            # cuentas). El persister pasa la ganancia a dólares según la moneda de la
+            # CUENTA: 2,2 millones de pesos de interés serían 2,2 millones de dólares.
+            # Hoy la vista previa ya rechaza esos pesos; acá tampoco se tocan.
+            if (tx.currency or "").upper() == "ARS" and _moneda_broker(ps[0].broker) != "ARS":
+                g.estado = "cuenta_en_dolares"
+                g.detalle = "pesos en una cuenta marcada en dólares"
+                break
             signo = 1.0 if tx.operation_type == "INTEREST" else -1.0
             if abs(signo * float(tx.gross_amount or 0) - sum(p.monto for p in ps)) > _TOL:
                 g.estado, g.detalle = "rara", "la fila neta no suma lo que sus patas"
@@ -272,6 +309,13 @@ def planear_lote(conn, uid: int, batch_id: str) -> Optional[PlanLote]:
                 tx.gross_amount_usd = (float(tx.gross_amount) / tc_config
                                        if (tx.currency or "").upper() == "ARS"
                                        else float(tx.gross_amount))
+            if tx.operation_type == "INTEREST":
+                if _moneda_broker(tx.broker) == "ARS":
+                    if tc_config is None:
+                        tc_config = _persister.tc_blue_de_la_config(conn, uid)
+                    neta.ganancia_usd = round(float(tx.gross_amount) / tc_config, 2)
+                else:
+                    neta.ganancia_usd = round(float(tx.gross_amount), 2)
             neta.tx = tx
             g.netas.append(neta)
         if g.estado != "a_reparar":
@@ -359,14 +403,9 @@ def resumen_lote(plan: PlanLote) -> dict:
         for n in g.netas:
             k = "interes" if n.tx.operation_type == "INTEREST" else "costo"
             out[k][(n.tx.currency or "").upper()] += float(n.tx.gross_amount)
-            if n.tx.operation_type == "INTEREST":
-                out["ganancia_entra_usd"] += float(n.tx.gross_amount_usd or 0)
+            out["ganancia_entra_usd"] += n.ganancia_usd
         for p in g.patas:
-            if p.op in ("INTEREST", "DIVIDEND"):
-                if p.usd is None:
-                    out["patas_sin_dolar"] += 1
-                else:
-                    out["ganancia_sale_usd"] += p.usd
+            out["ganancia_sale_usd"] += p.ganancia_usd
             if p.op in ("DEPOSIT", "WITHDRAW"):
                 out["aportado_nativo"][p.moneda] += p.monto
                 if p.usd is None:
@@ -499,7 +538,8 @@ def mirar(conn, uid: Optional[int], por_cliente: bool) -> dict:
                "aportado_usd": 0.0, "aportado_nativo": defaultdict(float),
                "ganancia_sale_usd": 0.0, "ganancia_entra_usd": 0.0,
                "en_otro_lote": 0, "patas_sin_dolar": 0,
-               "formatos": defaultdict(set), "por_que_raras": defaultdict(int)}
+               "formatos": defaultdict(set), "por_que_raras": defaultdict(int),
+               "cuentas_en_dolares": set()}
     lineas = []
     for u, bid in lotes_con_cauciones(conn, uid):
         plan = planear_lote(conn, u, bid)
@@ -510,6 +550,8 @@ def mirar(conn, uid: Optional[int], por_cliente: bool) -> dict:
         totales["sin_netear"] += r["sin_netear"]
         for k, v in r["estados"].items():
             totales["estados"][k] += v
+        if r["estados"].get("cuenta_en_dolares"):
+            totales["cuentas_en_dolares"].add(u)
         if r["estados"].get("a_reparar"):
             totales["cuentas"].add(u)
             totales["formatos"][r["formato"]].add(u)
@@ -544,6 +586,9 @@ def mirar(conn, uid: Optional[int], por_cliente: bool) -> dict:
     for fmt_, us in sorted(totales["formatos"].items()):
         print(f"     {fmt_ or '(sin formato)'}: {len(us)} cuentas")
     print(f"   días de caución a reparar: {e.get('a_reparar', 0)}")
+    print(f"   NO se tocan, cuenta marcada en dólares con pesos adentro: "
+          f"{e.get('cuenta_en_dolares', 0)} días en {len(totales['cuentas_en_dolares'])} cuentas "
+          f"(primero hay que corregir la moneda de esa cuenta)")
     print(f"   ya reparados: {e.get('reparada', 0)}  ·  fuera del lote (repetidos de otro): "
           f"{e.get('fuera_del_lote', 0)}  ·  con una pata borrada por la persona: "
           f"{e.get('pata_borrada', 0)}  ·  raros (no se tocan): {e.get('rara', 0)}")
@@ -562,7 +607,8 @@ def mirar(conn, uid: Optional[int], por_cliente: bool) -> dict:
           + " en su moneda)")
     print(f"   ganancia realizada: deja de contar US$ {_fmt(totales['ganancia_sale_usd'])} "
           f"(patas que entraron como interés con el capital adentro: inviu) y pasa a "
-          f"contar US$ {_fmt(totales['ganancia_entra_usd'])} (el interés real)")
+          f"contar US$ {_fmt(totales['ganancia_entra_usd'])} (el interés real, al dólar "
+          f"de la config de cada cuenta: así lo anota la app)")
     if totales["patas_sin_dolar"]:
         print(f"   ⚠️ patas sin dólar estampado (no entran en el US$ de arriba): "
               f"{totales['patas_sin_dolar']}")
