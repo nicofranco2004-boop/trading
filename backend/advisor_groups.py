@@ -188,6 +188,78 @@ def describe(rules: dict) -> str:
 
 # ─── Evaluación ───────────────────────────────────────────────────────────────
 
+def lotes_con_piso(conn, ids: list, valued: list, tc_mep: float) -> list:
+    """Una fila por LOTE abierto (no efectivo) de esos clientes, valuada a
+    mercado cuando el motor del libro la pudo valuar y AL COSTO cuando no (el
+    piso: una tenencia vale al menos lo que costó). `valued` es lo que devolvió
+    `main._advisor_positions_valued` para los mismos `ids`.
+
+    Fila: {client_uid, asset (en mayúsculas), asset_type, broker,
+    broker_currency, is_ar_market, value_usd, a_costo}.
+
+    La usan los dos que reparten una cartera ENTERA: los grupos
+    (`client_profiles`) y el informe del período (`main._advisor_report_payload`,
+    sus tortas y sus «Principales tenencias»). Antes el piso al costo vivía sólo
+    en los grupos y el informe sacaba de las tortas lo que no tenía cotización
+    y repartía el 100 % entre el resto (revisión de la tanda 1, 02/12).
+
+    ⚠️ Se casa LOTE A LOTE, no por activo: positions tiene una fila por lote
+    abierto (así lo escribe el rebuild del importador, y el mismo activo en dos
+    brokers son dos filas más). Agregar por (cliente, activo) y sumar ese
+    agregado en cada fila multiplicaba la cartera por la cantidad de lotes —con
+    3 compras de AAPL, US$ 15.000 se leían como US$ 45.000—.
+
+    `is_ar_market` de un lote valuado es el del motor; el de uno al costo sale
+    de la MISMA regla (tipo CEDEAR, o broker en pesos o sub-cuenta «· USD» de
+    uno en pesos: `snapshots_job._broker_name_sets`)."""
+    if not ids:
+        return []
+    from snapshots_job import _broker_name_sets
+    ph = ",".join("?" * len(ids))
+    mkt = {}
+    for v in valued or []:
+        cid = v.get("client_uid")
+        asset = (v.get("asset") or "").upper()
+        if cid is not None and asset:
+            mkt.setdefault((cid, asset, v.get("broker")), []).append(v)
+
+    brokers = {}
+    for b in conn.execute(
+            f"SELECT * FROM brokers WHERE user_id IN ({ph})", ids).fetchall():
+        brokers.setdefault(b["user_id"], []).append(dict(b))
+    mercados = {cid: _broker_name_sets(bs) for cid, bs in brokers.items()}
+
+    out = []
+    for r in conn.execute(
+            f"""SELECT p.user_id u, p.broker, p.asset, p.asset_type, p.invested,
+                       p.commissions, COALESCE(b.currency,'ARS') bc
+                FROM positions p LEFT JOIN brokers b
+                  ON b.user_id=p.user_id AND b.name=p.broker
+                WHERE p.user_id IN ({ph}) AND COALESCE(p.is_cash,0)=0
+                ORDER BY p.id""", ids).fetchall():
+        cid = r["u"]
+        asset = (r["asset"] or "").upper()
+        if not asset:
+            continue
+        # Cada fila consume UN valor de mercado. Las que no tienen (el motor
+        # excluye lo que no puede valuar) caen al costo, que es el piso.
+        lots = mkt.get((cid, asset, r["broker"]))
+        if lots:
+            v = lots.pop()
+            val, is_ar, a_costo = float(v.get("value_usd") or 0), bool(v.get("is_ar_market")), False
+        else:
+            cost = float(r["invested"] or 0) + float(r["commissions"] or 0)
+            val = cost / tc_mep if (r["bc"] == "ARS" and tc_mep) else cost
+            ars_names, ar_usd_names = mercados.get(cid, (set(), set()))
+            is_ar = ((r["asset_type"] or "").upper() == "CEDEAR"
+                     or r["broker"] in ars_names or r["broker"] in ar_usd_names)
+            a_costo = True
+        out.append({"client_uid": cid, "asset": asset, "asset_type": r["asset_type"],
+                    "broker": r["broker"], "broker_currency": r["bc"],
+                    "is_ar_market": is_ar, "value_usd": val, "a_costo": a_costo})
+    return out
+
+
 def client_profiles(conn, uid: int, price_cache: dict = None) -> dict:
     """{client_uid: perfil} con lo que necesitan las condiciones: valor total,
     cash, y cuánto pesa cada clase de activo. Usa la MISMA valuación que el
@@ -229,40 +301,16 @@ def client_profiles(conn, uid: int, price_cache: dict = None) -> dict:
     # cada fila multiplicaba la cartera por la cantidad de lotes — con 3
     # compras de AAPL, US$ 15.000 se leían como US$ 45.000 y el cliente
     # entraba a un grupo "más de US$ 20.000" que no le corresponde.
-    mkt = {}
-    for v in valued:
-        cid = v.get("client_uid")
-        asset = (v.get("asset") or "").upper()
-        if cid is not None and asset:
-            mkt.setdefault((cid, asset, v.get("broker")), []).append(
-                float(v.get("value_usd") or 0))
-
-    for r in conn.execute(
-            f"""SELECT p.user_id u, p.broker, p.asset, p.asset_type, p.invested,
-                       p.commissions, COALESCE(b.currency,'ARS') bc
-                FROM positions p LEFT JOIN brokers b
-                  ON b.user_id=p.user_id AND b.name=p.broker
-                WHERE p.user_id IN ({ph}) AND COALESCE(p.is_cash,0)=0""", ids).fetchall():
-        cid = r["u"]
-        p = prof.get(cid)
+    for lote in lotes_con_piso(conn, ids, valued, tc_mep):
+        p = prof.get(lote["client_uid"])
         if not p:
             continue
-        asset = (r["asset"] or "").upper()
-        if not asset:
-            continue
-        # Cada fila consume UN valor de mercado. Las que no tienen (el motor
-        # excluye lo que no puede valuar) caen al costo, que es el piso.
-        lots = mkt.get((cid, asset, r["broker"]))
-        if lots:
-            val = lots.pop()
-        else:
-            cost = float(r["invested"] or 0) + float(r["commissions"] or 0)
-            val = cost / tc_mep if (r["bc"] == "ARS" and tc_mep) else cost
+        asset, val = lote["asset"], lote["value_usd"]
         p["holdings"] += val
         p["assets"].add(asset[:-3] if asset.endswith(".BA") else asset)
         # En qué mercado está: la misma decisión que valúa la posición (moneda
         # del broker, sub-cuenta "· USD" de un broker argentino, tipo CEDEAR).
-        cls = clase_de_tenencia(asset, r["asset_type"], r["broker"], r["bc"])
+        cls = clase_de_tenencia(asset, lote["asset_type"], lote["broker"], lote["broker_currency"])
         if cls in p["by_class"]:
             p["by_class"][cls] += val
 

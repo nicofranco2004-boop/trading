@@ -78,6 +78,40 @@ describe('informe v2', () => {
     expect((html.match(/<svg width="120"/g) || []).length).toBe(3)
   })
 
+  it('la forma de hoy: el tipo de activo lo clasifica la regla de la app y lo sin cotización va al costo', async () => {
+    // Revisión de la tanda 1 (02/12): el servidor manda las filas del
+    // clasificador (`tipo_filas`) y `a_costo`; el papel clasifica con
+    // computeClassBreakdown, la misma función que la torta de la app.
+    const { computeClassBreakdown } = await import('../utils/assetClass')
+    const r = {
+      ...v2,
+      holdings: [{ asset: 'AAPL', value_usd: 21000, weight_pct: 43, a_costo: false },
+                 { asset: 'XYZ1O', value_usd: 460, weight_pct: 1, a_costo: true }],
+      composicion: {
+        ...v2.composicion, tipo: undefined, sin_precio: undefined, a_costo: 1,
+        tipo_filas: [
+          { asset: 'AAPL', asset_type: 'OTHER', is_ar_market: true, is_cash: false, value_usd: 21000 },
+          { asset: 'GGAL', asset_type: null, is_ar_market: true, is_cash: false, value_usd: 9650 },
+          { asset: 'PESOS', asset_type: null, is_ar_market: false, is_cash: true, value_usd: 9000 },
+          { asset: 'AL30', asset_type: null, is_ar_market: true, is_cash: false, value_usd: 7240 },
+          { asset: 'FCI:FIMA-PREMIUM-A', asset_type: 'FUND', is_ar_market: true, is_cash: false, value_usd: 900 },
+          { asset: 'XYZ1O', asset_type: null, is_ar_market: true, is_cash: false, value_usd: 460 },
+        ],
+      },
+    }
+    const html = renderToStaticMarkup(h(PapelDelInforme, { r, clasificar: computeClassBreakdown }))
+    const t = texto(html)
+    expect(t).toMatch(/CEDEARs 43,5%/)
+    expect(t).toMatch(/Acciones AR 20,0%/)
+    expect(t).toMatch(/Bonos y letras 16,0%/)   // AL30 + la ON XYZ1O
+    expect(t).toMatch(/Efectivo 18,7%/)
+    expect(t).toMatch(/Una tenencia sin cotización cuenta a su valor de compra/)
+    expect(t).toMatch(/XYZ1O \*/)
+    expect(t).toMatch(/Sin cotización: cuenta a su valor de compra/)
+    expect(html).not.toMatch(/var\(--/)   // R8.2: el papel no sigue al tema
+    expect((html.match(/<svg width="120"/g) || []).length).toBe(3)
+  })
+
   it('a valor de compra (sin tortas) no deja un título vacío', () => {
     const t = texto(dibujar({ ...v2, composicion: null }))
     expect(t).not.toMatch(/Cómo está repartida/)

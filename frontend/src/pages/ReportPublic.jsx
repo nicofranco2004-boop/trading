@@ -135,7 +135,9 @@ export default function ReportPublic() {
 
 // El papel: todo lo que se imprime. Separado de la carga para poder dibujarlo
 // con un informe en la mano (las pruebas dibujan un v1 ya mandado y un v2).
-export function PapelDelInforme({ r }) {
+// `clasificar`: sólo para dibujar sin efectos (las pruebas, renderToStaticMarkup);
+// en la página el papel lo pide solo (ver Composicion).
+export function PapelDelInforme({ r, clasificar = null }) {
   const initials = (r.branding?.name || 'A').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()
   const holdingsMax = Math.max(...(r.holdings || []).map(h => h.weight_pct || 0), 1)
   const v2 = esInformeV2(r)
@@ -229,7 +231,7 @@ export function PapelDelInforme({ r }) {
       {r.series?.length >= 2 && <EvolutionSvg series={r.series} />}
 
       {/* Composición (v2): tortas por tipo, moneda y broker */}
-      {v2 && <Composicion composicion={r.composicion} asOf={r.holdings_as_of} />}
+      {v2 && <Composicion composicion={r.composicion} asOf={r.holdings_as_of} clasificarDado={clasificar} />}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 20, marginTop: 16 }}>
         {/* Movimientos */}
@@ -258,7 +260,7 @@ export function PapelDelInforme({ r }) {
           <div style={{ ...ROTULO, margin: '6px 0 8px' }}>Principales tenencias{r.holdings_basis === 'cost' ? ' (a valor de compra)' : ''}{r.holdings_as_of ? ` — al ${r.holdings_as_of}` : ''}</div>
           {(r.holdings || []).map((h, i) => (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, padding: '4px 0' }}>
-              <b style={{ width: 64, flexShrink: 0 }}>{displayTicker(h.asset)}</b>
+              <b style={{ width: 64, flexShrink: 0 }}>{displayTicker(h.asset)}{h.a_costo && r.holdings_basis !== 'cost' ? ' *' : ''}</b>
               {h.weight_pct != null ? (
                 <>
                   <div style={{ flex: 1, height: 8, background: P.paper2, borderRadius: 4, overflow: 'hidden' }}>
@@ -271,6 +273,9 @@ export function PapelDelInforme({ r }) {
               )}
             </div>
           ))}
+          {r.holdings_basis !== 'cost' && (r.holdings || []).some(h => h.a_costo) && (
+            <div style={{ fontSize: 10.5, color: P.ink3, marginTop: 4 }}>* Sin cotización: cuenta a su valor de compra.</div>
+          )}
         </div>
       </div>
 
@@ -380,8 +385,20 @@ function Referencias({ r }) {
 // otra (una debajo de la otra en el celular). El dibujo es el del reporte del
 // usuario (components/reporte/Torta) y las porciones, las que congeló el
 // servidor, con la regla de "Otros" de toda la app (utils/informeAsesor).
-function Composicion({ composicion, asOf }) {
-  const tortas = tortasDelInforme(composicion)
+function Composicion({ composicion, asOf, clasificarDado = null }) {
+  // «Por tipo de activo» la clasifica la MISMA función que la torta de la app
+  // (utils/assetClass). Se pide a demanda: esta página carga con la portada y
+  // ese módulo arrastra la valuación (ver utils/informeAsesor).
+  const [clasificar, setClasificar] = useState(null)
+  useEffect(() => {
+    if (clasificarDado || !Array.isArray(composicion?.tipo_filas)) return undefined
+    let vivo = true
+    import('../utils/assetClass')
+      .then(m => { if (vivo) setClasificar(() => m.computeClassBreakdown) })
+      .catch(() => {})
+    return () => { vivo = false }
+  }, [composicion, clasificarDado])
+  const tortas = tortasDelInforme(composicion, { clasificar: clasificarDado || clasificar })
   if (tortas.length === 0) return null
   return (
     <div style={{ marginTop: 16, breakInside: 'avoid', pageBreakInside: 'avoid' }}>
@@ -391,9 +408,10 @@ function Composicion({ composicion, asOf }) {
           <div key={t.clave}>
             <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>{t.titulo}</div>
             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
-              <Torta porciones={t.porciones} tam={120} />
+              {/* Mientras llega el clasificador, el lugar de la torta (sin saltos). */}
+              {t.porciones ? <Torta porciones={t.porciones} tam={120} /> : <div style={{ width: 120, height: 120 }} />}
             </div>
-            {t.porciones.map(p => (
+            {(t.porciones || []).map(p => (
               <div key={p.key} style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, padding: '4px 0', borderBottom: `1px solid ${P.line2}` }}>
                 <span style={{ width: 9, height: 9, borderRadius: 2, background: p.color, flexShrink: 0 }} />
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.label}</span>

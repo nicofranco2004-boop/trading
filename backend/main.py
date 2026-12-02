@@ -9038,6 +9038,30 @@ def get_fx_rates(
 
 _bench_cache = {"data": None, "ts": 0.0}
 
+# Cuándo el S&P DIARIO del caché está viejo para medir un período que termina
+# hoy: más de 4 días desde su último cierre (un fin de semana largo con feriado
+# son 4). Y cada cuánto se puede volver a pedir, para no ir a Yahoo en cada
+# informe de un lote si Yahoo no trae nada nuevo.
+_SP500_D_VIEJO_DIAS = 4
+_SP500_D_REINTENTO_SEG = 900
+_sp500_d_ultimo_intento = {"ts": 0.0}
+
+
+def _sp500_diario_viejo(sp_d) -> bool:
+    try:
+        ultimo = max(k for k, v in (sp_d or {}).items() if v)
+        return (date.today() - date.fromisoformat(str(ultimo)[:10])).days > _SP500_D_VIEJO_DIAS
+    except (ValueError, TypeError):
+        return False
+
+
+def _puede_reintentar_sp500_diario() -> bool:
+    ahora = time.time()
+    if ahora - _sp500_d_ultimo_intento["ts"] < _SP500_D_REINTENTO_SEG:
+        return False
+    _sp500_d_ultimo_intento["ts"] = ahora
+    return True
+
 
 def _bench_para_reportes(esperar: bool = True) -> dict:
     """Las series de benchmark que necesita `reporting.builder`: inflación, S&P
@@ -9103,6 +9127,20 @@ def _bench_para_reportes(esperar: bool = True) -> dict:
     sp_d = cache.get("sp500_d")
     if not sp_d:
         sp_d = bajado["sp500_d"] = _fetch_sp500_daily()
+    elif esperar and _sp500_diario_viejo(sp_d) and _puede_reintentar_sp500_diario():
+        # Sólo quien puede esperar (Reportes, el informe): el inicio no espera a
+        # Yahoo (`esperar=False`, ver arriba).
+        # ⚠️ LLENO NO ES FRESCO. El caché se llena una vez y sólo lo renueva
+        # `/api/benchmarks` (cuando alguien abre Métricas). Sin esto, un proceso
+        # con la serie de hace 5 días medía Reportes y el informe del asesor contra
+        # ese cierre viejo —y el informe lo congela así para siempre— (revisión de
+        # la tanda 1, 02/12). Se reintenta como mucho cada 15 minutos; si Yahoo no
+        # trae nada más nuevo, queda lo que había y `_sp500_del_periodo` decide.
+        import pgsesion
+        pgsesion.antes_de_esperar_afuera("S&P 500 diario viejo")
+        fresca = _fetch_sp500_daily()
+        if fresca and max(fresca) > max(sp_d):
+            sp_d = bajado["sp500_d"] = fresca
     # ⚠️ LO QUE SE BAJA, SE GUARDA. Sin esto el helper LEÍA el caché y no lo
     # llenaba nunca: con el caché frío —el estado normal hasta que alguien abre
     # Métricas— cada visita a Reportes y al Dashboard volvía a bajar las tres
@@ -58269,51 +58307,62 @@ def _cuentas_del_cliente(conn, uid: int) -> dict:
     return out
 
 
-def _composicion_del_informe(conn, client_uid: int, valued: list, sin_precio: int,
-                             tc_mep: float):
-    """Las tres tortas del informe —por tipo de activo, por moneda y por cuenta—
-    sobre lo que el cliente tiene HOY: las tenencias valuadas a mercado (las
-    MISMAS filas que arman "Principales tenencias") más el efectivo.
+def _composicion_del_informe(conn, client_uid: int, lotes: list, efectivo: list):
+    """Las tortas del informe —por tipo de activo, por moneda y por cuenta— sobre
+    lo que el cliente tiene HOY: sus lotes (`advisor_groups.lotes_con_piso`: a
+    mercado, o al costo si no tienen cotización) más el efectivo
+    (`_advisor_cash_usd`, pesos al MEP). Son las MISMAS filas y el MISMO total
+    que «Principales tenencias»: antes cada sección dividía por un total
+    distinto y el mismo papel decía «AAPL 60 %» y «Acciones de EE.UU. 85,7 %»,
+    y lo que no tenía cotización salía de las tortas y el resto se repartía el
+    100 % (revisión de la tanda 1, 02/12).
 
-    Nada se calcula por segunda vez:
-      · la valuación es la de `_advisor_positions_valued` (una fila por lote);
-      · el efectivo, el de `_advisor_cash_usd` (pesos al MEP, como el libro);
-      · la clase de activo, la de los grupos del asesor
-        (`advisor_groups.clase_de_tenencia`): "20 % en acciones argentinas" en
-        el informe es el mismo 20 % con el que el cliente entra al grupo.
+    «Por tipo de activo» NO se clasifica acá. Viajan las filas que mira el
+    clasificador de la app (`classifyAsset`, frontend/src/utils/assetClass.js:
+    activo, tipo del importador, ¿bolsa argentina?, ¿efectivo?) y el papel las
+    clasifica con ESA función: la misma de la torta del Dashboard del asesor
+    (`/api/advisor/book/composition` manda filas con la misma forma) y la de
+    Análisis del cliente. Con la regla de los grupos, un CEDEAR importado de
+    IOL sin tipo salía «Acciones de EE.UU.» y la app del cliente decía «CEDEARs».
 
     "Moneda" es la de la CUENTA donde está cada cosa: un CEDEAR comprado en
     pesos cuenta en pesos (se compra y se vende en pesos), el mismo CEDEAR en la
     sub-cuenta «· USD», en dólares. El papel lo aclara.
 
     Los plazos fijos NO entran, a propósito: tampoco están en la foto nocturna
-    de la que sale el valor de la cartera que encabeza el informe, y las tortas
-    tienen que repartir esa misma cartera, no otra.
+    de la que sale el valor de la cartera que encabeza el informe.
 
-    Las tenencias sin cotización tampoco entran (sin precio no hay peso que
-    dibujar); `sin_precio` viaja para que el papel lo diga.
-
-    Devuelve {tipo, moneda, cuenta, sin_precio} — cada torta una lista de
-    {key, label, value_usd, pct} de mayor a menor — o None si no hay nada que
+    Devuelve {tipo_filas, moneda, cuenta, a_costo} —moneda y cuenta, listas de
+    {key, label, value_usd, pct} de mayor a menor; tipo_filas, {asset,
+    asset_type, is_ar_market, is_cash, value_usd}; a_costo, cuántos lotes sin
+    cotización cuentan a su valor de compra— o None si no hay nada que
     repartir. Agrupar las porciones chicas en "Otros" es cosa de quien dibuja
     (`agruparPorciones`, la única definición de qué porciones tiene una torta)."""
-    import advisor_groups as _ag
     cuentas = _cuentas_del_cliente(conn, client_uid)
-    efectivo, _huerfanos = _advisor_cash_usd(conn, [client_uid], tc_mep)
-    tortas = {"tipo": {}, "moneda": {}, "cuenta": {}}
+    tortas = {"moneda": {}, "cuenta": {}}
+    filas_tipo = {}
 
     def _sumar(torta, key, label, valor):
         p = tortas[torta].setdefault(key, {"key": key, "label": label, "value_usd": 0.0})
         p["value_usd"] += valor
 
-    for v in valued:
-        valor = float(v.get("value_usd") or 0)
+    def _fila_tipo(asset, asset_type, is_ar, is_cash, valor):
+        # Clave = lo que mira el clasificador (como el libro): el mismo AAPL es
+        # un CEDEAR en BYMA y la acción en el exterior.
+        k = (asset, asset_type or "", bool(is_ar), bool(is_cash))
+        f = filas_tipo.setdefault(k, {"asset": asset, "asset_type": asset_type,
+                                      "is_ar_market": bool(is_ar), "is_cash": bool(is_cash),
+                                      "value_usd": 0.0})
+        f["value_usd"] += valor
+
+    a_costo = 0
+    for l in lotes:
+        valor = float(l.get("value_usd") or 0)
         if valor <= 0:
             continue
-        cuenta, moneda = cuentas.get(v["broker"], (v["broker"], ""))
-        clase = _ag.clase_de_tenencia((v["asset"] or "").upper(), v.get("asset_type"),
-                                      v["broker"], moneda)
-        _sumar("tipo", clase, _ag.CLASS_TITLE.get(clase, _ag.CLASS_TITLE["otro"]), valor)
+        a_costo += 1 if l.get("a_costo") else 0
+        cuenta, moneda = cuentas.get(l["broker"], (l["broker"], ""))
+        _fila_tipo(l["asset"], l.get("asset_type"), l.get("is_ar_market"), False, valor)
         _sumar("moneda", moneda or "otra", _MONEDA_DE_LA_CUENTA.get(moneda, moneda or "Otra"), valor)
         _sumar("cuenta", cuenta, cuenta, valor)
     for c in efectivo:
@@ -58321,14 +58370,16 @@ def _composicion_del_informe(conn, client_uid: int, valued: list, sin_precio: in
         if valor <= 0:
             continue
         cuenta, moneda = cuentas.get(c["broker"], (c["broker"], c.get("currency") or ""))
-        _sumar("tipo", "efectivo", "Efectivo", valor)
+        _fila_tipo((c.get("asset") or "CASH").upper(), None, False, True, valor)
         _sumar("moneda", moneda or "otra", _MONEDA_DE_LA_CUENTA.get(moneda, moneda or "Otra"), valor)
         _sumar("cuenta", cuenta, cuenta, valor)
 
-    total = sum(p["value_usd"] for p in tortas["tipo"].values())
+    total = sum(p["value_usd"] for p in tortas["cuenta"].values())
     if total <= 0:
         return None
-    out = {"sin_precio": int(sin_precio or 0)}
+    out = {"a_costo": a_costo,
+           "tipo_filas": [{**f, "value_usd": round(f["value_usd"], 2)}
+                          for f in sorted(filas_tipo.values(), key=lambda f: -f["value_usd"])]}
     for nombre, porciones in tortas.items():
         out[nombre] = [
             {"key": p["key"], "label": p["label"], "value_usd": round(p["value_usd"]),
@@ -58514,50 +58565,37 @@ def _advisor_report_payload(conn, advisor_uid: int, client_uid: int, label: str,
     # `bench` lo baja una sola vez el endpoint para todo el lote.
     sp500_pct = _sp500_del_periodo(bench, fx_start_date, fx_end_date)
 
-    # Tenencias HOY (top 6) — misma valuación y denominador que el contexto IA.
+    # Lo que el cliente tiene HOY, UNA lista para las tortas y para «Principales
+    # tenencias»: cada lote a mercado o, sin cotización, al costo (el piso de los
+    # grupos), más el efectivo. UN total para los dos: antes las tenencias
+    # dividían por max(foto del cierre, posiciones sin efectivo) y las tortas por
+    # posiciones + efectivo de hoy, y el mismo papel decía «AAPL 60 %» y
+    # «Acciones de EE.UU. 85,7 %» (revisión de la tanda 1, 02/12).
+    import advisor_groups as _ag
     valued, _sk = _advisor_positions_valued(conn, [client_uid], tc_blue, tc_mep)
-    # Las tortas salen de estas MISMAS filas, antes de que el respaldo a costo
-    # de abajo las reemplace: a costo no se reparte (ver el else).
-    composicion = (_composicion_del_informe(conn, client_uid, valued, _sk, tc_mep)
-                   if valued else None)
-    holdings_basis = "market"
-    if not valued:
-        # Sin cotizaciones cacheadas (activo raro / cache frío) el informe
-        # salía SIN tenencias (feedback de Nico). Mejor mostrarlas a valor de
-        # COSTO, etiquetadas, que nada: invested en moneda del broker → USD.
-        holdings_basis = "cost"
-        _ccy_by_broker = {r["name"]: (r["currency"] or "USD") for r in conn.execute(
-            "SELECT name, currency FROM brokers WHERE user_id=?", (client_uid,)).fetchall()}
-        valued = []
-        for r in conn.execute(
-                """SELECT broker, asset, invested FROM positions
-                   WHERE user_id=? AND COALESCE(is_cash,0)=0 AND invested > 0""",
-                (client_uid,)).fetchall():
-            inv = float(r["invested"] or 0)
-            if (_ccy_by_broker.get(r["broker"]) or "USD").upper() == "ARS":
-                inv = inv / (tc_mep or 1.0)
-            valued.append({"asset": r["asset"], "value_usd": inv, "invested_usd": inv,
-                           "pnl_usd": 0.0})
-        # agrupar por asset (posiciones multi-lote)
-        _agg = {}
-        for v in valued:
-            a = _agg.setdefault(v["asset"], {"asset": v["asset"], "value_usd": 0.0,
-                                             "invested_usd": 0.0, "pnl_usd": 0.0})
-            a["value_usd"] += v["value_usd"]; a["invested_usd"] += v["invested_usd"]
-        valued = list(_agg.values())
-    tot_valued = sum(v["value_usd"] for v in valued)
-    # En modo costo el numerador es COSTO → el denominador debe serlo también
-    # (audit: max(value_end) mezclaba costo/valor de mercado y el % no era ni
-    # una cosa ni la otra).
-    denom = (tot_valued if holdings_basis == "cost"
-             else max(value_end or 0.0, tot_valued)) or 1.0
+    lotes = _ag.lotes_con_piso(conn, [client_uid], valued, tc_mep)
+    efectivo, _huerfanos = _advisor_cash_usd(conn, [client_uid], tc_mep)
+    total_hoy = (sum(l["value_usd"] for l in lotes if l["value_usd"] > 0)
+                 + sum(float(c.get("value_usd") or 0) for c in efectivo
+                       if float(c.get("value_usd") or 0) > 0))
+    composicion = (_composicion_del_informe(conn, client_uid, lotes, efectivo)
+                   if total_hoy > 0 else None)
+    # A costo sólo si NINGUNA tenencia tiene cotización (el rótulo del papel).
+    holdings_basis = "cost" if lotes and all(l["a_costo"] for l in lotes) else "market"
+    # Por ACTIVO, no por lote: tres compras de AAPL son un renglón, no tres.
+    _por_activo = {}
+    for l in lotes:
+        if l["value_usd"] <= 0:
+            continue
+        a = _por_activo.setdefault(l["asset"], {"asset": l["asset"], "value_usd": 0.0,
+                                                "a_costo": False})
+        a["value_usd"] += l["value_usd"]
+        a["a_costo"] = a["a_costo"] or l["a_costo"]
     holdings = [
-        {"asset": v["asset"], "value_usd": round(v["value_usd"]),
-         # Sin snapshot no hay total CON cash → mejor sin % que un % inflado
-         # (audit: "AAPL 100%" para un cliente mitad cash).
-         "weight_pct": (round(v["value_usd"] / denom * 100)
-                        if (value_end or holdings_basis == "cost") else None)}
-        for v in sorted(valued, key=lambda r: -r["value_usd"])[:6]
+        {"asset": a["asset"], "value_usd": round(a["value_usd"]),
+         "weight_pct": round(a["value_usd"] / total_hoy * 100) if total_hoy > 0 else None,
+         "a_costo": a["a_costo"]}
+        for a in sorted(_por_activo.values(), key=lambda r: -r["value_usd"])[:6]
     ]
     # "Lo que más movió": P&L total NO realizado por tenencia (solo con
     # valuación a mercado — a costo el pnl es 0 por definición). Etiquetado

@@ -1839,11 +1839,17 @@ class AdvisorReportsTest(AdvisorBase):
         c = self._generar_y_abrir()["composicion"]
         porc = lambda torta: {x["key"]: (x["label"], x["value_usd"], x["pct"]) for x in c[torta]}
         # Total = GGAL 150 + AAPL 400 + efectivo 170 = 720.
-        self.assertEqual(porc("tipo"), {
-            "us_stock": ("Acciones de EE.UU.", 400, 55.6),
-            "efectivo": ("Efectivo", 170, 23.6),
-            "ar_stock": ("Acciones argentinas", 150, 20.8),   # GGAL en Cocos (pesos)
+        # «Por tipo» viaja como las filas que mira el clasificador de la app
+        # (classifyAsset): el papel la clasifica con esa función (informeAsesor.js).
+        filas = {(f["asset"], f["is_ar_market"], f["is_cash"]): round(f["value_usd"])
+                 for f in c["tipo_filas"]}
+        self.assertEqual(filas, {
+            ("AAPL", False, False): 400,     # Schwab: exterior
+            ("GGAL", True, False): 150,      # Cocos (pesos): bolsa argentina
+            ("PESOS", False, True): 120,
+            ("USD", False, True): 50,
         })
+        self.assertNotIn("tipo", c)
         self.assertEqual(porc("moneda"), {
             "USD": ("Dólares", 450, 62.5),     # AAPL + el efectivo de Cocos · USD
             "ARS": ("Pesos", 270, 37.5),       # GGAL + el efectivo en pesos
@@ -1852,29 +1858,47 @@ class AdvisorReportsTest(AdvisorBase):
             "Schwab": ("Schwab", 400, 55.6),
             "Cocos": ("Cocos", 320, 44.4),     # las dos patas de Cocos, juntas
         })
-        self.assertEqual([x["key"] for x in c["tipo"]], ["us_stock", "efectivo", "ar_stock"])
-        self.assertEqual(c["sin_precio"], 0)
+        self.assertEqual(c["a_costo"], 0)
 
-    def test_v2_la_torta_por_tipo_es_la_de_los_grupos(self):
-        """La clase de cada tenencia sale de `advisor_groups.clase_de_tenencia`: el
-        % que lee el cliente en el informe es el mismo con el que entra (o no) al
-        grupo "acciones argentinas" de su asesor."""
+    def test_v2_tenencias_y_tortas_un_total_y_el_costo_como_piso(self):
+        """Revisión de la tanda 1 (02/12). Antes, en el MISMO papel:
+          · «Principales tenencias» dividía por max(foto del cierre, posiciones sin
+            efectivo) y las tortas por posiciones + efectivo de hoy («AAPL 60 %»
+            contra «Acciones de EE.UU. 85,7 %»);
+          · lo que no tenía cotización salía de las tortas y el resto se repartía
+            el 100 %; los grupos lo contaban al costo;
+          · las tenencias no juntaban los lotes: 2 compras de GGAL = 2 renglones.
+        Ahora: UNA lista (`advisor_groups.lotes_con_piso`, la de los grupos) y UN
+        total para las dos secciones, que es el mismo total de los grupos."""
         import advisor_groups
         conn = main.get_db()
-        conn.execute(   # $ 50.000 en pesos al MEP 1000 = US$ 50 al lado de GGAL (150)
+        conn.execute(   # 2ª compra de GGAL: otro lote en Cocos (US$ 150 más)
+            """INSERT INTO positions (user_id, broker, asset, quantity, invested, is_cash, currency)
+               VALUES (?,?,?,?,?,0,'ARS')""", (self.client_uid, "Cocos", "GGAL", 10, 100000))
+        conn.execute(   # una ON SIN cotización: $ 150.000 al MEP 1000 = US$ 150 al costo
+            """INSERT INTO positions (user_id, broker, asset, quantity, invested, is_cash, currency)
+               VALUES (?,?,?,?,?,0,'ARS')""", (self.client_uid, "Cocos", "XYZ1O", 100, 150000))
+        conn.execute(   # $ 50.000 en pesos = US$ 50
             """INSERT INTO positions (user_id, broker, asset, quantity, invested, is_cash, currency)
                VALUES (?,?,?,?,?,1,'ARS')""", (self.client_uid, "Cocos", "Pesos", 1, 50000))
         conn.commit(); conn.close()
-        c = self._generar_y_abrir()["composicion"]
+        p = self._generar_y_abrir()
+        # Total de hoy = GGAL 300 (2 lotes) + XYZ1O 150 (costo) + efectivo 50 = 500.
+        self.assertEqual(p["holdings_basis"], "market")
+        self.assertEqual([(h["asset"], h["value_usd"], h["weight_pct"], h["a_costo"])
+                          for h in p["holdings"]],
+                         [("GGAL", 300, 60, False), ("XYZ1O", 150, 30, True)])
+        c = p["composicion"]
+        self.assertEqual(c["a_costo"], 1)
+        self.assertEqual(round(sum(f["value_usd"] for f in c["tipo_filas"])), 500)
+        self.assertEqual({x["key"]: (x["value_usd"], x["pct"]) for x in c["cuenta"]},
+                         {"Cocos": (500, 100.0)})
         conn = main.get_db()
         try:
             prof = advisor_groups.client_profiles(conn, self.advisor)[self.client_uid]
         finally:
             conn.close()
-        tipo = {x["key"]: x["pct"] for x in c["tipo"]}
-        self.assertEqual(tipo, {"ar_stock": 75.0, "efectivo": 25.0})
-        self.assertEqual(round(prof["class_pct"]["ar_stock"], 1), tipo["ar_stock"])
-        self.assertEqual(round(prof["cash_pct"], 1), tipo["efectivo"])
+        self.assertAlmostEqual(prof["total_usd"], 500.0, places=2)
 
     def test_whatsapp_sin_el_prefijo_interno_de_los_fondos(self):
         p = {"client_label": "Laura Gómez", "period": {"start": "2026-11-01", "end": "2026-11-30"},
@@ -1883,13 +1907,17 @@ class AdvisorReportsTest(AdvisorBase):
         self.assertIn("Tu posición principal es FIMA-PREMIUM-A (31% de la cartera).", txt)
         self.assertNotIn("FCI:", txt)
 
-    def test_v2_sin_cotizaciones_no_hay_tortas(self):
+    def test_v2_sin_cotizaciones_las_tortas_van_al_costo(self):
+        # Antes no había tortas; desde la revisión de la tanda 1 lo que no tiene
+        # cotización cuenta a su valor de compra, como en los grupos.
         conn = main.get_db()
         conn.execute("DELETE FROM asset_last_price WHERE symbol='GGAL.BA'")
         conn.commit(); conn.close()
         p = self._generar_y_abrir()
         self.assertEqual(p["holdings_basis"], "cost")
-        self.assertIsNone(p["composicion"])
+        self.assertEqual(p["composicion"]["a_costo"], 1)
+        self.assertEqual([(h["asset"], h["value_usd"], h["a_costo"]) for h in p["holdings"]],
+                         [("GGAL", 100, True)])   # $ 100.000 al MEP 1000
 
     def test_generar_lote_y_abrir_publico(self):
         r = self.http.post("/api/advisor/reports/generate",
