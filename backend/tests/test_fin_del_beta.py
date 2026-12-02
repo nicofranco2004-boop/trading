@@ -280,15 +280,22 @@ class AQuienLeArranca(Base):
 
 class AQuienNoToca(Base):
 
-    def test_al_que_PAGA_no_lo_toca(self):
+    def test_al_que_PAGA_no_le_arranca_la_prueba_pero_SI_lo_marca(self):
+        """Hasta el 2/12 este test pedía `marca == 0`, y eso era el agujero: al
+        que pagaba el 1/11 se lo salteaba sin marca, y el día que dejó de pagar
+        volvió al plan gratis de antes para siempre. La prueba no (le pisaría
+        el plan); la marca sí, y mientras paga no le cambia nada."""
         uid = self._del_beta()
         self._paga(uid)
         d = tr.fin_del_beta(self.conn, apply=True)
         self.assertEqual(d["salteados"]["paga"], 1)
+        self.assertEqual(d["marca_sin_prueba_por_tener_plan"], 1)
         self.assertFalse(self._tiene_prueba(uid))
-        self.assertEqual(self._marca(uid), 0)
+        self.assertEqual(self._marca(uid), 1)
+        self.assertFalse(main.cuenta_en_pausa(self.conn, uid),
+                         "le puso el muro a alguien que está pagando")
 
-    def test_al_del_plan_REGALADO_no_lo_toca(self):
+    def test_al_del_plan_REGALADO_no_le_arranca_la_prueba_pero_SI_lo_marca(self):
         """Tier pro por crédito de admin, sin suscripción: arrancarle una prueba
         le pisaría el crédito que está usando."""
         uid = self._del_beta()
@@ -296,6 +303,15 @@ class AQuienNoToca(Base):
         d = tr.fin_del_beta(self.conn, apply=True)
         self.assertEqual(d["salteados"]["no_es_free"], 1)
         self.assertFalse(self._tiene_prueba(uid))
+        self.assertEqual(self._marca(uid), 1)
+        self.assertFalse(main.cuenta_en_pausa(self.conn, uid))
+
+    def test_la_vista_previa_los_cuenta_sin_marcar(self):
+        uid = self._del_beta()
+        self._con_credito(uid)
+        d = tr.fin_del_beta(self.conn)
+        self.assertEqual(d["marca_sin_prueba_por_tener_plan"], 1)
+        self.assertEqual(self._marca(uid), 0, "la vista previa escribió")
 
     def test_al_ADMIN_no_lo_toca(self):
         uid = self._del_beta(admin=1)
@@ -445,6 +461,84 @@ class PorLaPuertaReal(Base):
         self.assertIn("nota", r2.json())
         self.assertNotIn("aplicado", r2.json(),
                          "contesta como si hubiera terminado y recién arrancó")
+
+
+class ElAgujeroDelUnoDeNoviembre(PorLaPuertaReal):
+    """2/12/2026 — el caso real, de punta a punta y por las puertas reales.
+
+    El 1/11 una cuenta del beta tenía un regalo de 30 días de Pro dado desde
+    /admin. La herramienta la salteó sin marca (no era free ese día), el regalo
+    venció el 19/11, y volvió al plan gratis de antes: en /admin decía "free" y
+    seguía usando Rendi, sin fecha de fin. Otra cuenta: le arrancó la prueba
+    pero la marca no se grabó (el error se tragaba) y la herramienta la contó
+    como hecha.
+
+    Lo que se mira es lo que ve la persona: el endpoint de datos (200 mientras
+    tiene el regalo, 402 cuando se le termina) y la frase del muro."""
+
+    def _regalar(self, uid, dias=30):
+        """El botón «Regalar» del panel: /api/admin/billing/grant-comp."""
+        from unittest.mock import patch
+        from billing import emails
+        email = self.conn.execute(
+            "SELECT email FROM users WHERE id=?", (uid,)).fetchone()["email"]
+        with patch.object(emails, "_send", return_value=True):
+            r = self.client.post(
+                "/api/admin/billing/grant-comp",
+                params={"email": email, "plan": "pro", "days": dias},
+                headers={"Authorization": f"Bearer {main.create_token(self._admin())}"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json().get("ok"), r.text)
+
+    def _se_vence_el_regalo(self, uid):
+        self.conn.execute(
+            "UPDATE users SET credit_active_until=? WHERE id=?",
+            ((datetime.utcnow() - timedelta(days=1)).isoformat(), uid))
+        self.conn.commit()
+
+    def _h(self, uid):
+        return {"Authorization": f"Bearer {main.create_token(uid)}"}
+
+    def test_al_vencerse_el_regalo_queda_en_pausa_y_el_muro_dice_que_termino_su_plan(self):
+        uid = self._del_beta()
+        self._regalar(uid)
+
+        tr.fin_del_beta(self.conn, apply=True)
+        self.assertFalse(self._tiene_prueba(uid), "le pisó el regalo con una prueba")
+
+        # Mientras le dura el regalo, nada cambia.
+        r = self.client.get("/api/positions", headers=self._h(uid))
+        self.assertEqual(r.status_code, 200, r.text)
+
+        self._se_vence_el_regalo(uid)
+        self.assertEqual(quota.get_tier(self.conn, uid), "free")
+
+        r = self.client.get("/api/positions", headers=self._h(uid))
+        self.assertEqual(r.status_code, main.CUENTA_EN_PAUSA,
+                         "se le terminó el regalo y sigue usando Rendi gratis")
+        me = self.client.get("/api/auth/me", headers=self._h(uid)).json()
+        self.assertTrue(me["cuenta_en_pausa"])
+        # Nunca hizo la prueba en esta cuenta: "Ya usaste tu prueba" sería mentira.
+        self.assertEqual(me["pausa_motivo"], "plan_terminado")
+
+    def test_si_la_marca_no_se_graba_lo_dice_y_re_correrla_la_pone(self):
+        uid = self._del_beta()
+        original = tr._poner_marca_de_plan_requerido
+        try:
+            tr._poner_marca_de_plan_requerido = lambda conn, user_id: False
+            d = tr.fin_del_beta(self.conn, apply=True)
+        finally:
+            tr._poner_marca_de_plan_requerido = original
+
+        self.assertEqual(d["les_arranca_la_prueba"], 0, "la contó como hecha")
+        self.assertEqual(d["fallaron"], [{"id": uid, "motivo": "prueba_sin_marca"}])
+        self.assertEqual(self._marca(uid), 0)
+
+        # La prueba quedó corriendo: la segunda vuelta la ve con plan y la marca.
+        d2 = tr.fin_del_beta(self.conn, apply=True)
+        self.assertEqual(d2["fallaron"], [])
+        self.assertEqual(d2["marca_sin_prueba_por_tener_plan"], 1)
+        self.assertEqual(self._marca(uid), 1)
 
 
 if __name__ == "__main__":

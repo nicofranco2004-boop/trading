@@ -5171,7 +5171,16 @@ def cuenta_en_pausa(conn, uid: int) -> bool:
 def motivo_de_pausa(conn, uid: int) -> Optional[str]:
     """POR QUÉ está en pausa una cuenta que `cuenta_en_pausa` dio por pausada.
 
-    Son dos situaciones distintas y decir la equivocada es mentir:
+    Son tres situaciones distintas y decir la equivocada es mentir:
+      · 'plan_terminado'   → lo último que tuvo fue un PLAN —pagado o
+        regalado— y se le terminó. Se distingue por `credit_anchor_plan`: lo
+        escriben sólo el pago y el regalo, y la prueba lo pone en NULL al
+        arrancar (billing/trial.py `start`), así que si está, el último crédito
+        fue un plan y no la prueba. Sin este caso, a un cliente que pagó tres
+        meses de Plus y no renovó el muro le decía "Ya usaste tu prueba gratis"
+        (nunca hizo ninguna), y a quien recibió un regalo después de su prueba
+        "Terminaron tus 20 días de prueba". Pasó con las cuentas del beta que
+        el 1/11 tenían un plan vigente (2/12/2026).
       · 'prueba_terminada' → hizo sus 20 días y se le acabaron.
       · 'prueba_usada'     → la prueba NUNCA arrancó en esta cuenta porque esa
         casilla de mail ya la había usado antes (`trial_consumed` sobrevive al
@@ -5179,16 +5188,19 @@ def motivo_de_pausa(conn, uid: int) -> Optional[str]:
         puntos de Gmail como la misma bandeja). A esa persona el muro le decía
         "terminaron tus 20 días" el día que se registró, sin haber tenido
         ninguno acá.
-    Se distingue por `trial_started_at`: si nunca arrancó, es NULL.
+    Entre las dos últimas se distingue por `trial_started_at`: si nunca
+    arrancó, es NULL.
 
-    Lo usan el muro (`/api/auth/me`) y el panel de admin, para que los dos
-    digan lo mismo. None si no se pudo leer.
+    Lo usan el muro (`/api/auth/me`), el panel de admin y el mail a las
+    cuentas en pausa, para que los tres digan lo mismo. None si no se pudo leer.
     """
     try:
-        arrancó = conn.execute(
-            "SELECT trial_started_at FROM users WHERE id=?", (uid,)
-        ).fetchone()["trial_started_at"]
-        return "prueba_terminada" if arrancó else "prueba_usada"
+        row = conn.execute(
+            "SELECT trial_started_at, credit_anchor_plan FROM users WHERE id=?",
+            (uid,)).fetchone()
+        if row["credit_anchor_plan"]:
+            return "plan_terminado"
+        return "prueba_terminada" if row["trial_started_at"] else "prueba_usada"
     except Exception as ex:
         log.warning("pausa_motivo falló uid=%s: %s", uid, ex)
         return None
@@ -34971,10 +34983,11 @@ def admin_fin_del_beta(apply: int = 0, limite: int = 5000,
         try:
             res = _trial.fin_del_beta(conn, apply=True, limit=limite)
             log.info("fin_del_beta: arrancaron %s pruebas, %s sin verificar, "
-                     "fallaron %s, salteados %s",
+                     "%s marcados por tener plan, fallaron %s %s, salteados %s",
                      res["les_arranca_la_prueba"],
                      res["marca_sin_prueba_por_no_verificar"],
-                     len(res["fallaron"]), res["salteados"])
+                     res["marca_sin_prueba_por_tener_plan"],
+                     len(res["fallaron"]), res["fallaron"][:20], res["salteados"])
         finally:
             conn.close()
 

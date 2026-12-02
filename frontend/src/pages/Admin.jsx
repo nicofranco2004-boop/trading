@@ -2272,6 +2272,7 @@ function GiftPlanPanel({ toast }) {
 // la prueba arranca recién al confirmar. Y al que se le terminó la prueba y no
 // pagó también le decía "free", cuando lo que ve es la pantalla de elegir plan.
 const TEXTO_PAUSA = {
+  plan_terminado: 'Se le terminó un plan (pagado o regalado) y no eligió otro: ve la pantalla de elegir plan y no puede usar Rendi.',
   prueba_terminada: 'Terminó sus 20 días de prueba y no eligió plan: ve la pantalla de elegir plan y no puede usar Rendi.',
   prueba_usada: 'Esa casilla de mail ya había usado la prueba en otra cuenta, así que acá no arrancó: ve la pantalla de elegir plan.',
 }
@@ -5251,6 +5252,8 @@ function FinDelBeta() {
 
   const s = previo?.salteados || {}
   const fallaron = previo?.fallaron || []
+  const pendientes = (previo?.les_arranca_la_prueba || 0)
+    + (previo?.marca_sin_prueba_por_tener_plan || 0)
 
   return (
     <div className="bg-bg-2/60 border border-line/80 dark:border-line/50 rounded-xl p-5">
@@ -5262,8 +5265,9 @@ function FinDelBeta() {
           </h3>
           <p className="text-xs text-ink-2 mt-0.5">
             Les arranca la prueba de {previo?.dias_de_prueba ?? 20} días a los usuarios
-            del beta y los deja con plan requerido. No toca a los que pagan, al admin,
-            a los clientes de asesores ni a nadie que hoy tenga plan.
+            del beta y los deja con plan requerido. A quien hoy tiene plan (paga, regalo,
+            asesor) no le arranca la prueba pero sí lo deja con plan requerido: sigue
+            igual hasta que se le termine. No toca al admin ni a los clientes de asesores.
           </p>
         </div>
       </div>
@@ -5283,12 +5287,15 @@ function FinDelBeta() {
         >
           {busy ? 'Mirando…' : (lanzado ? 'Ver avance' : 'Ver qué haría')}
         </button>
-        {previo && !lanzado && previo.les_arranca_la_prueba > 0 && fallaron.length === 0 && (
+        {/* Cuenta también a los que sólo se marcan (tienen plan hoy): sin
+            ellos, con 0 pruebas para arrancar el botón no aparecía y no había
+            forma de marcarlos desde acá. */}
+        {previo && !lanzado && pendientes > 0 && fallaron.length === 0 && (
           <button
             onClick={activar} disabled={busy}
             className="px-3 py-1.5 rounded-lg bg-data-violet/15 border border-data-violet/40 text-data-violet text-xs font-medium hover:bg-data-violet/25 disabled:opacity-50"
           >
-            Activar a {previo.les_arranca_la_prueba} persona(s)
+            Activar a {pendientes} persona(s)
           </button>
         )}
       </div>
@@ -5309,9 +5316,9 @@ function FinDelBeta() {
               <b className="text-ink-0 tabular ml-1">{previo.marca_sin_prueba_por_no_verificar}</b></span>
             <span>Ya tenían la marca
               <b className="text-ink-0 tabular ml-1">{s.ya_tenia_la_marca ?? 0}</b></span>
-            <span>Pagan
+            <span>Pagan (marca sin prueba)
               <b className="text-ink-0 tabular ml-1">{s.paga ?? 0}</b></span>
-            <span>Ya tienen plan
+            <span>Ya tienen plan (marca sin prueba)
               <b className="text-ink-0 tabular ml-1">{s.no_es_free ?? 0}</b></span>
             <span>Clientes de asesor
               <b className="text-ink-0 tabular ml-1">{s.cliente_de_asesor ?? 0}</b></span>

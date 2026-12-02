@@ -96,7 +96,8 @@ export function mapMeToUser(me) {
     // "4 brokers y 312 movimientos" — el resumen que el muro muestra para
     // dejar claro que no se perdió nada. null cuando no hay nada que contar.
     pausa_resumen:   me.pausa_resumen || null,
-    // 'prueba_terminada' | 'prueba_usada' — ver el porqué en /api/auth/me.
+    // 'plan_terminado' | 'prueba_terminada' | 'prueba_usada' — ver el porqué
+    // en `motivo_de_pausa` (backend/main.py).
     pausa_motivo:    me.pausa_motivo || null,
     // Cuenta nueva que todavía no subió y confirmó un archivo de su broker: no
     // ve Rendi hasta hacerlo (la bienvenida obligatoria). Lo decide el
