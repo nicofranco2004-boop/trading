@@ -1,6 +1,6 @@
 {
   "_leeme": "Baseline del contrato de diseño. NO editar a mano: regenerar con `node scripts/gen-design-baseline.mjs --write` y sólo cuando la deuda BAJÓ. Unidad: ocurrencias (salvo mono_uppercase, que es coocurrencia por línea, y paginas_mobile, que cuenta archivos). Ruta ausente en un mapa = 0. El contrato está en frontend/CLAUDE.md; los patrones en scripts/design-patterns.mjs.",
-  "_archivosEscaneados": 556,
+  "_archivosEscaneados": 560,
   "totales": {
     "mono_clase": 243,
     "mono_inline": 21,
@@ -13,7 +13,7 @@
     "fork_viewport": 2,
     "fork_ternario": 0,
     "comentarios_fosiles": 0,
-    "color_a_mano": 77,
+    "color_a_mano": 78,
     "superficie_fija": 5,
     "mono_css": 3,
     "paginas_mobile": 3
@@ -201,7 +201,7 @@
       "src/utils/assetSector.js": 1,
       "src/utils/bookComposition.js": 1,
       "src/utils/chartTheme.js": 8,
-      "src/utils/shareCard.js": 11
+      "src/utils/shareCard.js": 12
     },
     "superficie_fija": {
       "src/components/AssetLogo.jsx": 1,

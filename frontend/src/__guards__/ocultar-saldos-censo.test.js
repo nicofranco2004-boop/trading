@@ -91,6 +91,7 @@ export const SIN_OJITO = {
   'hooks/useDiario.js': 'sólo /tecnico/en-fechas: tendencias de precios',
   'hooks/useVelaDeHoy.js': 'sólo /tecnico/{activo}/hoy: la vela de hoy del mercado, igual para todos',
   'components/asset/ResumenMervalle.jsx': 'sólo POST /tecnico/{activo}/resumen: el resumen del activo, el mismo para todos (no lleva nada tuyo)',
+  'components/asset/CompartirGrafico.jsx': 'sólo GET /advisor/profile: la marca del asesor (nombre, matrícula, logo) para la imagen del gráfico, sin montos',
   'hooks/useLotesDeLaCuenta.js': 'tus lotes para Comparar → Precio y «Una cartera»: qué serie mira cada activo (la marca de BYMA) y la fecha de tu primera compra; no dibuja nada',
   'utils/instalarApp.js': 'sólo marca un paso de «primeros pasos»',
   'components/mobile/InsightDelDiaHero.jsx': 'textos de comportamiento, sin montos',

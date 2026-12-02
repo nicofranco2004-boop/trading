@@ -58207,13 +58207,24 @@ class AdvisorProfileIn(BaseModel):
         return v
 
 
-def _advisor_branding(conn, uid: int) -> dict:
+def _advisor_marca_cargada(conn, uid: int) -> Optional[dict]:
+    """La marca que el asesor cargó en «Tu marca» (nombre, matrícula, logo), o
+    None si no cargó nada. La regla de «cargada» vive sólo acá: la usan el
+    informe (`_advisor_branding`, con su respaldo) y la imagen del gráfico, que
+    sin marca cargada sale con la de Rendi (GET /api/advisor/profile)."""
     row = conn.execute(
         "SELECT display_name, cnv_matricula, logo_data FROM advisor_profile WHERE advisor_uid=?",
         (uid,)).fetchone()
     if row and (row["display_name"] or row["cnv_matricula"] or row["logo_data"]):
         return {"name": row["display_name"], "matricula": row["cnv_matricula"],
                 "logo": row["logo_data"]}
+    return None
+
+
+def _advisor_branding(conn, uid: int) -> dict:
+    cargada = _advisor_marca_cargada(conn, uid)
+    if cargada:
+        return cargada
     # Sin perfil configurado: SOLO users.name — jamás el localpart del email
     # (esto termina en una página pública sin auth; audit).
     u = conn.execute("SELECT name FROM users WHERE id=?", (uid,)).fetchone()
@@ -58512,10 +58523,15 @@ def _report_wa_text(p: dict, url: str) -> str:
 
 @app.get("/api/advisor/profile")
 def advisor_get_profile(uid: int = Depends(get_current_user)):
+    """La marca del asesor. `cargada`: si la cargó él en «Tu marca». Sin eso,
+    `name` es el respaldo del informe (su nombre de cuenta o «Tu asesor») y la
+    imagen del gráfico sale con la marca de Rendi. El prefijo /api/advisor está
+    exento del contexto de cliente: adentro de un cliente es la del asesor."""
     conn = get_db()
     try:
         _require_advisor(conn, uid)
-        return _advisor_branding(conn, uid)
+        cargada = _advisor_marca_cargada(conn, uid)
+        return {**(cargada or _advisor_branding(conn, uid)), "cargada": cargada is not None}
     finally:
         conn.close()
 

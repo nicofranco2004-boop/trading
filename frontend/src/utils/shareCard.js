@@ -14,9 +14,12 @@
 //   specDeDistribucion(args)         → spec para una torta de distribución
 //   specDeRendimiento(args)          → spec para "Cartera vs benchmark"
 //   (el del gráfico técnico de la ficha lo arma utils/imagenGrafico.js)
+//   marcaParaLaImagen(perfil)        → la marca del asesor para ese spec (`spec.marca`), o null
 //
 // Todas las tarjetas llevan el mismo encabezado de marca: el isotipo violeta,
-// "Rendi" y "rendi.finance" (el dominio real; antes decía RENDI.APP).
+// "Rendi" y "rendi.finance" (el dominio real; antes decía RENDI.APP). La
+// excepción es la del gráfico compartida por un asesor: lleva SU marca (ver
+// «La marca del asesor», más abajo).
 //
 // Spec shape (insight / performance):
 //   {
@@ -73,6 +76,10 @@ const TINTA_PORCION = oscurecer(VIOLETA, 0.22)
 
 const LOGO_SRC = '/brand/rendi-mark-violet.png'
 const DOMINIO = 'rendi.finance'
+// El recuadro detrás del logo de un asesor (pintarMarcaDelAsesor): blanco de
+// verdad, el «fondo detrás del logo de una empresa» de R8. Un logo con fondo
+// propio blanco (un JPG) se funde en él.
+const BLANCO_LOGO = '#FFFFFF'
 
 // Lo que no es una porción "de verdad": va al final y no puede ser el titular.
 const PORCION_RESIDUAL = new Set(['__otros__', '__resto__', 'otro', 'sin_dato'])
@@ -89,7 +96,12 @@ export async function renderShareCard(spec) {
   // CRÍTICO: document.fonts.ready puede no resolver nunca en algunos browsers,
   // así que usamos Promise.race con timeout corto. Si no carga la fuente web,
   // Canvas cae al fallback del sistema (system-ui) — preferimos eso a un hang.
-  const [, logo] = await Promise.all([ensureFontsReady(), cargarLogo()])
+  // La marca del asesor (y su logo) también se espera antes de pintar. Por
+  // ahora la recibe SÓLO la imagen del gráfico: las demás tarjetas no tienen el
+  // pie con «Hecho con Rendi · rendi.finance» que la acompaña.
+  const [, logo, marca] = await Promise.all([
+    ensureFontsReady(), cargarLogo(), prepararMarca(spec.kind === 'grafico' ? spec.marca : null),
+  ])
 
   const canvas = document.createElement('canvas')
   canvas.width = W
@@ -122,8 +134,8 @@ export async function renderShareCard(spec) {
   }
   if (spec.kind === 'grafico') {
     pintarFondo(ctx, VIOLETA)
-    pintarEncabezado(ctx, logo)
-    pintarGrafico(ctx, spec)
+    const finEncabezado = pintarEncabezado(ctx, logo, marca)
+    pintarGrafico(ctx, conFirmaDeRendi(spec, marca), finEncabezado)
     return canvas
   }
 
@@ -693,7 +705,10 @@ function pintarFondo(ctx, accent) {
 
 // Isotipo + "Rendi" a la izquierda, el dominio a la derecha. Si el logo no
 // cargó (offline, timeout), queda la palabra sola: peor sin imagen que colgado.
-function pintarEncabezado(ctx, logo) {
+// Con `marca` (la de un asesor, ya preparada por prepararMarca) va la suya en
+// lugar de la de Rendi. Devuelve el `y` donde termina el encabezado.
+function pintarEncabezado(ctx, logo, marca = null) {
+  if (marca) return pintarMarcaDelAsesor(ctx, marca)
   const alto = 44
   ctx.textBaseline = 'middle'
   let x = PAD
@@ -712,6 +727,125 @@ function pintarEncabezado(ctx, logo) {
   ctx.fillText(DOMINIO, W - PAD, PAD + alto / 2 + 1)
   ctx.textAlign = 'left'
   ctx.textBaseline = 'top'
+  return PAD + alto
+}
+
+// ── La marca del asesor ──────────────────────────────────────────────────
+// Un asesor (plan Asesor) que comparte el gráfico lo manda con SU marca: su
+// logo, su nombre y su matrícula arriba, como en el encabezado del informe
+// (ReportPublic.jsx). Rendi queda chiquito en el pie («Hecho con Rendi el … ·
+// rendi.finance»). La marca la pone CompartirGrafico.jsx en `spec.marca`, de
+// GET /api/advisor/profile, y SÓLO si el asesor la cargó en «Tu marca»: sin
+// eso, la imagen sale con la de Rendi. Es la del asesor también cuando está
+// adentro de un cliente. No es nada de la cartera de nadie.
+
+const ALTO_MARCA = 56
+const AIRE_LOGO = 8
+const ANCHO_MAX_LOGO = 300
+const MATRICULA = (m) => `Idóneo registrado CNV · Mat. N° ${m}`
+
+/** De la respuesta de GET /api/advisor/profile a la marca de la imagen; null
+ * si el asesor no la cargó (o no hay nada que mostrar). Sólo un logo raster en
+ * data: (lo que acepta el servidor), nunca una dirección de afuera. */
+export function marcaParaLaImagen(perfil) {
+  if (!perfil?.cargada) return null
+  const nombre = String(perfil.name || '').trim()
+  const matricula = String(perfil.matricula || '').trim()
+  const logo = /^data:image\/(png|jpeg|webp);base64,/.test(String(perfil.logo || '')) ? perfil.logo : null
+  if (!nombre && !matricula && !logo) return null
+  return { nombre, matricula, logo }
+}
+
+// La marca lista para pintar: el logo ya cargado (con tope de espera, como las
+// letras) y si va sobre el recuadro claro. Si el logo no carga, queda el nombre.
+async function prepararMarca(marca) {
+  if (!marca) return null
+  const imagen = marca.logo ? await conTope(imagenDe(marca.logo), 1500) : null
+  if (!imagen && !marca.nombre && !marca.matricula) return null
+  return { nombre: marca.nombre, matricula: marca.matricula, imagen,
+    recuadro: imagen ? vaSobreRecuadroClaro(pixelesDe(imagen)) : false }
+}
+
+// El canvas es oscuro siempre (R8, excepción 3): un logo oscuro sobre él no se
+// ve. Por eso el logo va sobre un recuadro blanco —como en «Tu marca» y en el
+// informe, que es papel claro—, salvo que sea de tinta CLARA sobre fondo
+// transparente (un logo blanco), que en el recuadro desaparecería: ése va
+// directo sobre el fondo oscuro. Un logo con fondo propio (un JPG) va en el
+// recuadro, que lo enmarca. `pixeles`: RGBA, como getImageData().data.
+export function vaSobreRecuadroClaro(pixeles) {
+  if (!pixeles?.length) return true
+  let transparentes = 0, oscuros = 0, claros = 0
+  for (let i = 0; i < pixeles.length; i += 4) {
+    if (pixeles[i + 3] < 128) { transparentes++; continue }
+    const l = luminancia(pixeles[i], pixeles[i + 1], pixeles[i + 2])
+    // Menos de 0,08 se pierde sobre el fondo (contraste < 2,3:1); más de 0,4,
+    // sobre el blanco (igual).
+    if (l < 0.08) oscuros++
+    else if (l > 0.4) claros++
+  }
+  if (transparentes < (pixeles.length / 4) * 0.05) return true
+  return claros <= oscuros
+}
+
+// Luminancia relativa (la de WCAG) de un color sRGB de 0 a 255.
+function luminancia(r, g, b) {
+  const lin = (v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+// Los pixeles del logo, achicado (alcanza para saber de qué color es la tinta).
+// Un logo data: no ensucia el canvas, así que getImageData se puede leer.
+function pixelesDe(img) {
+  try {
+    const lado = 48
+    const c = document.createElement('canvas')
+    c.width = lado
+    c.height = lado
+    const g = c.getContext('2d')
+    g.drawImage(img, 0, 0, lado, lado)
+    return g.getImageData(0, 0, lado, lado).data
+  } catch {
+    return null
+  }
+}
+
+function pintarMarcaDelAsesor(ctx, marca) {
+  let x = PAD
+  const img = marca.imagen
+  if (img) {
+    const prop = img.naturalWidth / img.naturalHeight || 1
+    const aire = marca.recuadro ? AIRE_LOGO : 0
+    const altoMax = ALTO_MARCA - 2 * aire
+    const ancho = Math.min(altoMax * prop, ANCHO_MAX_LOGO - 2 * aire)
+    const alto = ancho / prop
+    if (marca.recuadro) {
+      ctx.fillStyle = BLANCO_LOGO
+      roundRect(ctx, x, PAD, ancho + 2 * aire, ALTO_MARCA, 12)
+      ctx.fill()
+    }
+    ctx.drawImage(img, x + aire, PAD + (ALTO_MARCA - alto) / 2, ancho, alto)
+    x += ancho + 2 * aire + 20
+  }
+  const disponible = W - PAD - x
+  const renglones = [
+    marca.nombre && { texto: marca.nombre, peso: 600, tam: 30, tinta: INK_0 },
+    marca.matricula && { texto: MATRICULA(marca.matricula), peso: 500, tam: 20, tinta: INK_2 },
+  ].filter(Boolean)
+  ctx.textBaseline = 'middle'
+  const centros = renglones.length > 1 ? [PAD + 17, PAD + 44] : [PAD + ALTO_MARCA / 2]
+  renglones.forEach((r, k) => {
+    ctx.fillStyle = r.tinta
+    ajustarFuente(ctx, r.texto, disponible, r.tam, r.peso, Math.round(r.tam * 0.7))
+    ctx.fillText(truncateToWidth(ctx, r.texto, disponible), x, centros[k])
+  })
+  ctx.textBaseline = 'top'
+  return PAD + ALTO_MARCA
+}
+
+// Con la marca del asesor, el dominio de Rendi pasa del encabezado al pie.
+function conFirmaDeRendi(spec, marca) {
+  if (!marca || !spec.date) return spec
+  return { ...spec, date: `${spec.date} · ${DOMINIO}` }
 }
 
 // Eyebrow violeta + titular. Devuelve el `y` donde sigue el contenido.
@@ -1368,7 +1502,8 @@ function coloresDelSpec(spec) {
   return (c, defecto = INK_2) => (c ? mapa.get(c) || c : defecto)
 }
 
-function pintarGrafico(ctx, spec) {
+// `finEncabezado`: dónde termina el encabezado (el del asesor es más alto que el de Rendi).
+function pintarGrafico(ctx, spec, finEncabezado = PAD + 44) {
   const color = coloresDelSpec(spec)
   const x0 = PAD
   const x1 = W - PAD - COLUMNA_PRECIOS
@@ -1377,7 +1512,7 @@ function pintarGrafico(ctx, spec) {
   ctx.textAlign = 'left'
 
   // ── Arriba: el activo y su precio; el período y cuánto se movió ───────
-  let y = PAD + 44 + 40
+  let y = finEncabezado + 40
   ctx.fillStyle = INK_0
   ctx.textAlign = 'right'
   ctx.font = `600 48px ${FONT_SANS}`
@@ -1831,15 +1966,26 @@ let logoPromesa = null
 function cargarLogo() {
   if (typeof Image === 'undefined') return Promise.resolve(null)
   if (!logoPromesa) {
-    logoPromesa = new Promise((resolve) => {
-      const img = new Image()
-      img.onload = () => resolve(img)
-      img.onerror = () => { logoPromesa = null; resolve(null) }
-      img.src = LOGO_SRC
-    })
+    logoPromesa = imagenDe(LOGO_SRC).then((img) => { if (!img) logoPromesa = null; return img })
   }
-  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 1500))
-  return Promise.race([logoPromesa, timeout])
+  return conTope(logoPromesa, 1500)
+}
+
+// Una imagen ya cargada, o null si no se pudo (el isotipo, el logo del asesor).
+function imagenDe(src) {
+  if (typeof Image === 'undefined' || !src) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => resolve(img.naturalWidth > 0 ? img : null)
+    img.onerror = () => resolve(null)
+    img.src = src
+  })
+}
+
+// La promesa, o null si tarda más de `ms`: peor sin imagen que colgado.
+// También la usa CompartirGrafico para no esperar sin fin la marca del asesor.
+export function conTope(promesa, ms) {
+  return Promise.race([promesa, new Promise((resolve) => setTimeout(() => resolve(null), ms))])
 }
 
 // ── Helpers internos ──────────────────────────────────────────────────────
@@ -1917,6 +2063,8 @@ async function ensureFontsReady() {
       `600 16px Geist`, `600 13px Geist`, `700 18px Geist`, `700 15px Geist`,
       // La del gráfico técnico (imagenGrafico.js).
       `20px Geist`, `600 20px Geist`, `600 48px Geist`, `600 22px Geist`,
+      // La marca del asesor (pintarMarcaDelAsesor): su nombre y su matrícula.
+      `600 30px Geist`, `500 20px Geist`,
       `12px "JetBrains Mono"`, `13px "JetBrains Mono"`, `14px "JetBrains Mono"`,
     ]
     const loads = SIZES.map((spec) => {
