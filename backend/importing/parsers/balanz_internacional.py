@@ -38,7 +38,7 @@ from ..caminos import camino
 # Reusamos los helpers PUROS del parser local (mismo formato de columnas) sin tocarlo.
 from .balanz_movimientos import (
     _norm_header, _norm_ccy, _num, _resolve_columns, _REQUIRED, _is_tax,
-    transferencia_externa,
+    transferencia_externa, es_cargo_de_la_cuenta,
 )
 
 BROKER = "Balanz Internacional"
@@ -96,7 +96,7 @@ def _classify_desc(desc_norm: str) -> str:
         return "deposito"
     if d.startswith("comprobante de pago"):
         return "retiro"
-    if d.startswith("cargo por descubierto") or d.startswith("debito de aranceles"):
+    if es_cargo_de_la_cuenta(d):
         return "fee"
     # Ingresos por título (entra) / retención (sale): cupón, dividendo, amortización
     # (devuelve capital → baja nominal), intereses, prima/rescate de bono.

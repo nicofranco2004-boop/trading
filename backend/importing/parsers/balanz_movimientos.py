@@ -125,6 +125,26 @@ def _resolve_columns(headers: List[str]) -> Dict[str, Optional[str]]:
     return resolved
 
 
+# Cargos de la cuenta que Balanz cobra como fila propia (plata que SALE):
+#   • «Cargo por descubierto»: el interés por los días que el saldo en pesos quedó
+#     NEGATIVO (se compró antes de que entrara la plata).
+#   • «Débito de aranceles por acreencias»: el arancel por cobrar cupones/dividendos.
+# Balanz no los escribe siempre igual. Un export real de 2025 decía «Cargo por
+# Descubierto del 30/09/2025»; uno de diciembre de 2026 dice «Cargos por
+# descubierto 24-08-2026», en PLURAL, y con el texto exacto esas filas se
+# omitían. Por eso la `s` es opcional en las dos palabras que la pueden llevar.
+# Lo usan los DOS lectores de Balanz (local e internacional): antes cada uno
+# tenía su propia copia de esta lista, y una variante nueva había que
+# acordarse de agregarla dos veces.
+_CARGO_DE_LA_CUENTA = re.compile(r"(cargos? por descubierto|debitos? de aranceles)")
+
+
+def es_cargo_de_la_cuenta(desc_norm: str) -> bool:
+    """¿La descripción (ya normalizada: minúscula, sin tildes) es un cargo de la
+    cuenta —descubierto o aranceles— que va como comisión?"""
+    return bool(_CARGO_DE_LA_CUENTA.match(desc_norm or ""))
+
+
 # Descripciones que NO crean posición y se mapean por significado (el resto cae
 # al default por signo de Importe). Match por substring sobre la desc normalizada.
 def _classify_desc(desc_norm: str) -> str:
@@ -160,9 +180,7 @@ def _classify_desc(desc_norm: str) -> str:
         return "deposito"
     if d.startswith("comprobante de pago"):
         return "retiro"
-    # Comisiones / aranceles que salen como fila propia (cash que SALE). "Débito de
-    # Aranceles por Acreencias" (arancel por cobrar cupones/dividendos) entra acá.
-    if d.startswith("cargo por descubierto") or d.startswith("debito de aranceles"):
+    if es_cargo_de_la_cuenta(d):
         return "fee"
     # Ingresos por título (entra) o retención (sale): cupón, dividendo en efectivo,
     # amortización, intereses devengados, prima por rescate, rescate (cash de un
