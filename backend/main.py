@@ -58163,9 +58163,156 @@ def _advisor_branding(conn, uid: int) -> dict:
             "matricula": None, "logo": None}
 
 
+# ─── Informe v2 (dic 2026): composición y S&P 500 ───────────────────────────
+# El informe del asesor quedó atrás del reporte en PDF del usuario común
+# (Análisis → Diagnóstico, 27/10). La v2 suma las tortas de composición y el
+# S&P 500 del mismo período. Un informe ya mandado (v1) NO se regenera: está
+# congelado y `ReportPublic` lo sigue dibujando como era.
+
+_MONEDA_DE_LA_CUENTA = {"ARS": "Pesos", "USD": "Dólares", "USDT": "USDT"}
+
+
+def _cuentas_del_cliente(conn, uid: int) -> dict:
+    """{nombre de broker: (cuenta, moneda de ese broker)}.
+
+    La CUENTA es el padre del par: «Cocos» y «Cocos · USD» son una cuenta, no
+    dos (el «· USD» lo crea `_ensure_usd_sibling` y el usuario nunca lo pidió).
+    Es la regla de `groupBrokersIntoAccounts` (frontend) y `count_broker_accounts`
+    (ai/plan.py): un hijo cuyo padre ya no existe es una cuenta propia."""
+    filas = [dict(r) for r in conn.execute(
+        "SELECT id, name, currency, parent_broker_id FROM brokers WHERE user_id=?",
+        (uid,)).fetchall()]
+    por_id = {f["id"]: f for f in filas}
+    out = {}
+    for f in filas:
+        padre = por_id.get(f["parent_broker_id"]) if f["parent_broker_id"] is not None else None
+        out[f["name"]] = ((padre or f)["name"], (f["currency"] or "").upper())
+    return out
+
+
+def _composicion_del_informe(conn, client_uid: int, valued: list, sin_precio: int,
+                             tc_mep: float):
+    """Las tres tortas del informe —por tipo de activo, por moneda y por cuenta—
+    sobre lo que el cliente tiene HOY: las tenencias valuadas a mercado (las
+    MISMAS filas que arman "Principales tenencias") más el efectivo.
+
+    Nada se calcula por segunda vez:
+      · la valuación es la de `_advisor_positions_valued` (una fila por lote);
+      · el efectivo, el de `_advisor_cash_usd` (pesos al MEP, como el libro);
+      · la clase de activo, la de los grupos del asesor
+        (`advisor_groups.clase_de_tenencia`): "20 % en acciones argentinas" en
+        el informe es el mismo 20 % con el que el cliente entra al grupo.
+
+    "Moneda" es la de la CUENTA donde está cada cosa: un CEDEAR comprado en
+    pesos cuenta en pesos (se compra y se vende en pesos), el mismo CEDEAR en la
+    sub-cuenta «· USD», en dólares. El papel lo aclara.
+
+    Los plazos fijos NO entran, a propósito: tampoco están en la foto nocturna
+    de la que sale el valor de la cartera que encabeza el informe, y las tortas
+    tienen que repartir esa misma cartera, no otra.
+
+    Las tenencias sin cotización tampoco entran (sin precio no hay peso que
+    dibujar); `sin_precio` viaja para que el papel lo diga.
+
+    Devuelve {tipo, moneda, cuenta, sin_precio} — cada torta una lista de
+    {key, label, value_usd, pct} de mayor a menor — o None si no hay nada que
+    repartir. Agrupar las porciones chicas en "Otros" es cosa de quien dibuja
+    (`agruparPorciones`, la única definición de qué porciones tiene una torta)."""
+    import advisor_groups as _ag
+    cuentas = _cuentas_del_cliente(conn, client_uid)
+    efectivo, _huerfanos = _advisor_cash_usd(conn, [client_uid], tc_mep)
+    tortas = {"tipo": {}, "moneda": {}, "cuenta": {}}
+
+    def _sumar(torta, key, label, valor):
+        p = tortas[torta].setdefault(key, {"key": key, "label": label, "value_usd": 0.0})
+        p["value_usd"] += valor
+
+    for v in valued:
+        valor = float(v.get("value_usd") or 0)
+        if valor <= 0:
+            continue
+        cuenta, moneda = cuentas.get(v["broker"], (v["broker"], ""))
+        clase = _ag.clase_de_tenencia((v["asset"] or "").upper(), v.get("asset_type"),
+                                      v["broker"], moneda)
+        _sumar("tipo", clase, _ag.CLASS_TITLE.get(clase, _ag.CLASS_TITLE["otro"]), valor)
+        _sumar("moneda", moneda or "otra", _MONEDA_DE_LA_CUENTA.get(moneda, moneda or "Otra"), valor)
+        _sumar("cuenta", cuenta, cuenta, valor)
+    for c in efectivo:
+        valor = float(c.get("value_usd") or 0)
+        if valor <= 0:
+            continue
+        cuenta, _m = cuentas.get(c["broker"], (c["broker"], ""))
+        moneda = c.get("currency") or ""
+        _sumar("tipo", "efectivo", "Efectivo", valor)
+        _sumar("moneda", moneda or "otra", _MONEDA_DE_LA_CUENTA.get(moneda, moneda or "Otra"), valor)
+        _sumar("cuenta", cuenta, cuenta, valor)
+
+    total = sum(p["value_usd"] for p in tortas["tipo"].values())
+    if total <= 0:
+        return None
+    out = {"sin_precio": int(sin_precio or 0)}
+    for nombre, porciones in tortas.items():
+        out[nombre] = [
+            {"key": p["key"], "label": p["label"], "value_usd": round(p["value_usd"]),
+             "pct": round(p["value_usd"] / total * 100, 1)}
+            for p in sorted(porciones.values(), key=lambda p: -p["value_usd"])
+        ]
+    return out
+
+
+# Cuántos días puede tener el último cierre del índice antes de una punta de la
+# ventana. Un fin de semana largo con feriado son 4-5; más que una semana ya no es
+# "el cierre de ese día", es un caché viejo (el mismo techo que price_history).
+_SP500_CIERRE_MAX_DIAS = 7
+
+
+def _sp500_del_periodo(bench, desde, hasta):
+    """El % del S&P 500 (en dólares) entre las MISMAS dos fechas que mide la
+    cartera, o None = "sin dato".
+
+    La cuenta es la de Reportes (`reporting.builder.benchmark_entre_fechas`, con
+    el ancla de `performance.benchmark_recortado`), sobre la serie DIARIA: una
+    ventana de un mes que arranca el 14 no se puede medir con cierres mensuales
+    sin inventar medio mes. Sin la diaria no se publica — y no se cae a la
+    mensual: para un informe de un mes, esa caída es justamente el número
+    inventado.
+
+    Y la diaria tiene que tener un cierre CERCA de las dos puntas: el primitivo
+    arrastra el último cierre conocido sin techo, así que con el caché del índice
+    viejo de dos semanas publicaría un período que el índice no cubrió."""
+    if not bench or not desde or not hasta:
+        return None
+    desde, hasta = str(desde)[:10], str(hasta)[:10]
+    if desde >= hasta:
+        return None
+    diaria = {k: v for k, v in (bench.get("sp500_d") or {}).items() if v}
+    if not diaria:
+        return None
+    import bisect
+    claves = sorted(diaria)
+
+    def _hay_cierre_cerca(f):
+        i = bisect.bisect_right(claves, f)
+        if i == 0:
+            return False
+        try:
+            return (date.fromisoformat(f) - date.fromisoformat(claves[i - 1][:10])).days \
+                <= _SP500_CIERRE_MAX_DIAS
+        except ValueError:
+            return False
+
+    if not (_hay_cierre_cerca(desde) and _hay_cierre_cerca(hasta)):
+        return None
+    import twr as _twr
+    from reporting.builder import benchmark_entre_fechas
+    pct = benchmark_entre_fechas({"sp500_d": diaria}, desde, hasta, "sp500",
+                                 moneda=_twr.MONEDA_USD)
+    return round(pct, 2) if pct is not None else None
+
+
 def _advisor_report_payload(conn, advisor_uid: int, client_uid: int, label: str,
                             start: str, end: str, note, branding: dict,
-                            tc_blue: float, tc_mep: float) -> dict:
+                            tc_blue: float, tc_mep: float, bench: dict = None) -> dict:
     """Arma el contenido del informe de UN cliente. Toda la matemática reusa
     lo existente: snapshots (MtM sellado) para valor/mercado-vs-aportes —
     la MISMA descomposición del hero y de BookEvolution — y el motor
@@ -58285,9 +58432,16 @@ def _advisor_report_payload(conn, advisor_uid: int, client_uid: int, label: str,
     # generación. La VALUACIÓN de tenencias sigue con el tc_mep del día (los
     # precios de read_last_prices son de hoy — mezclar sería peor).
     tc_mep_display = float(fx1["mep"]) if fx1 and fx1["mep"] else tc_mep
+    # S&P 500 en la MISMA ventana que el MEP y que la cartera (base → dato).
+    # `bench` lo baja una sola vez el endpoint para todo el lote.
+    sp500_pct = _sp500_del_periodo(bench, fx_start_date, fx_end_date)
 
     # Tenencias HOY (top 6) — misma valuación y denominador que el contexto IA.
     valued, _sk = _advisor_positions_valued(conn, [client_uid], tc_blue, tc_mep)
+    # Las tortas salen de estas MISMAS filas, antes de que el respaldo a costo
+    # de abajo las reemplace: a costo no se reparte (ver el else).
+    composicion = (_composicion_del_informe(conn, client_uid, valued, _sk, tc_mep)
+                   if valued else None)
     holdings_basis = "market"
     if not valued:
         # Sin cotizaciones cacheadas (activo raro / cache frío) el informe
@@ -58387,7 +58541,9 @@ def _advisor_report_payload(conn, advisor_uid: int, client_uid: int, label: str,
         series = keep
 
     return {
-        "v": 1,
+        # v2 = v1 + `sp500_pct`, `ventana_referencias` y `composicion`. Un
+        # informe v1 ya mandado no los trae y se sigue dibujando como era.
+        "v": 2,
         "branding": branding,
         "client_label": label,
         "period": {"start": start, "end": end},
@@ -58401,6 +58557,14 @@ def _advisor_report_payload(conn, advisor_uid: int, client_uid: int, label: str,
         "medicion_dudosa_texto": (_twr.MOTIVO_TEXTO.get("medicion_dudosa")
                                   if base_note == "dudosa" else None),
         "mep_var_pct": mep_var_pct,
+        # S&P 500 en dólares, mismas fechas que el MEP y la cartera. Es una
+        # referencia, no un rival: el papel no declara quién ganó (la v1 lo sacó
+        # porque comparaba un % en dólares contra uno en pesos). None = sin dato.
+        "sp500_pct": sp500_pct,
+        "ventana_referencias": {"desde": fx_start_date, "hasta": fx_end_date},
+        # Tortas por tipo / moneda / cuenta (ver `_composicion_del_informe`),
+        # valuadas HOY como las tenencias (`holdings_as_of`). None a costo.
+        "composicion": composicion,
         "tc_mep": tc_mep_display,
         "series": series,
         "holdings": holdings,
@@ -58447,7 +58611,13 @@ def _report_wa_text(p: dict, url: str) -> str:
         lines.append(f"El mercado {signo} US$ {_fmt_ar(abs(mu))}{extra} y {flujo}.")
     if p.get("holdings") and p["holdings"][0].get("weight_pct") is not None:
         h = p["holdings"][0]
-        lines.append(f"Tu posición principal es {h['asset']} ({h['weight_pct']}% de la cartera).")
+        # 'FCI:FIMA-PREMIUM-A' → 'FIMA-PREMIUM-A': el prefijo es el símbolo interno
+        # del catálogo, el cliente no lo reconoce (mismo corte que el papel,
+        # `displayTicker` en frontend/src/utils/porciones.js).
+        activo = str(h["asset"] or "")
+        if activo.upper().startswith("FCI:"):
+            activo = activo[4:]
+        lines.append(f"Tu posición principal es {activo} ({h['weight_pct']}% de la cartera).")
     lines.append(f"Informe completo: {url}")
     return "\n".join(lines)
 
@@ -58519,6 +58689,16 @@ def advisor_reports_generate(data: AdvisorReportIn, request: Request,
         targets = (data.client_uids if data.client_uids else list(links))
         branding = _advisor_branding(conn, uid)
         tc_blue, tc_mep = _advisor_book_fx(conn)
+        # El S&P 500 se pide UNA vez para todo el lote, con el mismo helper que
+        # Reportes (`_bench_para_reportes`: caché de /api/benchmarks y, frío, la
+        # bajada con la conexión suelta). Esperar está bien: el informe se
+        # CONGELA, así que un "sin dato" por no esperar quedaría para siempre en
+        # lo que recibe el cliente. Si la red falla, cada informe dice "sin dato".
+        try:
+            bench = _bench_para_reportes()
+        except Exception as ex:
+            log.warning("informe del asesor: sin S&P 500 (%s)", ex)
+            bench = None
 
         out, skipped = [], []
         for cid in targets[:200]:
@@ -58528,7 +58708,7 @@ def advisor_reports_generate(data: AdvisorReportIn, request: Request,
                 continue
             payload = _advisor_report_payload(
                 conn, uid, cid, label, data.period_start, data.period_end,
-                data.note, branding, tc_blue, tc_mep)
+                data.note, branding, tc_blue, tc_mep, bench=bench)
             token = _gen_reset_token()[:22]
             url = f"{_frontend_url()}/i/{token}"
             wa = _report_wa_text(payload, url)
@@ -60151,7 +60331,9 @@ def _advisor_cash_usd(conn, ids: list, tc_mep: float):
     un broker ARS va al MEP, el de cualquier otro (incluido el sub-broker
     "· USD" de un padre argentino) ya está en dólares.
 
-    Devuelve (rows, orphan_count): rows = [{client_uid, asset, value_usd}].
+    Devuelve (rows, orphan_count): rows = [{client_uid, asset, broker, currency,
+    value_usd}]. `broker` y `currency` (la moneda de la cuenta) los usa la torta
+    por cuenta y por moneda del informe del período; la torta del libro no los mira.
     """
     if not ids:
         return [], 0
@@ -60174,6 +60356,8 @@ def _advisor_cash_usd(conn, ids: list, tc_mep: float):
         rows.append({
             "client_uid": r["user_id"],
             "asset": (r["asset"] or "USD"),
+            "broker": r["broker"],
+            "currency": (r["ccy"] or "").upper(),
             "value_usd": v / tc_mep if (r["ccy"] or "").upper() == "ARS" else v,
         })
     return rows, orphan

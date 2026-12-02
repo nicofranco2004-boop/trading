@@ -150,9 +150,11 @@ export const CATEGORIAS = {
     regla: 'R2',
     alcance: 'fuentes',
     nota:
-      'Los 10 viven en pages/ReportPublic.jsx, el informe imprimible que ven los CLIENTES de ' +
+      'Los 2 viven en pages/ReportPublic.jsx, el informe imprimible que ven los CLIENTES de ' +
       'los asesores; usa estilos inline a propósito porque se renderiza fuera del contexto ' +
-      'Tailwind. Congelado para que no se propague — explícitamente NO en el camino de migración.',
+      'Tailwind. Eran 10 copias del mismo rótulo; desde la v2 del informe (dic 2026) son dos ' +
+      'constantes, ROTULO y ROTULO_DATO. Congelado para que no se propague — explícitamente NO ' +
+      'en el camino de migración.',
     contar: (t) => contar(t, /textTransform\s*:\s*['"]uppercase['"]/g),
   },
 

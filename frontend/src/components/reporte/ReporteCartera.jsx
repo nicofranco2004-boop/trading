@@ -14,6 +14,7 @@
 // un gráfico vacío o a medio dibujar.
 
 import { P } from '../../pages/ReportPublic'
+import Torta from './Torta'
 
 const VIOLETA = 'rgb(var(--data-violet))'
 const FUENTE = "'Geist', -apple-system, 'Segoe UI', system-ui, sans-serif"
@@ -223,33 +224,6 @@ function ListaActivos({ titulo, filas, color, vacio }) {
         </div>
       ))}
     </div>
-  )
-}
-
-// La torta: anillo de SVG con las mismas porciones (y colores) que la tabla.
-function Torta({ porciones, tam = 170 }) {
-  const c = tam / 2
-  const R = c - 2
-  const r = R * 0.6
-  const suma = porciones.reduce((s, p) => s + p.pct, 0) || 1
-  const hueco = porciones.length > 1 ? 0.02 : 0
-  let a = -Math.PI / 2
-  const punto = (rad, ang) => `${(c + rad * Math.cos(ang)).toFixed(2)} ${(c + rad * Math.sin(ang)).toFixed(2)}`
-  return (
-    <svg width={tam} height={tam} viewBox={`0 0 ${tam} ${tam}`} style={{ flexShrink: 0 }} aria-hidden="true">
-      {porciones.length === 1 ? (
-        <circle cx={c} cy={c} r={(R + r) / 2} fill="none" stroke={porciones[0].color} strokeWidth={R - r} />
-      ) : porciones.map((p, i) => {
-        const barrido = (p.pct / suma) * Math.PI * 2
-        const desde = a + hueco / 2
-        const hasta = a + barrido - hueco / 2
-        a += barrido
-        if (!(hasta > desde)) return null
-        const grande = hasta - desde > Math.PI ? 1 : 0
-        const dPath = `M ${punto(R, desde)} A ${R} ${R} 0 ${grande} 1 ${punto(R, hasta)} L ${punto(r, hasta)} A ${r} ${r} 0 ${grande} 0 ${punto(r, desde)} Z`
-        return <path key={i} d={dPath} fill={p.color} />
-      })}
-    </svg>
   )
 }
 

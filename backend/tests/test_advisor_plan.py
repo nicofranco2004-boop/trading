@@ -29,6 +29,15 @@ def _new_user(conn, email, tier=None, approved=1):
     return cur.lastrowid
 
 
+def _bench_falso(hoy, dias=90):
+    """Lo que devuelve `main._bench_para_reportes`, con un S&P 500 diario
+    inventado: arranca en 4.000 hace `dias` días y sube 0,1 % por día."""
+    import datetime as _d
+    return {"inflation_ar": {}, "sp500": {},
+            "sp500_d": {(hoy - _d.timedelta(days=dias - i)).isoformat(): round(4000 * 1.001 ** i, 4)
+                        for i in range(dias + 1)}}
+
+
 def _link(conn, advisor_uid, client_uid, link_type="managed",
           permission="read_write", status="active", label="Cliente"):
     conn.execute(
@@ -1747,6 +1756,139 @@ class AdvisorReportsTest(AdvisorBase):
         conn.commit(); conn.close()
         main._rate_store.pop("testclient|report_pub_ip", None)
         main._rate_store.pop(f"testclient|advreport:{self.advisor}", None)
+        # Desde la v2 el lote pide el S&P 500 (`_bench_para_reportes`): acá, una
+        # serie diaria inventada que sube 0,1 % por día, sin salir a Yahoo.
+        from unittest import mock
+        self.bench = _bench_falso(self.today)
+        p = mock.patch.object(main, "_bench_para_reportes", lambda *a, **k: self.bench)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _generar_y_abrir(self, **extra):
+        main._rate_store.pop("testclient|report_pub_ip", None)
+        main._rate_store.pop(f"testclient|advreport:{self.advisor}", None)
+        r = self.http.post("/api/advisor/reports/generate",
+                           json={"period_start": self.start, "period_end": self.end, **extra},
+                           headers=self._hdr(self.advisor))
+        self.assertEqual(r.status_code, 200, r.text)
+        pub = self.http.get(f"/api/reports/public/{r.json()['reports'][0]['token']}")
+        self.assertEqual(pub.status_code, 200, pub.text)
+        return pub.json()["report"]
+
+    # ── v2 (dic 2026): tortas y S&P 500, por el MISMO camino que producción ──
+
+    def test_v2_sp500_en_la_misma_ventana_que_el_mep(self):
+        import datetime as _d
+        p = self._generar_y_abrir()
+        self.assertEqual(p["v"], 2)
+        base = (self.today - _d.timedelta(days=40)).isoformat()
+        dato = (self.today - _d.timedelta(days=1)).isoformat()
+        # Las referencias se miden de la base al dato, como la cartera — no del
+        # 1° al 30 del título.
+        self.assertEqual(p["ventana_referencias"], {"desde": base, "hasta": dato})
+        esperado = (self.bench["sp500_d"][dato] / self.bench["sp500_d"][base] - 1) * 100
+        # El primitivo de Reportes indexa a 6 decimales: 3,97 contra 3,975 exacto.
+        self.assertAlmostEqual(p["sp500_pct"], esperado, delta=0.01)
+        self.assertGreater(p["sp500_pct"], 0)
+
+    def test_v2_sp500_sin_dato_si_el_indice_no_llega_al_periodo(self):
+        import datetime as _d
+        # El caché del índice se quedó 20 días atrás: el primitivo arrastraría el
+        # último cierre y publicaría un período que el índice no cubrió.
+        corte = (self.today - _d.timedelta(days=20)).isoformat()
+        self.bench = {"sp500_d": {k: v for k, v in _bench_falso(self.today)["sp500_d"].items()
+                                  if k <= corte}}
+        p = self._generar_y_abrir()
+        self.assertIsNone(p["sp500_pct"])
+        # El resto del informe sale igual.
+        self.assertEqual(p["ret_pct"], 9.52)
+
+    def test_v2_sp500_sin_dato_si_la_red_falla(self):
+        from unittest import mock
+
+        def _cae(*a, **k):
+            raise RuntimeError("yahoo no contesta")
+        with mock.patch.object(main, "_bench_para_reportes", _cae):
+            p = self._generar_y_abrir()
+        self.assertIsNone(p["sp500_pct"])
+        self.assertEqual(p["value_end_usd"], 1200.0)
+
+    def test_v2_tortas_por_tipo_moneda_y_cuenta(self):
+        conn = main.get_db()
+        cocos = conn.execute("SELECT id FROM brokers WHERE user_id=? AND name='Cocos'",
+                             (self.client_uid,)).fetchone()["id"]
+        # «Cocos · USD» es la pata en dólares de Cocos: UNA cuenta, no dos.
+        conn.execute("INSERT INTO brokers (user_id, name, currency, parent_broker_id) VALUES (?,?,?,?)",
+                     (self.client_uid, "Cocos · USD", "USD", cocos))
+        conn.execute("INSERT INTO brokers (user_id, name, currency) VALUES (?,?,?)",
+                     (self.client_uid, "Schwab", "USD"))
+        for broker, asset, qty, inv, cash, ccy in (
+                ("Schwab", "AAPL", 2, 300, 0, "USD"),          # 2 × US$ 200 = 400
+                ("Cocos", "Pesos", 1, 120000, 1, "ARS"),       # $ 120.000 al MEP 1000 = 120
+                ("Cocos · USD", "USD", 1, 50, 1, "USD")):      # US$ 50
+            conn.execute(
+                """INSERT INTO positions (user_id, broker, asset, quantity, invested, is_cash, currency)
+                   VALUES (?,?,?,?,?,?,?)""", (self.client_uid, broker, asset, qty, inv, cash, ccy))
+        conn.execute(
+            "INSERT INTO asset_last_price (symbol, price, updated_at) "
+            "VALUES (?,?,datetime('now')) ON CONFLICT (symbol) DO UPDATE SET "
+            "price=EXCLUDED.price, updated_at=EXCLUDED.updated_at", ("AAPL", 200.0))
+        conn.commit(); conn.close()
+
+        c = self._generar_y_abrir()["composicion"]
+        porc = lambda torta: {x["key"]: (x["label"], x["value_usd"], x["pct"]) for x in c[torta]}
+        # Total = GGAL 150 + AAPL 400 + efectivo 170 = 720.
+        self.assertEqual(porc("tipo"), {
+            "us_stock": ("Acciones de EE.UU.", 400, 55.6),
+            "efectivo": ("Efectivo", 170, 23.6),
+            "ar_stock": ("Acciones argentinas", 150, 20.8),   # GGAL en Cocos (pesos)
+        })
+        self.assertEqual(porc("moneda"), {
+            "USD": ("Dólares", 450, 62.5),     # AAPL + el efectivo de Cocos · USD
+            "ARS": ("Pesos", 270, 37.5),       # GGAL + el efectivo en pesos
+        })
+        self.assertEqual(porc("cuenta"), {
+            "Schwab": ("Schwab", 400, 55.6),
+            "Cocos": ("Cocos", 320, 44.4),     # las dos patas de Cocos, juntas
+        })
+        self.assertEqual([x["key"] for x in c["tipo"]], ["us_stock", "efectivo", "ar_stock"])
+        self.assertEqual(c["sin_precio"], 0)
+
+    def test_v2_la_torta_por_tipo_es_la_de_los_grupos(self):
+        """La clase de cada tenencia sale de `advisor_groups.clase_de_tenencia`: el
+        % que lee el cliente en el informe es el mismo con el que entra (o no) al
+        grupo "acciones argentinas" de su asesor."""
+        import advisor_groups
+        conn = main.get_db()
+        conn.execute(   # $ 50.000 en pesos al MEP 1000 = US$ 50 al lado de GGAL (150)
+            """INSERT INTO positions (user_id, broker, asset, quantity, invested, is_cash, currency)
+               VALUES (?,?,?,?,?,1,'ARS')""", (self.client_uid, "Cocos", "Pesos", 1, 50000))
+        conn.commit(); conn.close()
+        c = self._generar_y_abrir()["composicion"]
+        conn = main.get_db()
+        try:
+            prof = advisor_groups.client_profiles(conn, self.advisor)[self.client_uid]
+        finally:
+            conn.close()
+        tipo = {x["key"]: x["pct"] for x in c["tipo"]}
+        self.assertEqual(tipo, {"ar_stock": 75.0, "efectivo": 25.0})
+        self.assertEqual(round(prof["class_pct"]["ar_stock"], 1), tipo["ar_stock"])
+        self.assertEqual(round(prof["cash_pct"], 1), tipo["efectivo"])
+
+    def test_whatsapp_sin_el_prefijo_interno_de_los_fondos(self):
+        p = {"client_label": "Laura Gómez", "period": {"start": "2026-11-01", "end": "2026-11-30"},
+             "value_end_usd": 1000.0, "holdings": [{"asset": "FCI:FIMA-PREMIUM-A", "weight_pct": 31}]}
+        txt = main._report_wa_text(p, "https://rendi.finance/i/x")
+        self.assertIn("Tu posición principal es FIMA-PREMIUM-A (31% de la cartera).", txt)
+        self.assertNotIn("FCI:", txt)
+
+    def test_v2_sin_cotizaciones_no_hay_tortas(self):
+        conn = main.get_db()
+        conn.execute("DELETE FROM asset_last_price WHERE symbol='GGAL.BA'")
+        conn.commit(); conn.close()
+        p = self._generar_y_abrir()
+        self.assertEqual(p["holdings_basis"], "cost")
+        self.assertIsNone(p["composicion"])
 
     def test_generar_lote_y_abrir_publico(self):
         r = self.http.post("/api/advisor/reports/generate",

@@ -36,6 +36,12 @@ CLASS_LABEL = {
 }
 MAX_GROUPS = 30
 
+# El mismo rótulo, con mayúscula: para encabezar una porción de torta (el
+# informe del período). Sale de CLASS_LABEL y no de una segunda lista, para que
+# "bonos" en una frase y "Bonos" en la torta no puedan divergir.
+CLASS_TITLE = {k: v[0].upper() + v[1:] for k, v in CLASS_LABEL.items()}
+CLASS_TITLE["otro"] = "Sin clasificar"
+
 
 def classify(asset: str, asset_type: str = None, en_byma: bool = None) -> str:
     """Clase de un activo. El asset_type del importador manda cuando es
@@ -88,6 +94,22 @@ def classify(asset: str, asset_type: str = None, en_byma: bool = None) -> str:
     if base in CEDEAR_TICKERS:
         return "cedear"
     return "otro"
+
+
+def clase_de_tenencia(asset: str, asset_type: str, broker: str, broker_currency: str) -> str:
+    """La clase de UNA tenencia (un lote en un broker), como la cuentan los grupos.
+
+    Es `classify` más la pregunta "¿está en la bolsa argentina?", que sale de
+    dónde está el lote (moneda del broker, sub-cuenta "· USD", tipo CEDEAR) y no
+    del nombre del ticker. Vive acá, en un solo lugar, porque la usan dos: el
+    perfil de cada cliente para los grupos (`client_profiles`) y la torta por
+    tipo del informe del período (`main._advisor_report_payload`). Si cada uno
+    armara su `en_byma`, el informe podría decir "20 % en acciones argentinas"
+    de un cliente que el grupo "acciones argentinas" no encuentra."""
+    from behavioral import _en_bolsa_argentina
+    en_byma = _en_bolsa_argentina({"asset": asset, "asset_type": asset_type,
+                                   "broker": broker, "currency": broker_currency})
+    return classify(asset, asset_type, en_byma)
 
 
 # ─── Persistencia ─────────────────────────────────────────────────────────────
@@ -240,10 +262,7 @@ def client_profiles(conn, uid: int, price_cache: dict = None) -> dict:
         p["assets"].add(asset[:-3] if asset.endswith(".BA") else asset)
         # En qué mercado está: la misma decisión que valúa la posición (moneda
         # del broker, sub-cuenta "· USD" de un broker argentino, tipo CEDEAR).
-        from behavioral import _en_bolsa_argentina
-        en_byma = _en_bolsa_argentina({"asset": asset, "asset_type": r["asset_type"],
-                                       "broker": r["broker"], "currency": r["bc"]})
-        cls = classify(asset, r["asset_type"], en_byma)
+        cls = clase_de_tenencia(asset, r["asset_type"], r["broker"], r["bc"])
         if cls in p["by_class"]:
             p["by_class"][cls] += val
 
