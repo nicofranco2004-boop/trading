@@ -125,6 +125,12 @@ def pata_de_caucion(notas: Optional[str]) -> Optional[Dict[str, str]]:
             "mon": _moneda_caucion(m.group("mon")) or ""}
 
 
+def hay_patas(notas: Iterable[Optional[str]]) -> bool:
+    """¿Alguna de estas notas es una pata de caución? Para no consultar la base
+    en los imports que no traen cauciones (casi todos)."""
+    return any(pata_de_caucion(n) for n in notas)
+
+
 def fila_neta_de_caucion(notas: Optional[str]) -> Optional[str]:
     """'col' / 'tom' si la fila es una de las que emite `netear`; si no, None."""
     m = _NETA.match(_texto(notas))

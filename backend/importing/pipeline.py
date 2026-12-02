@@ -472,7 +472,7 @@ def repeticiones(conn, uid: int, txs, *, counts, anteriores, already_skipped=(),
     huella = (duplicate_row_indices_by_count(counts, txs, set(already_skipped or ()) | ya.indices,
                                              anteriores=anteriores)
               if incluir_huella else set())
-    if incluir_huella:
+    if incluir_huella and _cauciones.hay_patas(getattr(t, "notes", None) for t in txs):
         # Una pata de caución suelta cuyo día ya está NETEADO en Rendi (como un
         # interés): ese día ya está contado entero, la pata es una repetida. La
         # huella no la reconoce porque el día cambió de forma al netearse. Ver
@@ -1228,8 +1228,10 @@ def _run_preview_una_vez(
     # que el usuario YA tiene importados con las patas sueltas no se netean: así
     # el anti-duplicados los reconoce y el interés no entra dos veces. Ver
     # `importing/cauciones.py`.
-    _cauc_patas, _ = _cauciones.en_la_base(conn, uid)
-    parse_result.raw_rows = _cauciones.netear(parse_result.raw_rows, ya_en_patas=_cauc_patas)
+    if _cauciones.hay_patas((r.data or {}).get("notas") for r in parse_result.raw_rows):
+        _cauc_patas, _ = _cauciones.en_la_base(conn, uid)
+        parse_result.raw_rows = _cauciones.netear(parse_result.raw_rows,
+                                                  ya_en_patas=_cauc_patas)
 
     # Normalizar (lo mismo que hace la confirmación con «Estado inicial»)
     normalized, norm_errors = interpretar_filas(conn, uid, parse_result.raw_rows)
