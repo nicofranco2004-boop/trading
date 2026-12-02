@@ -10,7 +10,7 @@
 // en false, el objeto que sale no tiene NINGUNA cifra de plata (ni montos por
 // porción, ni total, ni resultado por activo), sólo porcentajes.
 
-import { agruparPorciones } from '../components/CompositionDonut'
+import { agruparPorciones } from './porciones'
 import { pctConSigno, fechaDeHoy, diferenciaEnPuntos, signoVisible } from './shareCard'
 
 const ticker = (t) => String(t || '').replace(/^FCI:/, '')

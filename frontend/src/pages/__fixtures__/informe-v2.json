@@ -1,0 +1,171 @@
+{
+  "v": 2,
+  "branding": {
+    "name": "Estudio Ejemplo",
+    "matricula": "1234",
+    "logo": null
+  },
+  "client_label": "Cliente de Prueba",
+  "period": {
+    "start": "2026-11-01",
+    "end": "2026-11-30"
+  },
+  "value_end_usd": 48250.4,
+  "market_usd": 1830.55,
+  "flows_usd": 2000.0,
+  "ret_pct": 4.05,
+  "medicion_dudosa": false,
+  "medicion_dudosa_texto": null,
+  "mep_var_pct": 6.12,
+  "tc_mep": 1462.5,
+  "series": [
+    {
+      "date": "2026-10-01",
+      "v": 44419.85,
+      "nd": 40000.0
+    },
+    {
+      "date": "2026-10-08",
+      "v": 45210.1,
+      "nd": 40000.0
+    },
+    {
+      "date": "2026-10-15",
+      "v": 47100.0,
+      "nd": 42000.0
+    },
+    {
+      "date": "2026-10-22",
+      "v": 46880.3,
+      "nd": 42000.0
+    },
+    {
+      "date": "2026-10-31",
+      "v": 48250.4,
+      "nd": 42000.0
+    }
+  ],
+  "holdings": [
+    {
+      "asset": "AAPL",
+      "value_usd": 12000,
+      "weight_pct": 25
+    },
+    {
+      "asset": "FCI:FIMA-PREMIUM-A",
+      "value_usd": 9650,
+      "weight_pct": 20
+    }
+  ],
+  "movements": [
+    {
+      "date": "2026-10-10",
+      "asset": "GGAL",
+      "type": "Compra",
+      "quantity": 100
+    },
+    {
+      "date": "2026-10-20",
+      "asset": "AL30",
+      "type": "Renta",
+      "quantity": null
+    }
+  ],
+  "movements_total": 2,
+  "value_as_of": "2026-11-30",
+  "base_date": "2026-10-31",
+  "base_note": null,
+  "holdings_basis": "market",
+  "holdings_as_of": "2026-12-01",
+  "movers": {
+    "winners": [
+      {
+        "asset": "AAPL",
+        "pnl_usd": 2100
+      }
+    ],
+    "losers": [
+      {
+        "asset": "FCI:FIMA-PREMIUM-A",
+        "pnl_usd": -40
+      }
+    ]
+  },
+  "note": "Buen mes. Hablamos el martes.",
+  "claimed": false,
+  "generated_at": "2026-12-01",
+  "sp500_pct": 2.41,
+  "ventana_referencias": {
+    "desde": "2026-10-31",
+    "hasta": "2026-11-30"
+  },
+  "composicion": {
+    "sin_precio": 1,
+    "tipo": [
+      {
+        "key": "cedear",
+        "label": "CEDEARs",
+        "value_usd": 21000,
+        "pct": 43.5
+      },
+      {
+        "key": "ar_stock",
+        "label": "Acciones argentinas",
+        "value_usd": 9650,
+        "pct": 20.0
+      },
+      {
+        "key": "efectivo",
+        "label": "Efectivo",
+        "value_usd": 9000,
+        "pct": 18.7
+      },
+      {
+        "key": "bond",
+        "label": "Bonos",
+        "value_usd": 7240,
+        "pct": 15.0
+      },
+      {
+        "key": "fund",
+        "label": "Fondos (FCI)",
+        "value_usd": 900,
+        "pct": 1.9
+      },
+      {
+        "key": "otro",
+        "label": "Sin clasificar",
+        "value_usd": 460,
+        "pct": 1.0
+      }
+    ],
+    "moneda": [
+      {
+        "key": "ARS",
+        "label": "Pesos",
+        "value_usd": 30000,
+        "pct": 62.2
+      },
+      {
+        "key": "USD",
+        "label": "Dólares",
+        "value_usd": 18250,
+        "pct": 37.8
+      }
+    ],
+    "cuenta": [
+      {
+        "key": "Cocos",
+        "label": "Cocos",
+        "value_usd": 33000,
+        "pct": 68.4
+      },
+      {
+        "key": "Balanz",
+        "label": "Balanz",
+        "value_usd": 15250,
+        "pct": 31.6
+      }
+    ]
+  }
+}

@@ -645,9 +645,12 @@ class InformeConBaseViejaTest(_LibroBase):
         c = self._cliente("Juan P")
         self._fotos(c, [(38, 1000.0, 1000.0, "cron"), (1, 1100.0, 1000.0, "cron")])
         main._rate_store.pop(f"testclient|advreport:{self.asesor}", None)
-        r = self.http.post("/api/advisor/reports/generate",
-                           json={"period_start": self._dia(30), "period_end": self._dia(0)},
-                           headers=self._hdr())
+        # Desde la v2 el lote pide el S&P 500: sin esto saldría a Yahoo.
+        from unittest import mock
+        with mock.patch.object(main, "_bench_para_reportes", lambda *a, **k: {}):
+            r = self.http.post("/api/advisor/reports/generate",
+                               json={"period_start": self._dia(30), "period_end": self._dia(0)},
+                               headers=self._hdr())
         self.assertEqual(r.status_code, 200, r.text)
         token = r.json()["reports"][0]["token"]
         main._rate_store.pop("testclient|report_pub_ip", None)

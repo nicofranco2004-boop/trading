@@ -1258,8 +1258,9 @@ export function ReportModal({ onClose }) {
 
         <p className="text-[11px] text-ink-3 leading-relaxed">
           El informe muestra el resultado del período separado en mercado vs. aportes,
-          neto de comisiones, con la comparación contra el dólar MEP — y tu marca arriba.
-          Rendi aparece solo en el pie.
+          neto de comisiones, al lado del S&amp;P 500 y del dólar MEP en las mismas fechas,
+          y cómo está repartida la cartera (por tipo de activo, moneda y broker) — con tu
+          marca arriba. Rendi aparece solo en el pie.
         </p>
 
         <div className="flex items-center gap-2 pt-1">

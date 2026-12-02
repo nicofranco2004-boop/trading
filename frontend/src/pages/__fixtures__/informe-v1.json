@@ -1,0 +1,44 @@
+{
+  "v": 1,
+  "branding": { "name": "Estudio Ejemplo", "matricula": "1234", "logo": null },
+  "client_label": "Cliente de Prueba",
+  "period": { "start": "2026-10-01", "end": "2026-10-31" },
+  "value_end_usd": 48250.4,
+  "market_usd": 1830.55,
+  "flows_usd": 2000.0,
+  "ret_pct": 4.05,
+  "medicion_dudosa": false,
+  "medicion_dudosa_texto": null,
+  "mep_var_pct": 6.12,
+  "tc_mep": 1462.5,
+  "series": [
+    { "date": "2026-10-01", "v": 44419.85, "nd": 40000.0 },
+    { "date": "2026-10-08", "v": 45210.1, "nd": 40000.0 },
+    { "date": "2026-10-15", "v": 47100.0, "nd": 42000.0 },
+    { "date": "2026-10-22", "v": 46880.3, "nd": 42000.0 },
+    { "date": "2026-10-31", "v": 48250.4, "nd": 42000.0 }
+  ],
+  "holdings": [
+    { "asset": "AAPL", "value_usd": 12000, "weight_pct": 25 },
+    { "asset": "GGAL", "value_usd": 9650, "weight_pct": 20 },
+    { "asset": "AL30", "value_usd": 7240, "weight_pct": 15 },
+    { "asset": "MELI", "value_usd": 4825, "weight_pct": 10 }
+  ],
+  "movements": [
+    { "date": "2026-10-10", "asset": "GGAL", "type": "Compra", "quantity": 100 },
+    { "date": "2026-10-20", "asset": "AL30", "type": "Renta", "quantity": null }
+  ],
+  "movements_total": 2,
+  "value_as_of": "2026-10-31",
+  "base_date": "2026-09-30",
+  "base_note": "stale",
+  "holdings_basis": "market",
+  "holdings_as_of": "2026-11-02",
+  "movers": {
+    "winners": [ { "asset": "AAPL", "pnl_usd": 2100 }, { "asset": "MELI", "pnl_usd": 640 } ],
+    "losers": [ { "asset": "AL30", "pnl_usd": -310 } ]
+  },
+  "note": "Buen mes. Hablamos el martes.",
+  "claimed": false,
+  "generated_at": "2026-11-02"
+}
