@@ -9,6 +9,15 @@
 // La imagen se arma AL TOCAR (`armar()`) y queda congelada: si mientras está
 // abierta llega un precio nuevo o se mueve el gráfico, lo que se manda es lo
 // que se vio en la vista previa. No lleva nada de tu cartera (ver imagenGrafico).
+//
+// Un asesor (plan Asesor) la comparte con SU marca: su logo, su nombre y su
+// matrícula arriba, y Rendi chiquito en el pie (shareCard: «La marca del
+// asesor»). También adentro de un cliente: `user.tier` es el del que inició
+// sesión, y GET /api/advisor/profile responde siempre con la cuenta del asesor
+// (prefijo exento del contexto de cliente). Sin marca cargada en «Tu marca», o
+// si el pedido falla, la imagen sale con la de Rendi, como la de cualquiera.
+// La marca se pide al montar el botón (el pedido de las dos copias del botón
+// —compu y celular— es uno solo) y al tocar se espera, si todavía no llegó.
 // `antes`: lo que el gráfico tiene que cambiar ANTES de armarla (con «Desde
 // que lo tenés» pasa a «Todo»: ver LecturaTecnica). Entonces se arma recién
 // después de que el gráfico se vuelve a dibujar (dos vueltas: en la primera el
@@ -29,13 +38,49 @@
 // `document` no alcanzaba, porque la ventana se cierra con el mismo Esc y React
 // saca el freno antes de que le llegue la tecla (auditoría 29/10).
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Share2 } from 'lucide-react'
 import ShareCardModal from '../ShareCardModal'
+import { useAuth } from '../../contexts/AuthContext'
+import { api } from '../../utils/api'
+import { marcaParaLaImagen } from '../../utils/shareCard'
+
+// El pedido en curso, compartido por las copias del botón que se montan juntas.
+let pedidoEnCurso = null
+function pedirMarca() {
+  if (!pedidoEnCurso) {
+    pedidoEnCurso = api.get('/advisor/profile').then(marcaParaLaImagen, () => null)
+      .finally(() => { pedidoEnCurso = null })
+  }
+  return pedidoEnCurso
+}
+
+// Para un asesor, la función que da su marca (una promesa); para cualquier
+// otro usuario, null: su imagen se abre en el acto, exactamente como antes. Si
+// no hubo marca (no la cargó, o falló el pedido), el próximo toque vuelve a pedirla.
+function useMarcaDelAsesor() {
+  const esAsesor = useAuth()?.user?.tier === 'advisor'
+  const pedido = useRef(null)
+  const pedir = useCallback(() => {
+    if (!pedido.current) {
+      pedido.current = pedirMarca().then((marca) => { if (!marca) pedido.current = null; return marca })
+    }
+    return pedido.current
+  }, [])
+  useEffect(() => { if (esAsesor) pedir() }, [esAsesor, pedir])
+  return esAsesor ? pedir : null
+}
 
 export default function CompartirGrafico({ armar, antes = null, archivo = 'rendi-grafico.png', className = '' }) {
   const [spec, setSpec] = useState(null)
+  const marcaDelAsesor = useMarcaDelAsesor()
+  // La imagen se arma en el acto (lo que se ve AHORA); la marca se le suma
+  // cuando llega. `false` = no hubo con qué armarla.
+  const abrir = useCallback((armada) => {
+    if (!armada || !marcaDelAsesor) { setSpec(armada || false); return }
+    marcaDelAsesor().then((marca) => setSpec(marca ? { ...armada, marca } : armada))
+  }, [marcaDelAsesor])
   // Vueltas de dibujo que faltan para armar la imagen (ver `antes`).
   const [esperando, setEsperando] = useState(0)
   const abierto = spec !== null
@@ -43,8 +88,8 @@ export default function CompartirGrafico({ armar, antes = null, archivo = 'rendi
     if (!esperando) return
     if (esperando > 1) { setEsperando(esperando - 1); return }
     setEsperando(0)
-    setSpec(armar() || false)
-  }, [esperando, armar])
+    abrir(armar())
+  }, [esperando, armar, abrir])
   useEffect(() => {
     if (!abierto) return undefined
     const frenar = (e) => {
@@ -56,7 +101,7 @@ export default function CompartirGrafico({ armar, antes = null, archivo = 'rendi
     return () => window.removeEventListener('keydown', frenar, true)
   }, [abierto])
   const tocar = () => {
-    if (antes) { antes(); setEsperando(2) } else setSpec(armar() || false)
+    if (antes) { antes(); setEsperando(2) } else abrir(armar())
   }
   return (
     <>

@@ -1857,6 +1857,31 @@ class AdvisorReportsTest(AdvisorBase):
                               headers=self._hdr(self.advisor))
         self.assertEqual(bad.status_code, 422)
 
+    def test_marca_cargada_para_la_imagen_del_grafico(self):
+        """La imagen del gráfico (CompartirGrafico.jsx) pide GET /api/advisor/profile.
+        `cargada` dice si el asesor cargó su marca: sin eso, `name` es el respaldo
+        del informe y la imagen sale con la marca de Rendi. Adentro de un cliente
+        la marca sigue siendo la del asesor (prefijo exento del contexto)."""
+        antes = self.http.get("/api/advisor/profile", headers=self._hdr(self.advisor)).json()
+        self.assertIs(antes["cargada"], False)
+        self.http.patch("/api/advisor/profile",
+                        json={"display_name": "Estudio MB", "cnv_matricula": "1.234"},
+                        headers=self._hdr(self.advisor))
+        adentro = self.http.get("/api/advisor/profile",
+                                headers=self._hdr(self.advisor, client_ctx=self.client_uid))
+        self.assertEqual(adentro.status_code, 200, adentro.text)
+        self.assertEqual(adentro.json(), {"name": "Estudio MB", "matricula": "1.234",
+                                          "logo": None, "cargada": True})
+        # `cargada` es de la imagen: el informe congela la marca sin ella.
+        g = self.http.post("/api/advisor/reports/generate",
+                           json={"period_start": self.start, "period_end": self.end},
+                           headers=self._hdr(self.advisor))
+        p = self.http.get(f"/api/reports/public/{g.json()['reports'][0]['token']}").json()["report"]
+        self.assertEqual(set(p["branding"]), {"name", "matricula", "logo"})
+        # Quien no es asesor no la ve.
+        self.assertEqual(self.http.get("/api/advisor/profile",
+                                       headers=self._hdr(self.stranger)).status_code, 403)
+
 
 # ─── Audit grande del plan asesor (2026-07-27) ───────────────────────────────
 

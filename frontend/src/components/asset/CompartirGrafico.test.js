@@ -21,8 +21,10 @@ const USD = {
 }
 
 let respuestas
+// Mirando tu propia cuenta; un asesor adentro de un cliente pone `cliente`.
+let cliente = null
 vi.mock('../../utils/api', () => ({
-  getClientContext: () => null,   // mirando tu propia cuenta (no la de un cliente)
+  getClientContext: () => cliente,
   EVENTO_CUENTA_CAMBIADA: 'rendi:cuenta-cambiada',
   api: {
     get: vi.fn((ruta) => {
@@ -35,6 +37,9 @@ vi.mock('../../utils/api', () => ({
   },
 }))
 vi.mock('../../utils/track', () => ({ track: vi.fn() }))
+// Quién inició sesión (sin AuthProvider, como en la app sin sesión: null).
+let sesion = null
+vi.mock('../../contexts/AuthContext', async (original) => ({ ...(await original()), useAuth: () => sesion }))
 // La puerta del canvas: se anota cada imagen pedida (en node no hay canvas).
 const pedidas = []
 vi.mock('../../utils/shareCard', async (original) => ({
@@ -65,6 +70,8 @@ beforeEach(() => {
 afterEach(async () => {
   if (montado) await montado.desmontar()
   montado = null
+  sesion = null
+  cliente = null
   localStorage.clear()
   for (const n of [...document.body.childNodes]) document.body.removeChild(n)
 })
@@ -269,6 +276,70 @@ describe('Compartir el gráfico técnico', () => {
   // Esc en pantalla completa (cierra sólo la ventana) se probó en un navegador
   // de verdad: acá `window` no tiene la fase de bajada (captura) antes que la de
   // subida, que es justo lo que decide el caso.
+
+  // ── La marca del asesor (shareCard: «La marca del asesor») ────────────
+  const PERFIL = { name: 'Estudio MB', matricula: '1.234', logo: 'data:image/png;base64,iVBORw0KGgo=', cargada: true }
+  const pedidosDeMarca = async () => {
+    const { api } = await import('../../utils/api')
+    return api.get.mock.calls.filter(([ruta]) => ruta === '/advisor/profile').length
+  }
+
+  it('un asesor: la imagen lleva su marca (logo, nombre y matrícula), y nada más de su perfil', async () => {
+    sesion = { user: { tier: 'advisor' } }
+    respuestas = { '/tecnico/AAPL?moneda=usd': USD, '/advisor/profile': { ...PERFIL, email: 'no@viaja.test' } }
+    const { api } = await import('../../utils/api')
+    api.get.mockClear()
+    await dibujar({ asset: 'AAPL', symbolMiniChart: 'AAPL' })
+    // Se pide al montar, UNA vez para las dos copias del botón (compu y celular).
+    expect(await pedidosDeMarca()).toBe(1)
+    const spec = await compartir()
+    expect(spec.kind).toBe('grafico')
+    expect(spec.marca).toEqual({ nombre: 'Estudio MB', matricula: '1.234', logo: PERFIL.logo })
+    expect(JSON.stringify(spec)).not.toContain('no@viaja.test')
+  })
+
+  it('un asesor adentro de un cliente: también su marca (no la del cliente), y nada de la cartera del cliente', async () => {
+    sesion = { user: { tier: 'advisor' } }
+    cliente = { id: 7, name: 'Juan P' }
+    respuestas = { '/tecnico/AAPL?moneda=usd': USD, '/advisor/profile': PERFIL }
+    await dibujar()
+    const spec = await compartir()
+    expect(spec.marca.nombre).toBe('Estudio MB')
+    const json = JSON.stringify(spec)
+    expect(json).not.toContain('Juan P')
+    expect(json).not.toContain('Ganás')
+    expect(json).not.toContain('249,9')
+  })
+
+  it('un asesor sin marca cargada (o si el pedido falla): la imagen de siempre, con la de Rendi', async () => {
+    sesion = { user: { tier: 'advisor' } }
+    respuestas = { '/tecnico/AAPL?moneda=usd': USD, '/advisor/profile': { name: 'Nicolás', matricula: null, logo: null, cargada: false } }
+    await dibujar({ asset: 'AAPL', symbolMiniChart: 'AAPL' })
+    expect((await compartir()).marca).toBeUndefined()
+    await montado.desmontar(); montado = null
+    for (const n of [...document.body.childNodes]) document.body.removeChild(n)
+    respuestas = { '/tecnico/AAPL?moneda=usd': USD, '/advisor/profile': new Error('403') }
+    await dibujar({ asset: 'AAPL', symbolMiniChart: 'AAPL' })
+    const spec = await compartir()
+    expect(spec.kind).toBe('grafico')
+    expect(spec.marca).toBeUndefined()
+  })
+
+  it('cualquier otro usuario: ni se pide la marca, y la imagen es la de siempre', async () => {
+    for (const tier of ['pro', 'free']) {
+      sesion = { user: { tier } }
+      respuestas = { '/tecnico/AAPL?moneda=usd': USD, '/advisor/profile': PERFIL }
+      const { api } = await import('../../utils/api')
+      api.get.mockClear()
+      await dibujar({ asset: 'AAPL', symbolMiniChart: 'AAPL' })
+      const spec = await compartir()
+      expect(spec.kind).toBe('grafico')
+      expect('marca' in spec).toBe(false)
+      expect(await pedidosDeMarca()).toBe(0)
+      await montado.desmontar(); montado = null
+      for (const n of [...document.body.childNodes]) document.body.removeChild(n)
+    }
+  })
 
   it('sin gráfico (cargando, o un activo sin velas) no hay botón', async () => {
     respuestas = { '/tecnico/': { disponible: false }, '/prices/history': { points: [] } }

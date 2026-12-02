@@ -66,6 +66,11 @@ Es `<canvas>`: no resuelve `var()`. Decisión de producto: **la imagen que se co
 en redes queda oscura siempre**, para que la marca se vea igual en el feed de todos.
 Si algún día hay que pintarla, existe `resolvePolarity()`.
 
+Su único blanco (`BLANCO_LOGO`, 2026-12) es el recuadro detrás del logo de un asesor
+en la imagen del gráfico: un logo oscuro sobre la imagen oscura no se ve. Es el
+«fondo detrás del logo de una empresa» del punto 4 de R8. Un logo blanco sobre
+transparente va sin recuadro (`vaSobreRecuadroClaro`).
+
 ## NO TOCAR — 7. `Landing.jsx`
 
 Deuda congelada por el contrato del repo (`frontend/CLAUDE.md`): su look terminal es
