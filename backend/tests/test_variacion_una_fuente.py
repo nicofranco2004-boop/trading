@@ -360,7 +360,9 @@ def test_con_data912_y_argentinadatos_caidos_no_se_repite_el_pedido_por_cada_acc
         hm._build_movers("merval")
         hm._QUOTE_CACHE.clear()
         hm._build_movers("merval")          # el segundo, dentro del minuto
-    assert len([u for u in pedidos if "data912.com/live/" in u]) == 4
+    # Una vez cada lista: bonos, ONs y letras (`arg_notes`, desde el 2026-12-02)
+    # + CEDEARs y acciones. No una vez por acción.
+    assert len([u for u in pedidos if "data912.com/live/" in u]) == 5
     assert len([u for u in pedidos if "argentinadatos" in u]) == 1
 
 

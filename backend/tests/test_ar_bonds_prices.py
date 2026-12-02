@@ -22,20 +22,22 @@ import main  # noqa: E402
 
 
 def _mock_data912(prices_dict):
-    """Helper: simula respuesta de data912 con el dict de precios dado.
-    El cache interno se invalida para que cada test fetchee fresh."""
+    """Helper: simula data912 con el dict de precios dado en `arg_bonds` (y las
+    otras listas vacías). Contesta según la DIRECCIÓN pedida, no según el orden
+    de llegada: una lista nueva que se pida (pasó con `arg_notes`) no corre las
+    respuestas de las demás. El cache interno se invalida para que cada test
+    fetchee fresh."""
     main._data912_cache['data'] = None
     main._data912_cache['ts'] = 0
-    resp_bonds = MagicMock()
-    resp_bonds.status_code = 200
-    resp_bonds.json.return_value = [
-        {'symbol': sym, 'c': price}
-        for sym, price in prices_dict.items()
-    ]
-    resp_corp = MagicMock()
-    resp_corp.status_code = 200
-    resp_corp.json.return_value = []
-    return [resp_bonds, resp_corp]
+
+    def _get(url, *a, **k):
+        r = MagicMock()
+        r.status_code = 200
+        r.json.return_value = ([{'symbol': sym, 'c': price}
+                                for sym, price in prices_dict.items()]
+                               if url.endswith('/arg_bonds') else [])
+        return r
+    return _get
 
 
 class ResolveARBondPriceTest(unittest.TestCase):
@@ -78,21 +80,21 @@ class ResolveARBondPriceTest(unittest.TestCase):
             self.assertIsNone(main._resolve_ar_bond_price('AL30.BA'))
 
     def test_cer_bonds_supported(self):
-        """CER (TX*/TZX*) están cubiertos y NO se dividen por 100.
+        """CER (TX*/TZX*) están cubiertos y se dividen por 100, como todo bono.
 
-        data912 NO es uniforme: los soberanos/ONs vienen per-100 face (AL30≈86k
-        ARS / AL30D≈57 USD) pero los CER vienen per-1 (TX26≈716 ARS / TX26D≈0.47
-        USD, ~100× más chicos). El resolver clasifica por USD-equiv y devuelve
-        per-1 en ambos casos. Cf. fix fb1e295 (2026-06-27) y la matriz completa en
-        test_bond_unit_convention.py — el ÷100 a ciegas dejaba los CER 100×
-        subvaluados. Verificado live 2026-07-22."""
+        Hasta el 2026-12-02 este test decía lo contrario («los CER vienen per-1»).
+        Era falso: data912 publica TODA la renta fija por cada 100 nominales. Un
+        TX26 a 685 pesos es su capital residual ajustado por CER, cada 100
+        nominales; uno solo vale 6,85. Leído «por 1», precio × cantidad daba 100
+        veces el costo de quien lo había comprado bien (Balanz, todo importador por
+        movimientos) y la posición caía al costo. Ver la matriz completa en
+        test_bond_unit_convention.py y el caso real en test_bonos_en_pesos_cada_100.py."""
         with patch('main.requests.get', side_effect=_mock_data912({
             'TX26': 685.0,
             'TZX26': 383.1,
         })):
-            # per-1: se reportan tal cual (sin ÷100, a diferencia de los soberanos)
-            self.assertAlmostEqual(main._resolve_ar_bond_price('TX26.BA'), 685.0)
-            self.assertAlmostEqual(main._resolve_ar_bond_price('TZX26.BA'), 383.1)
+            self.assertAlmostEqual(main._resolve_ar_bond_price('TX26.BA'), 6.85)
+            self.assertAlmostEqual(main._resolve_ar_bond_price('TZX26.BA'), 3.831)
 
 
 class FetchData912BondsCacheTest(unittest.TestCase):
@@ -105,10 +107,10 @@ class FetchData912BondsCacheTest(unittest.TestCase):
     def test_cache_hit_avoids_second_fetch(self):
         with patch('main.requests.get', side_effect=_mock_data912({'AL30': 91610.0})) as mock_get:
             main._fetch_data912_bonds()
-            self.assertEqual(mock_get.call_count, 2)  # bonds + corp
+            self.assertEqual(mock_get.call_count, 3)  # bonds + corp + notes
             # Segunda llamada inmediata → cache hit, no más requests
             main._fetch_data912_bonds()
-            self.assertEqual(mock_get.call_count, 2)
+            self.assertEqual(mock_get.call_count, 3)
 
     def test_fallback_to_stale_cache_on_error(self):
         """Si data912 cae, retorna cache anterior aunque sea viejo."""
@@ -128,18 +130,23 @@ if __name__ == "__main__":
 
 
 def _mock_dos_fuentes(data912, letras):
-    """data912 (bonds, corp) + ArgentinaDatos letras, en ese orden de llamada."""
+    """data912 (`arg_bonds` con `data912`; corp y notes vacías) + ArgentinaDatos
+    letras. Contesta según la dirección pedida, no según el orden de llegada."""
     main._data912_cache['data'] = None
     main._data912_cache['ts'] = 0
     main._ad_letras_cache['data'] = None
     main._ad_letras_cache['ts'] = 0
-    r_bonds = MagicMock(); r_bonds.status_code = 200
-    r_bonds.json.return_value = [{'symbol': k, 'c': v} for k, v in data912.items()]
-    r_corp = MagicMock(); r_corp.status_code = 200
-    r_corp.json.return_value = []
-    r_letras = MagicMock(); r_letras.status_code = 200
-    r_letras.json.return_value = {'letras': letras}
-    return [r_bonds, r_corp, r_letras]
+
+    def _get(url, *a, **k):
+        r = MagicMock(); r.status_code = 200
+        if 'argentinadatos' in url:
+            r.json.return_value = {'letras': letras}
+        elif url.endswith('/arg_bonds'):
+            r.json.return_value = [{'symbol': k, 'c': v} for k, v in data912.items()]
+        else:
+            r.json.return_value = []
+        return r
+    return _get
 
 
 class LetrasUnidadDeclaradaTest(unittest.TestCase):
@@ -152,10 +159,13 @@ class LetrasUnidadDeclaradaTest(unittest.TestCase):
     CIEN VECES más cara. Siete de las trece letras vivas estaban así: TTD26 daba
     170,2 cuando vale 1,70; T15E7 daba 148,64 cuando vale 1,49.
 
-    El arreglo no es mover el umbral: es dejar de adivinar donde hay una fuente
-    que DECLARA la unidad. ArgentinaDatos publica `precioArs` (por cada 100) y el
-    propio feed lo confirma por otra vía — `volumenEfectivoArs / volumen` da
-    exactamente `precioArs / 100`.
+    El arreglo de entonces fue dejar de adivinar donde hay una fuente que DECLARA
+    la unidad. ArgentinaDatos publica `precioArs` (por cada 100) y el propio feed
+    lo confirma por otra vía — `volumenEfectivoArs / volumen` da exactamente
+    `precioArs / 100`. El mismo error de 100 veces seguía vivo en TODO el resto de
+    la renta fija en pesos (CER, Boncap, TAMAR, duales) hasta el 2026-12-02, cuando
+    se sacó el clasificador: data912 viene siempre por cada 100. ArgentinaDatos
+    quedó para las letras que data912 no lista.
     """
 
     def tearDown(self):
@@ -187,7 +197,7 @@ class LetrasUnidadDeclaradaTest(unittest.TestCase):
         self.assertAlmostEqual(px, 1.1075, places=4)
 
     def test_un_bono_que_no_es_letra_sigue_igual(self):
-        """El clasificador por magnitud sigue gobernando a los soberanos."""
+        """Un soberano no pasa por la fuente de letras: por cada 100 → ÷100."""
         with patch('main.requests.get', side_effect=_mock_dos_fuentes(
                 {'AL30': 91610.0}, [{'ticker': 'TTD26', 'precioArs': 170.1}])):
             px = main._resolve_ar_bond_price('AL30.BA')

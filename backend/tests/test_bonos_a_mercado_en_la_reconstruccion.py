@@ -11,8 +11,9 @@ la serie: «Este año: no se puede medir», CAGR sin número.
 data912 sí guarda historia (una vela por rueda desde 2021). La reconstrucción
 pide el mismo papel que el precio en vivo (AL35 en pesos para una cuenta en
 pesos, AL35D para una en dólares) y lo escala con la MISMA regla
-(`main._escala_bono`): los soberanos vienen por cada 100 nominales, los CER por
-cada 1.
+(`main._escala_bono`): toda la renta fija viene por cada 100 nominales, los CER
+también (hasta el 2026-12-02 se creyó que los CER venían «por 1»; ver
+test_bonos_en_pesos_cada_100.py).
 
 Todo entra por las puertas reales (`/api/imports/preview` + `/confirm`, que
 lanza la reconstrucción en su hilo) y la referencia de hoy es el cron de verdad
@@ -43,20 +44,23 @@ def _al35(k):
 
 
 def _tx26(k):
-    """Dólares por 1 nominal del CER TX26: sube un centavo por mes."""
-    return 0.50 + 0.01 * min(k, MESES)
+    """Dólares por 1 nominal del CER TX26: ~14 pesos, como un CER de verdad (TX31
+    valía 14,375 el 02/12/2026). Cada 100 nominales son ~1,4 dólares: debajo del
+    umbral de 3 con el que la regla vieja decidía «es por 1» → la leía 100 veces
+    más cara y la foto caía al costo."""
+    return 0.014 + 0.0001 * min(k, MESES)
 
 
 def _velas(papel):
-    """La historia de data912 de `papel`, como la contesta: soberanos por cada 100
-    nominales, el CER por cada 1, en pesos (o en dólares con la 'D').
+    """La historia de data912 de `papel`, como la contesta: todo por cada 100
+    nominales, en pesos (o en dólares con la 'D').
 
     Cada mes tiene tres ruedas, y sólo la ÚLTIMA vale: la del día 15 viene al
     doble (si se tomara una rueda que no es el cierre del mes, se nota)."""
     precio = {
         "AL35": lambda k: _al35(k) * 100 * _dolar(k),
         "AL35D": lambda k: _al35(k) * 100,
-        "TX26": lambda k: _tx26(k) * _dolar(k),
+        "TX26": lambda k: _tx26(k) * 100 * _dolar(k),
         "AL30": lambda k: 60.0 * _dolar(k),
         "AL30D": lambda k: 60.0,
     }.get(papel)
@@ -89,7 +93,7 @@ def _feed_vivo():
     """`/live/arg_bonds` + `/live/arg_corp` de hoy: los cierres del último mes."""
     k = MESES
     return {"AL35": _al35(k) * 100 * _dolar(k), "AL35D": _al35(k) * 100,
-            "TX26": _tx26(k) * _dolar(k), "TX26D": _tx26(k),
+            "TX26": _tx26(k) * 100 * _dolar(k), "TX26D": _tx26(k) * 100,
             "AL30": 60.0 * _dolar(k), "AL30D": 60.0,
             "PNDCO": 1.02 * 100 * _dolar(k), "PNDCOD": 102.0}
 
@@ -123,21 +127,21 @@ class _Bonos(_CajaMedida):
 class LosBonosSeValuanAlCierreDeSuMes(_Bonos):
 
     def test_cuenta_en_pesos_soberano_y_cer(self):
-        # 4.000 AL35 a 800 pesos (US$ 0,80 con el dólar a 1.000) y 2.000 TX26 a 500.
+        # 4.000 AL35 a 800 pesos (US$ 0,80 con el dólar a 1.000) y 200.000 TX26 a 14.
         self._imp("Cocos",
                   f"{_dia(0, 5)},DEPOSITO,Cocos,,,,10000000,,,0,ARS,Aporte",
                   f"{_dia(0, 6)},COMPRA,Cocos,AL35,4000,800,3200000,,,0,ARS,",
-                  f"{_dia(0, 6)},COMPRA,Cocos,TX26,2000,500,1000000,,,0,ARS,")
-        caja = 10_000_000 - 3_200_000 - 1_000_000
+                  f"{_dia(0, 6)},COMPRA,Cocos,TX26,200000,14,2800000,,,0,ARS,")
+        caja = 10_000_000 - 3_200_000 - 2_800_000
         hoy = self._cron_hoy()
         self.assertAlmostEqual(hoy, caja / _dolar(MESES) + 4000 * _al35(MESES)
-                               + 2000 * _tx26(MESES), delta=0.05)
+                               + 200000 * _tx26(MESES), delta=0.05)
         # Antes: los dos bonos al costo — el último cierre US$ 2.000 arriba de hoy
         # y la cobertura en 0,65.
         self.assertAlmostEqual(self._foto(MESES), hoy, delta=0.05)
         for k in (0, 3, 7, 11):
             self.assertAlmostEqual(
-                self._foto(k), caja / _dolar(k) + 4000 * _al35(k) + 2000 * _tx26(k),
+                self._foto(k), caja / _dolar(k) + 4000 * _al35(k) + 200000 * _tx26(k),
                 delta=0.05, msg=f"mes {k}")
             self.assertAlmostEqual(self._cobertura(k), 1.0, places=6, msg=f"mes {k}")
 
@@ -189,7 +193,7 @@ class SiData912NoContesta(_Bonos):
         self._imp("Cocos",
                   f"{_dia(0, 5)},DEPOSITO,Cocos,,,,10000000,,,0,ARS,Aporte",
                   f"{_dia(0, 6)},COMPRA,Cocos,AL35,4000,800,3200000,,,0,ARS,",
-                  f"{_dia(0, 6)},COMPRA,Cocos,TX26,2000,500,1000000,,,0,ARS,")
+                  f"{_dia(0, 6)},COMPRA,Cocos,TX26,200000,14,2800000,,,0,ARS,")
 
     def test_queda_al_costo_y_pide_otra_corrida(self):
         self._dos_bonos()
