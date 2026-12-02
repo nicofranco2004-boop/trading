@@ -194,12 +194,14 @@ def _fila_de_pase_sin_plata(tx) -> bool:
 
 
 def tc_blue_de_la_config(conn, uid: int) -> float:
-    """TC con que el persister convierte a dólares lo que guarda en
-    `monthly_entries` y la ganancia de un interés o dividendo en pesos
-    (`_persist_dividend_or_interest`): el `tc_blue` de la config del usuario, con
-    el mismo default que el endpoint manual. Lo lee `persist_batch` una vez por
-    lote, y la reparación de cauciones (scripts/reparar_cauciones.py) para anotar
-    el interés con el mismo dólar que un import nuevo."""
+    """El `tc_blue` de la config del usuario, con el mismo default que el endpoint
+    manual. Es el dólar de RESPALDO del persister: lo usa cuando una fila no trae
+    su dólar estampado (filas sintéticas, tests directos) y para las ventas de las
+    cuentas que todavía no pasaron al dólar histórico (v1). Lo lee `persist_batch`
+    una vez por lote.
+
+    Ya NO es el dólar de la ganancia de un dividendo o interés en pesos: ésa la
+    decide `dolares_de_un_cobro` (el dólar del día, como los aportes)."""
     tc_blue_row = conn.execute(
         "SELECT value FROM config WHERE user_id=? AND key='tc_blue'", (uid,),
     ).fetchone()
@@ -210,6 +212,110 @@ def tc_blue_de_la_config(conn, uid: int) -> float:
     except (TypeError, ValueError):
         tc_blue = 1415.0
     return tc_blue
+
+
+def dolares_de_un_cobro(conn, uid: int, tx: NormalizedTx, moneda_cuenta: str) -> float:
+    """En dólares, lo que un DIVIDENDO o INTERÉS importado suma a la ganancia
+    realizada. LA regla, para el import y para la reparación de cauciones: el MISMO
+    dólar con que entra un aporte de esa fecha.
+
+    Antes se dividía por el `tc_blue` de la CONFIG (un número fijo, 1.415 si nadie
+    lo cambió), mientras los aportes usaban el dólar de su día. Caso real (02/12,
+    cliente de un asesor, 24 días de cauciones): 651.203 pesos de interés salieron
+    del capital aportado como US$ 419,76 y entraron a la ganancia realizada como
+    US$ 460,22. La ganancia total quedaba bien; el reparto entre realizada y no
+    realizada, corrido — y en cobros de 2023 (dólar de 350 a 1.000) el corrimiento
+    era de 2 a 4 veces. Los otros caminos que anotan un cobro en pesos ya usaban el
+    dólar del día: el dividendo de la bandeja (`dividendos.registrar_cobro`), el
+    cupón (`main._registrar_cobro_bono`) y el plazo fijo (`cobrar_plazo_fijo`).
+
+    Cómo:
+      · Cuenta en dólares → el monto tal cual (como siempre).
+      · Fila en pesos con su dólar estampado en la vista previa
+        (`gross_amount_usd`, `pipeline.stamp_tx_gross_usd`) → ése: es el que usan
+        los aportes (`_apply_cash_flow`) y el que muestra la pestaña Cobros, así que
+        los tres números coinciden al centavo. En las cuentas con dólar histórico
+        (v2, todas las nuevas) es el del día del cobro; en las viejas (v1), el del
+        día del import, igual que sus aportes.
+      · Fila SIN moneda (o con otra) en una cuenta en pesos: el persister la trata
+        como pesos —la caja también—, pero la vista previa la estampó sin dividir.
+        Se convierte acá con la misma cuenta que la vista previa usa para los pesos.
+        (Que esas filas sean pesos o dólares es otra pregunta, abierta: ver el
+        commit que trajo esta función.)
+    """
+    monto = float(tx.gross_amount or 0)
+    if (moneda_cuenta or "").upper() != "ARS":
+        return monto
+    estampado = getattr(tx, "gross_amount_usd", None)
+    if estampado is not None and (getattr(tx, "currency", None) or "").upper() == "ARS":
+        return float(estampado)
+    from .pipeline import _read_user_tc_blue, _stamp_gross_amount_usd
+    try:
+        from fx import fx_version_lectura
+    except ImportError:  # pragma: no cover
+        from ..fx import fx_version_lectura
+    # `fx_version_lectura`: la misma respuesta que `fx_version` sin escribir, así
+    # el informe de la reparación de cauciones puede anticiparlo en sólo lectura.
+    hist = fx_version_lectura(conn, uid) == FX_V2
+    return float(_stamp_gross_amount_usd(
+        "ARS", monto, _read_user_tc_blue(conn, uid),
+        conn=conn if hist else None, date=tx.date if hist else None))
+
+
+def reanotar_ganancia_de_cobros(conn, uid: int, *, aplicar: bool = True) -> Dict[str, Any]:
+    """Vuelve a pasar a dólares, con `dolares_de_un_cobro`, la ganancia de cada
+    dividendo e interés importado EN PESOS que sigue vivo en la cuenta. Toca sólo
+    `operations.pnl_usd`; el que llama corre después el recálculo mensual
+    (`_recalc_pnl_realized_from_ops`), que es el que arma la ganancia de cada mes.
+
+    La usan:
+      · el migrador al dólar histórico (`fx_migrate.migrate_user_fx`): re-estampa
+        el dólar de cada fila en pesos y, sin esto, los aportes pasaban al dólar de
+        su día y los cobros se quedaban con el viejo — el mismo desfasaje que esta
+        regla vino a cerrar, abierto de nuevo en cada migración;
+      · la puesta al día de lo ya importado con la regla vieja (el dólar de la
+        config), con el OK de Nico.
+
+    Sólo filas cuya moneda dice PESOS en una cuenta en pesos: ahí no hay duda de
+    qué son. Las que no traen moneda, o traen otra, en una cuenta en pesos (medido
+    el 02/12: ~540 filas en 6 cuentas, montos de centavos que parecen dólares
+    mezclados con otros que parecen pesos) quedan como están: decidir qué son es
+    otro problema, y adivinarlo acá podía multiplicar una ganancia por 1.400.
+
+    `aplicar=False` sólo cuenta (para el informe en sólo lectura)."""
+    from types import SimpleNamespace
+    from .schema import tx_vivas
+    filas = conn.execute(
+        f"""SELECT o.id AS op_id, o.pnl_usd, n.date, n.gross_amount, n.gross_amount_usd,
+                   n.currency
+              FROM {tx_vivas('n', 'ib')}
+              JOIN operations o ON o.id = n.created_operation_id AND o.user_id = ib.user_id
+              JOIN brokers b ON b.user_id = o.user_id AND b.name = o.broker
+             WHERE ib.user_id = ?
+               AND n.operation_type IN ('DIVIDEND', 'INTEREST')
+               AND o.op_type IN ('Dividendo', 'Interés')
+               AND UPPER(COALESCE(b.currency, '')) = 'ARS'
+               AND UPPER(COALESCE(n.currency, '')) = 'ARS'
+               AND n.gross_amount IS NOT NULL AND n.gross_amount > 0
+               AND n.gross_amount_usd IS NOT NULL""",
+        (uid,)).fetchall()
+    out = {"revisadas": len(filas), "cambiadas": 0, "antes_usd": 0.0, "despues_usd": 0.0}
+    for f in filas:
+        tx = SimpleNamespace(gross_amount=f["gross_amount"], gross_amount_usd=f["gross_amount_usd"],
+                             currency=f["currency"], date=f["date"])
+        nuevo = round(dolares_de_un_cobro(conn, uid, tx, "ARS"), 2)
+        viejo = float(f["pnl_usd"] or 0)
+        out["antes_usd"] += viejo
+        out["despues_usd"] += nuevo
+        if abs(nuevo - viejo) < 0.005:
+            continue
+        out["cambiadas"] += 1
+        if aplicar:
+            conn.execute("UPDATE operations SET pnl_usd=? WHERE id=? AND user_id=?",
+                         (nuevo, f["op_id"], uid))
+    out["antes_usd"] = round(out["antes_usd"], 2)
+    out["despues_usd"] = round(out["despues_usd"], 2)
+    return out
 
 
 def persist_batch(
@@ -837,12 +943,40 @@ def _persist_sell_fifo(conn, uid, batch_id, raw_row_id, tx: NormalizedTx, helper
     # el usuario ya lo había anotado a mano, el renglón se SALTEA, igual que un
     # cupón (`_persist_dividend_or_interest`): entraba además, y el pago quedaba
     # dos veces en el efectivo y en la ganancia (auditoría 2026-10-10).
+    # TC efectivo de venta para SELLs ARS (USD para SELLs USD no aplica).
+    #
+    # El TC de la FECHA DE LA VENTA, no el dólar vivo del import. Antes acá iba
+    # `tc_blue` —el blue del momento en que se corría el import— y por eso una venta
+    # en pesos de 2021 quedaba dividida por ~1450 en vez de por ~180: la octava parte
+    # del P&L real. Medido en prod: un usuario con 370 ventas de diez años estampadas
+    # todas con el mismo 1415,00 (`/api/admin/diagnose-sell-fx`).
+    #
+    # `fx_for_date` es estricta (MEP de la fecha → blue de la fecha → fallback), así
+    # que el replay es determinístico: es lo que permite reparar el histórico
+    # replayando en vez de escribiendo números que el próximo rebuild pisa.
+    #
+    # Gateado por `fx_version`: las cuentas con historia siguen en v1 (el dólar
+    # vivo, su comportamiento de siempre) hasta que el migrador las pase — porque
+    # migrarles UNA pata sola (ventas al TC histórico, flujos al 1415 viejo) lleva
+    # el error del Total Return de 1,23× a 9,1× (medido). Cuentas nuevas nacen v2.
+    #
+    # Se calcula ACÁ arriba porque también lo usa la comparación con lo anotado a
+    # mano: el pago se compara en dólares al mismo dólar con que se va a anotar
+    # (antes, al de la config, mientras el cupón a mano lleva el de su día).
+    _hist = fx_version(conn, uid) == FX_V2
+    if sell_currency != "ARS":
+        tc_venta = 1.0
+    elif _hist:
+        tc_venta = fx_for_date(conn, tx.date, fallback=tc_blue)
+    else:
+        tc_venta = tc_blue
+
     _confirmado = getattr(helpers, "_cobro_bono_confirmado_a_mano", None)
     if (_confirmado and tx.asset_symbol and tx.asset_symbol not in ("—",)
             and "amortiz" in (tx.notes or "").lower()):
         _cobrado = float(tx.gross_amount or 0) or float(tx.quantity or 0) * float(tx.unit_price or 0)
         ya = _confirmado(conn, uid, tx.broker, tx.asset_symbol, tx.date,
-                         monto=_cobrado or None, moneda=sell_currency, tc=tc_blue,
+                         monto=_cobrado or None, moneda=sell_currency, tc=tc_venta,
                          batch_id=batch_id, contiene_amortizacion=True)
         if ya:
             raise CobroYaAnotado(
@@ -961,29 +1095,8 @@ def _persist_sell_fifo(conn, uid, batch_id, raw_row_id, tx: NormalizedTx, helper
     total_proceeds_native = 0.0
     ops_created: List[int] = []
 
-    # TC efectivo de venta para SELLs ARS (USD para SELLs USD no aplica).
-    #
-    # El TC de la FECHA DE LA VENTA, no el dólar vivo del import. Antes acá iba
-    # `tc_blue` —el blue del momento en que se corría el import— y por eso una venta
-    # en pesos de 2021 quedaba dividida por ~1450 en vez de por ~180: la octava parte
-    # del P&L real. Medido en prod: un usuario con 370 ventas de diez años estampadas
-    # todas con el mismo 1415,00 (`/api/admin/diagnose-sell-fx`).
-    #
-    # `fx_for_date` es estricta (MEP de la fecha → blue de la fecha → fallback), así
-    # que el replay es determinístico: es lo que permite reparar el histórico
-    # replayando en vez de escribiendo números que el próximo rebuild pisa.
-    #
-    # Gateado por `fx_version`: las cuentas con historia siguen en v1 (el dólar
-    # vivo, su comportamiento de siempre) hasta que el migrador las pase — porque
-    # migrarles UNA pata sola (ventas al TC histórico, flujos al 1415 viejo) lleva
-    # el error del Total Return de 1,23× a 9,1× (medido). Cuentas nuevas nacen v2.
-    _hist = fx_version(conn, uid) == FX_V2
-    if sell_currency != "ARS":
-        tc_venta = 1.0
-    elif _hist:
-        tc_venta = fx_for_date(conn, tx.date, fallback=tc_blue)
-    else:
-        tc_venta = tc_blue
+    # `tc_venta` (el dólar de la fecha de la venta) se calcula arriba, antes de
+    # comparar con los cobros anotados a mano.
 
     for p in positions:
         if remaining <= 1e-9:
@@ -1177,7 +1290,8 @@ def _persist_dividend_or_interest(conn, uid, batch_id, raw_row_id, tx: Normalize
         op_type = "Dividendo" o "Interés" (o "Amortización" para el caso especial)
         asset   = el ticker que pagó (VOO, AL30, etc — puede ser NULL)
         quantity = el monto (en moneda nativa del broker)
-        pnl_usd = el monto convertido a USD si el broker es ARS (0 para amort)
+        pnl_usd = el monto en USD (0 para amort); si el broker es ARS, con el
+                  dólar de los aportes de esa fecha (`dolares_de_un_cobro`)
     """
     broker_row = conn.execute(
         "SELECT * FROM brokers WHERE user_id=? AND name=?", (uid, tx.broker),
@@ -1193,6 +1307,13 @@ def _persist_dividend_or_interest(conn, uid, batch_id, raw_row_id, tx: Normalize
     is_amort = _is_amort_capital_return(
         tx.operation_type, tx.asset_symbol, tx.asset_type, tx.notes)
 
+    # El cobro en dólares, con el dólar de los aportes (ver `dolares_de_un_cobro`).
+    # Es UN número para todo lo de abajo: la ganancia, el mes y las dos
+    # comparaciones con lo anotado a mano, que antes iban al dólar de la config
+    # mientras lo anotado a mano lleva el de su día.
+    amount_usd = dolares_de_un_cobro(conn, uid, tx, currency)
+    tc_del_cobro = (amount / amount_usd) if (currency == "ARS" and amount_usd > 0) else tc_blue
+
     # 0. Si el usuario ya había anotado A MANO el cobro de este bono (desde la
     #    bandeja de Cartera o el formulario), la fila del archivo se SALTEA con un
     #    aviso: sin esto, importar el archivo después de confirmar contaba el
@@ -1202,7 +1323,7 @@ def _persist_dividend_or_interest(conn, uid, batch_id, raw_row_id, tx: Normalize
     if _confirmado and tx.asset_symbol and tx.asset_symbol not in ("—",):
         ya = _confirmado(conn, uid, tx.broker, tx.asset_symbol, tx.date,
                          monto=amount, moneda=currency, es_amortizacion=is_amort,
-                         tc=tc_blue, batch_id=batch_id)
+                         tc=tc_del_cobro, batch_id=batch_id)
         if ya:
             raise CobroYaAnotado(
                 tx.row_index,
@@ -1220,8 +1341,7 @@ def _persist_dividend_or_interest(conn, uid, batch_id, raw_row_id, tx: Normalize
     if tx.operation_type == OP_DIVIDEND and not is_amort:
         from dividendos import reemplazar_por_importado
         reemplazar_por_importado(
-            conn, uid, tx.broker, tx.asset_symbol, tx.date,
-            (amount / tc_blue) if currency == "ARS" else amount, batch_id=batch_id)
+            conn, uid, tx.broker, tx.asset_symbol, tx.date, amount_usd, batch_id=batch_id)
 
     # 1. Subir cash del broker (auto-crea posición si no existe)
     helpers._adjust_broker_cash(conn, uid, tx.broker, amount)
@@ -1231,7 +1351,6 @@ def _persist_dividend_or_interest(conn, uid, batch_id, raw_row_id, tx: Normalize
         op_label = "Amortización"
     else:
         op_label = "Dividendo" if tx.operation_type == OP_DIVIDEND else "Interés"
-    amount_usd = (amount / tc_blue) if currency == "ARS" else amount
     pnl_usd = 0.0 if is_amort else round(amount_usd, 2)
     cur = conn.execute(
         """INSERT INTO operations (user_id, date, broker, asset, op_type,
@@ -1829,11 +1948,22 @@ def revert_batch(conn, *, uid: int, batch_id: str, helpers,
             # Revertir: bajar cash + bajar pnl_realized + borrar la fila de
             # operations (la borra el bloque general al final via import_op_links).
             amount = float(tx["gross_amount"] or 0)
-            broker_row = conn.execute(
-                "SELECT currency FROM brokers WHERE user_id=? AND name=?", (uid, tx["broker"]),
-            ).fetchone()
-            broker_currency = broker_row["currency"] if broker_row else ""
-            amount_usd = (amount / tc_blue) if broker_currency == "ARS" else amount
+            # Se resta lo que la fila SUMÓ: el `pnl_usd` de la operación que creó
+            # (todavía existe; la borra el bloque general al final). Antes se
+            # recalculaba con el dólar de la config de HOY, que no es el que se
+            # usó al anotarla (ver `dolares_de_un_cobro`). El recálculo del final
+            # deja el mes bien igual; esto es para que el paso intermedio no mienta.
+            _op = (conn.execute("SELECT pnl_usd FROM operations WHERE id=? AND user_id=?",
+                                (tx["created_operation_id"], uid)).fetchone()
+                   if tx["created_operation_id"] else None)
+            if _op is not None and _op["pnl_usd"] is not None:
+                amount_usd = float(_op["pnl_usd"])
+            else:
+                broker_row = conn.execute(
+                    "SELECT currency FROM brokers WHERE user_id=? AND name=?", (uid, tx["broker"]),
+                ).fetchone()
+                broker_currency = broker_row["currency"] if broker_row else ""
+                amount_usd = (amount / tc_blue) if broker_currency == "ARS" else amount
             # Cash down
             helpers._adjust_broker_cash(conn, uid, tx["broker"], -amount)
             # Bajar pnl_realized (revertir lo que sumó al persistir). SIMÉTRICO

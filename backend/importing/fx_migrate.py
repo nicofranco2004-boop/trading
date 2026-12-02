@@ -395,6 +395,14 @@ def migrate_user_fx(conn, uid: int, helpers, *, recalc, backfill_snapshots,
                            "sinteticas_no_re_estampadas": sinteticas["n"] if sinteticas else 0,
                            "sinteticas_usd": sinteticas["usd"] if sinteticas else 0}
 
+    # ── PATA 1 bis: la ganancia de los dividendos e intereses en pesos ────────
+    # Se anota con el dólar estampado de su fila (`persister.dolares_de_un_cobro`),
+    # que acabamos de re-estampar. Sin esto, los aportes pasaban al dólar de su día y
+    # los cobros se quedaban con el viejo: el reparto entre ganancia realizada y no
+    # realizada quedaba corrido justo en la cuenta que se estaba arreglando. Va
+    # antes del recálculo, que es el que arma la ganancia de cada mes.
+    resultado["cobros"] = _persister.reanotar_ganancia_de_cobros(conn, uid)
+
     # ── Capturar overrides que el rebuild pisa ────────────────────────────────
     # Se capturan TODAS las filas de los grupos que tienen ALGÚN override —
     # incluidas las que no lo tienen. Si un grupo mezcla un lote con tc_compra y

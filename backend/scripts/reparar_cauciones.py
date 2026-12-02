@@ -80,6 +80,7 @@ from importing import cauciones as _cauciones  # noqa: E402
 from importing import persister as _persister  # noqa: E402
 from importing import pipeline as _pipeline  # noqa: E402
 from importing.schema import RawRow  # noqa: E402
+from fx import fx_version_lectura, FX_V2  # noqa: E402
 
 # Qué hizo cada pata con la caja, por su tipo (el mismo criterio que el reverso de
 # `_delete_one_movement` y `revert_batch`).
@@ -110,10 +111,10 @@ class Neta:
     patas: List[Pata]    # las patas de esta moneda que reemplaza
     tx: object = None    # NormalizedTx lista para guardar (broker y dólar de las patas)
     huella: str = ""     # la del anti-duplicados, como la calcula la vista previa
-    # La ganancia realizada que va a anotar: la MISMA cuenta que el persister
-    # (`_persist_dividend_or_interest`): en un broker en pesos, monto ÷ el dólar de
-    # la CONFIG, no el de cada día que llevan las patas (caso uid 1390: el informe
-    # anticipaba US$ 419,76 y subió US$ 460,22).
+    # La ganancia realizada que va a anotar, con la MISMA función que el persister
+    # (`persister.dolares_de_un_cobro`): en un broker en pesos, el dólar de las
+    # patas, el mismo con que salen del capital aportado. (Caso uid 1390: con el
+    # dólar de la config, el informe anticipaba US$ 419,76 y la app anotó 460,22.)
     ganancia_usd: float = 0.0
 
 
@@ -237,7 +238,7 @@ def planear_lote(conn, uid: int, batch_id: str) -> Optional[PlanLote]:
             moneda_de_broker[nombre] = ((r["currency"] if r else "") or "").upper()
         return moneda_de_broker[nombre]
 
-    tc_config = None
+    tc_vivo = hist = None
     grupos: List[Grupo] = []
     for c in plan:
         if c.motivo:
@@ -304,18 +305,16 @@ def planear_lote(conn, uid: int, batch_id: str) -> Optional[PlanLote]:
             if all(p.usd is not None for p in ps):
                 tx.gross_amount_usd = abs(sum(p.usd for p in ps))
             else:
-                if tc_config is None:
-                    tc_config = _persister.tc_blue_de_la_config(conn, uid)
-                tx.gross_amount_usd = (float(tx.gross_amount) / tc_config
-                                       if (tx.currency or "").upper() == "ARS"
-                                       else float(tx.gross_amount))
+                # Sin el dólar de alguna pata: el que estamparía la vista previa
+                # (el de la fecha en las cuentas con dólar histórico).
+                if tc_vivo is None:
+                    tc_vivo = _pipeline._read_user_tc_blue(conn, uid)
+                    hist = fx_version_lectura(conn, uid) == FX_V2
+                tx.gross_amount_usd = _pipeline.stamp_tx_gross_usd(
+                    tx, tc_vivo, conn=conn if hist else None, date=tx.date if hist else None)
             if tx.operation_type == "INTEREST":
-                if _moneda_broker(tx.broker) == "ARS":
-                    if tc_config is None:
-                        tc_config = _persister.tc_blue_de_la_config(conn, uid)
-                    neta.ganancia_usd = round(float(tx.gross_amount) / tc_config, 2)
-                else:
-                    neta.ganancia_usd = round(float(tx.gross_amount), 2)
+                neta.ganancia_usd = round(_persister.dolares_de_un_cobro(
+                    conn, uid, tx, _moneda_broker(tx.broker)), 2)
             neta.tx = tx
             g.netas.append(neta)
         if g.estado != "a_reparar":
