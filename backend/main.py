@@ -13915,8 +13915,60 @@ def post_tecnico_lista(body: CarteraTecnicaIn, request: Request, uid: int = Depe
     import senales_semana
     with _freno_tecnico(request, uid):
         with db_abierta() as conn:
-            car = senales_semana.cartera(conn, uid)
+            libro = _libro_del_asesor_en_su_nivel(conn, request, uid)
+            car = senales_semana.cartera(conn, uid) if libro is None else None
+        if libro is not None:
+            return _lista_tecnica_del_libro(body, libro)
         return _lista_tecnica(body, car)
+
+
+def _libro_del_asesor_en_su_nivel(conn, request, uid: int):
+    """Lo que tienen los clientes del asesor ({ticker: [{client_uid, label}]},
+    `_advisor_ticker_holders`, LA lista de tenencias del libro: la de Novedades
+    y Eventos del asesor) si quien pregunta es un asesor EN SU PROPIO NIVEL —
+    sin haber entrado a un cliente: el uid resuelto es el que puso el token, la
+    misma regla del modo libro del chat. Adentro de un cliente, o si no es
+    asesor, None: lo que «tenés» es la cartera de esa cuenta."""
+    from ai import quota as _q
+    if uid != _auth_uid_de(request, uid) or _q.get_tier(conn, uid) != "advisor":
+        return None
+    return _advisor_ticker_holders(conn, uid)
+
+
+def _lista_tecnica_del_libro(body: CarteraTecnicaIn, libro: dict) -> dict:
+    """Lo de /api/tecnico/lista para el asesor en su nivel (pedido de Nico,
+    02/12/2026): «lo que tenés» es lo que tienen sus clientes activos, cada
+    activo con QUIÉNES lo tienen (`clientes`, sus nombres) en vez de un peso —
+    no hay una plata del asesor sobre la cual medir un %. Primero los que más
+    clientes tienen, con el mismo tope de lecturas que la lista de cualquiera.
+
+    De qué panel es cada ticker (`local`: la acción de BYMA o la de Nueva York)
+    sale de la regla de un símbolo suelto (`accion_local.seguido`, la de la
+    watchlist): `_advisor_ticker_holders` junta por ticker, sin el broker de
+    cada lote. Un GGAL comprado como ADR en Schwab se lee como el de BYMA."""
+    import tecnico
+    import accion_local
+    claves, quienes, tipos = [], {}, {}
+    for a in sorted(libro, key=lambda t: (-len(libro[t]), t)):
+        k = accion_local.seguido(a)
+        if k not in quienes:
+            claves.append(k)
+            quienes[k] = []
+        for c in libro[a]:
+            if c["label"] not in quienes[k]:
+                quienes[k].append(c["label"])
+            # El tipo del lote (un bono dice que no se mide; un CEDEAR es el
+            # CEDEAR y no la acción de afuera), como `tipo` en la lista de cualquiera.
+            if not tipos.get(k):
+                tipos[k] = c.get("tipo")
+    out = _lecturas_tecnicas(
+        body, lambda conn, pedidos: tecnico.para_la_lista(
+            conn, (claves + [k for k in pedidos if k not in quienes])[:MAX_ACTIVOS_CARTERA]))
+    out["lecturas"] = out["lecturas"][:MAX_ACTIVOS_CARTERA]
+    out["tenencias"] = [{"asset": a, "local": l, "peso": None, "tipo": tipos.get((a, l)), "clientes": quienes[(a, l)]}
+                        for (a, l) in claves]
+    out["sin_medir"] = {"efectivo": None, "plazos_fijos": None}
+    return out
 
 
 def _lista_tecnica(body: CarteraTecnicaIn, car: dict) -> dict:
@@ -57696,11 +57748,14 @@ ADVISOR_RADAR_NEWS_QUERY_CAP = 20  # mismo cap de queries que /news/portfolio
 
 
 def _advisor_ticker_holders(conn, uid: int) -> dict:
-    """Universo de tickers del libro: {ticker: [{client_uid, label}, …]}.
+    """Universo de tickers del libro: {ticker: [{client_uid, label, tipo}, …]}.
     Solo clientes con vínculo activo y posiciones abiertas (quantity > 0);
-    cash afuera, igual que los endpoints per-cuenta."""
+    cash afuera, igual que los endpoints per-cuenta. Un cliente aparece UNA vez
+    por ticker aunque lo tenga en dos brokers; `tipo` es el `asset_type` de su
+    primer lote (CEDEAR, BONO…: «Tu lista» del asesor lo usa para decir por qué
+    un bono no tiene lectura técnica, 02/12/2026)."""
     rows = conn.execute(
-        """SELECT DISTINCT p.asset, ac.client_uid, ac.label
+        """SELECT DISTINCT p.asset, ac.client_uid, ac.label, p.asset_type
            FROM advisor_clients ac
            JOIN positions p ON p.user_id = ac.client_uid
            WHERE ac.advisor_uid=? AND ac.status='active'
@@ -57711,8 +57766,11 @@ def _advisor_ticker_holders(conn, uid: int) -> dict:
     ).fetchall()
     holders = {}
     for r in rows:
-        holders.setdefault(r["asset"], []).append(
-            {"client_uid": r["client_uid"], "label": r["label"] or f"Cliente {r['client_uid']}"})
+        lista = holders.setdefault(r["asset"], [])
+        if any(c["client_uid"] == r["client_uid"] for c in lista):
+            continue
+        lista.append({"client_uid": r["client_uid"], "label": r["label"] or f"Cliente {r['client_uid']}",
+                      "tipo": (r["asset_type"] or "").upper() or None})
     return holders
 
 

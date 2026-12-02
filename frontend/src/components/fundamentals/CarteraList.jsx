@@ -28,6 +28,7 @@ import { pctVar, pctColor } from '../../utils/format'
 import { usePrivacy } from '../../contexts/PrivacyContext'
 import { pesoVisible, deTuCartera } from '../../utils/parteDeTuPlata'
 import { cuentasDeLosNombres } from '../../utils/brokerAccounts'
+import { useAsesorEnSuNivel } from '../../hooks/useAsesorEnSuNivel'
 
 const baseTicker = (a) => (a || '').replace(/\.BA$/i, '').toUpperCase()
 
@@ -40,6 +41,9 @@ const symHasFund = (s) => { const t = inferType(s); return t === 'stock_us' || t
 
 export default function CarteraList({ onOpenTicker, watchlist }) {
   const { valuationDollar } = useCurrency()
+  // El asesor en su nivel no tiene cartera propia (02/12/2026): acá ve lo que
+  // sigue; las empresas de cada cliente, adentro de su cuenta.
+  const libro = useAsesorEnSuNivel()
   // «Ocultar saldos»: el peso de cada papel y qué parte de tu cartera se puede
   // analizar son proporciones de tu cartera: se tapan, con la regla única del
   // peso (re-test de la auditoría D, ronda 2, 29/10).
@@ -227,12 +231,21 @@ export default function CarteraList({ onOpenTicker, watchlist }) {
   if (nothing) {
     return (
       <Panel padding="lg">
-        <EmptyState
-          icon={<Layers size={20} strokeWidth={1.75} />}
-          eyebrow="TU CARTERA"
-          title="Todavía no tenés acciones ni CEDEARs para analizar"
-          description="Cuando tengas equities o CEDEARs los vas a ver acá con su calidad de negocio y su precio. Mientras tanto, tocá “Buscar activo” para mirar cualquiera."
-        />
+        {libro ? (
+          <EmptyState
+            icon={<Layers size={20} strokeWidth={1.75} />}
+            eyebrow="TU WATCHLIST"
+            title="Buscá una empresa para analizarla"
+            description="Tocá “Buscar activo” para mirar cualquiera. Las que sumes a tu watchlist aparecen acá; las acciones y CEDEARs de cada cliente las ves entrando a su cuenta."
+          />
+        ) : (
+          <EmptyState
+            icon={<Layers size={20} strokeWidth={1.75} />}
+            eyebrow="TU CARTERA"
+            title="Todavía no tenés acciones ni CEDEARs para analizar"
+            description="Cuando tengas equities o CEDEARs los vas a ver acá con su calidad de negocio y su precio. Mientras tanto, tocá “Buscar activo” para mirar cualquiera."
+          />
+        )}
       </Panel>
     )
   }

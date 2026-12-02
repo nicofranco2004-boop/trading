@@ -149,8 +149,11 @@ export function IconoBandera({ id, size = 13 }) {
  * (useFichaDelActivo: `agg`, `accionLocal`), para «Lo tenés» y la lectura.
  * `vista`: lo de useVistaDeLaLista. `cliente`: un asesor adentro de la cuenta
  * de un cliente (no es «tu» lista). `recientes`: los últimos que miraste.
+ * `libro`: el asesor en su nivel (02/12/2026): no tiene cartera propia, así
+ * que no hay «Cartera» para elegir, y el puntito de «lo tenés» es «lo tiene
+ * alguno de tus clientes» (`datos.tenencias` es lo de sus clientes).
  */
-export default function ListaDelGrafico({ datos, activo, onElegir, deLaFicha = null, vista: v, cliente = null, recientes = [] }) {
+export default function ListaDelGrafico({ datos, activo, onElegir, deLaFicha = null, vista: v, cliente = null, recientes = [], libro = false }) {
   const { vista, abierta, compu, cambiar } = v
   const { hidden } = usePrivacy()
   const [buscando, setBuscando] = useState(false)
@@ -166,7 +169,7 @@ export default function ListaDelGrafico({ datos, activo, onElegir, deLaFicha = n
   const titulo = cliente ? `Lista de ${cliente}` : 'Tu lista'
   const tituloCartera = cliente ? `Cartera de ${cliente}` : 'Tu cartera'
   // «Lista» (tu watchlist) o «Cartera» (lo que tenés).
-  const enCartera = vista.fuente === 'cartera'
+  const enCartera = !libro && vista.fuente === 'cartera'
   const cartera = datos.cartera
   useEffect(() => { if (enCartera && abierta && !cartera.pedida) cartera.cargar() }, [enCartera, abierta]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -240,11 +243,12 @@ export default function ListaDelGrafico({ datos, activo, onElegir, deLaFicha = n
               <div className="flex h-12 shrink-0 items-center gap-1 pl-4 pr-1 lg:h-[46px] lg:pl-3.5 lg:pr-1.5">
                 <h2 className="sr-only">{enCartera ? tituloCartera : titulo}</h2>
                 <div role="group" aria-label="Qué ver" className="inline-flex shrink-0 rounded-lg border border-line bg-bg-2 p-0.5">
-                  {[['lista', 'Lista', datos.filas.length], ['cartera', 'Cartera', cartera.pedida && !cartera.cargando ? cartera.filas.length : null]].map(([id, texto, n]) => (
-                    <button key={id} type="button" aria-pressed={vista.fuente === id}
+                  {[['lista', 'Lista', datos.filas.length], ['cartera', 'Cartera', cartera.pedida && !cartera.cargando ? cartera.filas.length : null]]
+                    .filter(([id]) => !libro || id === 'lista').map(([id, texto, n]) => (
+                    <button key={id} type="button" aria-pressed={(enCartera ? 'cartera' : 'lista') === id}
                       onClick={() => { cambiar({ fuente: id }); setMenu(null); setOpciones(false) }}
                       className={`inline-flex min-h-9 items-center gap-1.5 rounded px-3 text-[14px] font-semibold transition-colors lg:min-h-[30px] lg:px-2.5 lg:text-[13px] ${
-                        vista.fuente === id ? 'bg-bg-3 text-ink-0' : 'text-ink-2 hover:text-ink-0'}`}>
+                        (enCartera ? 'cartera' : 'lista') === id ? 'bg-bg-3 text-ink-0' : 'text-ink-2 hover:text-ink-0'}`}>
                       {texto}
                       {n != null && <span className="tabular font-normal text-ink-2">{n}</span>}
                     </button>
@@ -333,7 +337,7 @@ export default function ListaDelGrafico({ datos, activo, onElegir, deLaFicha = n
                           return (
                             <Renglon key={f.simbolo} f={f} sec={sec} verVar={vista.verVar}
                               actual={(enCartera ? actualCartera : actual)?.simbolo === f.simbolo}
-                              tenes={!enCartera && loTenes(f, datos.tenencias)} nombres={datos.nombres}
+                              tenes={!enCartera && loTenes(f, datos.tenencias)} libro={libro} nombres={datos.nombres}
                               bandera={deLaLista ? deLaLista.bandera : undefined} conBandera={!!deLaLista}
                               puedeMover={puedeMover} arrastrar={puedeMover && compu} arrastrando={arrastrando} soltar={soltar}
                               onElegir={() => elegir(f.simbolo)}
@@ -422,7 +426,7 @@ function CargandoLista() {
 
 // `bandera` / `conBandera`: en tu cartera, la del renglón de tu lista (sin él,
 // no hay banderita ni menú).
-function Renglon({ f, sec, actual, verVar, tenes, nombres, bandera = f.bandera, conBandera = true, puedeMover, arrastrar, arrastrando, soltar, onElegir, onBandera, onMenu, onMoverUno, onArrastrar, onSoltarSobre, onSoltar }) {
+function Renglon({ f, sec, actual, verVar, tenes, libro = false, nombres, bandera = f.bandera, conBandera = true, puedeMover, arrastrar, arrastrando, soltar, onElegir, onBandera, onMenu, onMoverUno, onArrastrar, onSoltarSobre, onSoltar }) {
   const n = numerosDe(f)
   const t = tipoInfo(f.tipo)
   const nb = nombreDeBandera(bandera, nombres)
@@ -484,7 +488,7 @@ function Renglon({ f, sec, actual, verVar, tenes, nombres, bandera = f.bandera, 
             <span className="flex items-center gap-1.5">
               <span className="whitespace-nowrap text-[15px] font-semibold lg:text-[13.5px]">{f.ticker}</span>
               {sec.mixta && t.tag && <span className="rounded-sm border border-line-2 px-1 text-[10px] font-semibold text-ink-1">{t.tag}</span>}
-              {tenes && <span title="Lo tenés en tu cartera" className="h-1.5 w-1.5 shrink-0 rounded-full bg-data-violet" />}
+              {tenes && <span title={libro ? 'Lo tiene alguno de tus clientes' : 'Lo tenés en tu cartera'} className="h-1.5 w-1.5 shrink-0 rounded-full bg-data-violet" />}
             </span>
             {nombre && <span className="block truncate text-[12.5px] text-ink-2 lg:hidden">{nombre}</span>}
           </span>

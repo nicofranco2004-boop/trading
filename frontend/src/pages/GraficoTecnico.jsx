@@ -41,6 +41,7 @@ import { useListaDelGrafico } from '../hooks/useListaDelGrafico'
 import AssetTypeBadge from '../components/AssetTypeBadge'
 import Skeleton from '../components/Skeleton'
 import { useAdvisorContext } from '../contexts/AdvisorContext'
+import { useAsesorEnSuNivel } from '../hooks/useAsesorEnSuNivel'
 import { useActivoDelGrafico } from '../hooks/useActivoDelGrafico'
 import { useFichaDelActivo } from '../hooks/useFichaDelActivo'
 import { api } from '../utils/api'
@@ -62,6 +63,9 @@ const PIE_DEL_GRAFICO = 'Al cambiar de activo, tus dibujos del que estabas queda
 export default function GraficoTecnico({ lista = null }) {
   const { clientCtx } = useAdvisorContext()
   const cliente = nombreDelCliente(clientCtx)
+  // El asesor en su nivel: sin cartera propia (la lista del costado no ofrece
+  // «Cartera»; lo de sus clientes está en Tu lista).
+  const libro = useAsesorEnSuNivel()
   // El activo abierto, el mismo que el de Backtesting (hooks/useActivoDelGrafico).
   const { activo, setActivo, recientes, enfocar, elegir, abierto } = useActivoDelGrafico()
   const datos = useListaDelGrafico(lista)
@@ -94,7 +98,7 @@ export default function GraficoTecnico({ lista = null }) {
           <GraficoDe key={activo} activo={activo} onTuyo={(s) => setActivo(s)} onAbierto={abierto} onFicha={onFicha} />
         </div>
         <ListaDelGrafico datos={datos} activo={activo} onElegir={elegir} deLaFicha={deLaFicha} vista={vista}
-          cliente={cliente} recientes={recientes} />
+          cliente={cliente} recientes={recientes} libro={libro} />
       </div>
     </div>
   )
@@ -189,6 +193,9 @@ export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie 
 // del navegador, en una compu compartida mostraba los de la persona anterior
 // (auditoría 30/10; hoy esa copia va a nombre de su dueño, utils/dibujos.js).
 function Buscador({ activo, recientes, cliente, caja, pie, onCerrar, onElegir }) {
+  // El asesor en su nivel no tiene cartera propia: sin el filtro «Tu cartera».
+  const libro = useAsesorEnSuNivel()
+  const filtros = libro ? FILTROS.filter(f => f.id !== 'cartera') : FILTROS
   const [consulta, setConsulta] = useState('')
   const [filtro, setFiltro] = useState('todo')
   const [marcado, setMarcado] = useState(0)
@@ -293,7 +300,7 @@ function Buscador({ activo, recientes, cliente, caja, pie, onCerrar, onElegir })
         </button>
       </div>
       <div className="flex gap-1.5 px-3.5 py-2 border-b border-line overflow-x-auto scrollbar-none" role="group" aria-label="Qué mostrar">
-        {FILTROS.map(f => (
+        {filtros.map(f => (
           <button key={f.id} type="button" onClick={() => setFiltro(f.id)} aria-pressed={filtro === f.id}
             className={`shrink-0 min-h-9 sm:min-h-7 px-2.5 rounded-full border text-[12.5px] font-medium whitespace-nowrap transition-colors ${
               filtro === f.id ? 'border-rendi-accent bg-rendi-accent/15 text-ink-0' : 'border-line text-ink-1 hover:text-ink-0'}`}>

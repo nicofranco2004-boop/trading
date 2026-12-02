@@ -29,9 +29,16 @@ import { useEsperaDeLaLista } from '../hooks/useEsperaDeLaLista'
 import { useFueraDeHorarioDelInicio } from '../hooks/useFueraDeHorarioDelInicio'
 import AnalyzeButton from '../components/ai/AnalyzeButton'
 import AskAIAbout from '../components/ai/AskAIAbout'
+import { useAsesorEnSuNivel } from '../hooks/useAsesorEnSuNivel'
 
 export default function Home() {
-  const isMobile = useIsMobile()
+  // El asesor en su nivel (el Resumen de su menú, 02/12/2026) no tiene saldo
+  // propio, y el inicio del celular (HomeMobile) arranca con el saldo, los
+  // resultados y la evolución de TU cartera: en el celular ve ESTA pantalla, que
+  // es el mercado. Por eso `isMobile` es «va la del celular», no sólo el ancho
+  // (y la línea del fork queda igual: el guardián de R6 la sigue contando).
+  const libro = useAsesorEnSuNivel()
+  const isMobile = useIsMobile() && !libro
   const { currency } = useCurrency()
   const { hidden } = usePrivacy()
   // En el celular la espera es de HomeMobile (con su esqueleto): acá no corre.
@@ -50,7 +57,10 @@ export default function Home() {
           <h1 className="display-heading mt-1">El mercado hoy</h1>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <AnalyzeButton screen="home" subtitle="El mercado y tu cartera hoy" />
+          {/* «¿Cómo vengo hoy?» mira TU cartera (ai/builders/home.py): el asesor
+              en su nivel no tiene una. Le queda Mervall-E, que trabaja sobre
+              su libro de clientes. */}
+          {!libro && <AnalyzeButton screen="home" subtitle="El mercado y tu cartera hoy" />}
           <SearchBar />
         </div>
       </header>

@@ -38,6 +38,7 @@ import { registrarPantalla } from './utils/uso'
 import { actualizarDireccionParaGoogle, trackPageView } from './utils/analytics'
 import { sincronizarPixelConLaDireccion, trackMetaPageView } from './utils/metaPixel'
 import { useAutoUpdate } from './utils/autoUpdate'
+import { RESUMEN_DEL_ASESOR } from './utils/navegacion'
 // Las páginas públicas salen de una sola lista (ver paginasPublicas.js): la
 // misma que se publica ya escrita para los buscadores y las IA.
 import { COMPONENTES_PUBLICOS } from './paginasPublicas'
@@ -245,12 +246,15 @@ function VozGate() {
 }
 
 function AdvisorLandingRedirect() {
-  // Plan Asesor: "/" (el Resumen de mercado) NO es una superficie del asesor
-  // en su propio nivel — su nav la oculta. Redirigimos SIEMPRE que caiga ahí
-  // (login, click en el logo, catch-all de rutas, re-login en la misma
-  // pestaña) a su Dashboard. La marca once-per-tab vieja fallaba en el
+  // Plan Asesor: "/" es la PUERTA de entrada y la del asesor en su propio
+  // nivel es su Dashboard. Redirigimos SIEMPRE que caiga ahí (login, click en
+  // el logo, catch-all de rutas, re-login en la misma pestaña, el ícono
+  // instalado) a su Dashboard. La marca once-per-tab vieja fallaba en el
   // re-login (audit: el logout no la limpiaba → aterrizaba en una página
   // sin nav). Adentro de un cliente, "/" es válida (Mercado del cliente).
+  // El Resumen de mercado SÍ es suyo desde el 02/12/2026, pero en su propia
+  // dirección (RESUMEN_DEL_ASESOR, /mercado: utils/navegacion.js), que es la
+  // que le ofrece el menú; así esta puerta sigue siendo una sola regla.
   const { user } = useAuth()
   const { clientCtx } = useAdvisorContext()
   const location = useLocation()
@@ -270,6 +274,10 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Home />} />
+      {/* El Resumen de mercado del asesor en su nivel: la misma pantalla en
+          otra dirección, porque «/» lo lleva a su Dashboard
+          (RESUMEN_DEL_ASESOR en utils/navegacion.js). */}
+      <Route path={RESUMEN_DEL_ASESOR} element={<Home />} />
       {/* Restructure 2026-05-27: rutas wrapper consolidadas. Las URLs viejas
           (/dashboard, /insights, etc.) mantienen redirects para no romper
           bookmarks ni links externos. */}

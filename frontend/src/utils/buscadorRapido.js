@@ -237,11 +237,9 @@ export function opcionesDeActivos(posiciones, nombreDe = () => null, { cliente =
 
 // Tickers que no tenés: los abre su ficha (/activo/X), con el gráfico y el
 // análisis técnico (destinoDeTicker). Los bonos y fondos no se ofrecen: no
-// tienen gráfico técnico. Y al asesor en su nivel, ninguno: no tiene cartera
-// propia y su buscador no ofrecía tickers sueltos; adentro de un cliente sí
-// (es la cartera de ese cliente).
-export function opcionesDeEmpresas(universo, { asesorEnSuNivel = false } = {}) {
-  if (asesorEnSuNivel) return []
+// tienen gráfico técnico. Al asesor en su nivel también (02/12/2026): antes no
+// se le ofrecían porque no tenía pantallas de mercado; ahora las tiene.
+export function opcionesDeEmpresas(universo) {
   const vistos = new Set()
   const destinos = new Set()
   const out = []

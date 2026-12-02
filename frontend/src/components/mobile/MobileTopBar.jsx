@@ -15,9 +15,6 @@ import MarketTicker from '../MarketTicker'
 import { refreshMarketIndices } from '../../hooks/useMarketIndices'
 import { usePullToRefresh } from '../../hooks/usePullToRefresh'
 import { useCoachDrawer } from '../../contexts/CoachDrawerContext'
-import { useAuth } from '../../contexts/AuthContext'
-import { useAdvisorContext } from '../../contexts/AdvisorContext'
-import { menuVisible } from '../../utils/navegacion'
 import MervallE from '../ai/MervallE'
 
 // El alto de esta barra (logo, cinta y los avisos: cliente abierto, demo, prueba)
@@ -53,11 +50,9 @@ export default function MobileTopBar({ onRefresh, children }) {
   const coachDrawer = useCoachDrawer()
   const barraRef = useRef(null)
   useAnotarAlto(barraRef)
-  // La lupa busca activos para TU cartera (ficha, empresa, watchlist): el
-  // asesor en su nivel no tiene cartera propia, así que no la ve (como el "+").
-  const { user } = useAuth()
-  const { clientCtx } = useAdvisorContext()
-  const { atOwnLevel } = menuVisible({ user, clientCtx })
+  // La lupa busca activos (ficha, empresa, watchlist). El asesor en su nivel
+  // no la veía (no tenía cartera ni pantallas de mercado); desde el 02/12/2026
+  // tiene Análisis de mercado y su watchlist («Tu lista»): la ve como todos.
 
   const { isPulling, pullDistance, isRefreshing, threshold } = usePullToRefresh({
     onRefresh: async () => {
@@ -115,13 +110,13 @@ export default function MobileTopBar({ onRefresh, children }) {
             >
               <MervallE size={24} forma="head" quieto />
             </button>
-            {!atOwnLevel && <Link
+            <Link
               to="/buscar"
               aria-label="Buscar"
               className="p-2 rounded-sm text-ink-2 hover:text-ink-0 hover:bg-bg-2/60 transition-colors"
             >
               <Search size={16} strokeWidth={1.75} />
-            </Link>}
+            </Link>
           </div>
         </div>
 

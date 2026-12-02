@@ -6,8 +6,9 @@
 // buscador ⌘K leen esta misma lista (utils/navegacion.js); la compu contra el
 // celular, dibujados, la cuida menuMas.render.test.jsx.
 import { describe, it, expect } from 'vitest'
-import { GROUPS, pantallasVisibles } from './navegacion'
+import { GROUPS, pantallasVisibles, menuVisible, RESUMEN_DEL_ASESOR } from './navegacion'
 import { seccionesDelMenuMas } from '../pages/More'
+import { pestanaDe, pestanasPara } from '../pages/AnalisisTecnico'
 
 const grupo = (id) => GROUPS.find(g => g.id === id)
 const items = (id) => grupo(id).items.map(i => [i.to, i.label])
@@ -43,7 +44,53 @@ describe('el menú del recuadro 22', () => {
 
   it('el asesor en su nivel no ve las secciones de la cartera; adentro de un cliente, sí', () => {
     const asesor = { tier: 'advisor' }
-    expect(pantallasVisibles({ user: asesor }).some(p => p.to === '/analisis-tecnico')).toBe(false)
-    expect(pantallasVisibles({ user: asesor, clientCtx: { id: 3, label: 'Ana' } }).some(p => p.to === '/analisis-tecnico')).toBe(true)
+    const suyas = pantallasVisibles({ user: asesor }).map(p => p.to)
+    expect(suyas).not.toContain('/posiciones')
+    expect(suyas).not.toContain('/analisis')
+    const deAna = pantallasVisibles({ user: asesor, clientCtx: { id: 3, label: 'Ana' } }).map(p => p.to)
+    expect(deAna).toContain('/posiciones')
+    expect(deAna).toContain('/analisis-tecnico')
+  })
+
+  // Pedido de Nico (02/12/2026): las herramientas de mercado en la cuenta del
+  // asesor, sin entrar a un cliente. El Resumen en /mercado y no en «/», que lo
+  // devuelve a su Dashboard (la puerta de entrada: App.jsx). Novedades una sola
+  // vez: la suya (la de los activos de sus clientes), arriba.
+  it('el asesor en su nivel ve Análisis de mercado: Resumen (en /mercado), Técnico y Fundamental', () => {
+    const asesor = { tier: 'advisor' }
+    const m = menuVisible({ user: asesor })
+    expect(m.groups).toHaveLength(1)
+    expect(m.groups[0].label).toBe('Análisis de mercado')
+    expect(m.groups[0].items.map(i => [i.to, i.label])).toEqual([
+      [RESUMEN_DEL_ASESOR, 'Resumen'], ['/analisis-tecnico', 'Análisis técnico'], ['/fundamentals', 'Análisis fundamental'],
+    ])
+    expect(RESUMEN_DEL_ASESOR).not.toBe('/')
+    const tos = pantallasVisibles({ user: asesor }).map(p => p.to)
+    expect(tos.filter(t => t === '/novedades')).toHaveLength(1)
+    expect(tos).not.toContain('/')
+    // Lo mismo en «Más» del celular: en su sección, con la ayuda de su caso.
+    const secciones = seccionesDelMenuMas(pantallasVisibles({ user: asesor }), { atOwnLevel: true })
+    const mercado = secciones.find(s => s.label === 'Análisis de mercado')
+    expect(mercado.items.map(i => i.to)).toEqual([RESUMEN_DEL_ASESOR, '/analisis-tecnico', '/fundamentals'])
+    expect(mercado.items.find(i => i.to === '/analisis-tecnico').sub).toMatch(/tus clientes/)
+    expect(secciones.find(s => s.label === 'Plan Asesor').items.map(i => i.to)).toContain('/novedades')
   })
 })
+
+// Adentro de Análisis técnico, el asesor en su nivel no tiene las pestañas que
+// miden TU plata (Panorama: el % de tu cartera alcista y su mapa; Señales: lo
+// que cambió en tu cartera y el resumen de los sábados). Un link viejo a una
+// de ellas abre el Gráfico, no una pestaña vacía.
+describe('las pestañas de Análisis técnico del asesor en su nivel', () => {
+  it('sin Panorama ni Señales; con Gráfico, Tu lista, Backtesting y Comparar', () => {
+    expect(pestanasPara(true).filter(p => !p.pronto).map(p => p.id)).toEqual(['grafico', 'lista', 'backtesting', 'comparar'])
+    expect(pestanasPara(false).map(p => p.id)).toContain('panorama')
+  })
+  it('un link a Panorama o Señales le abre el Gráfico; a Tu lista, Tu lista', () => {
+    expect(pestanaDe(new URLSearchParams('tab=panorama'), true)).toBe('grafico')
+    expect(pestanaDe(new URLSearchParams('tab=senales'), true)).toBe('grafico')
+    expect(pestanaDe(new URLSearchParams('tab=lista'), true)).toBe('lista')
+    expect(pestanaDe(new URLSearchParams('tab=senales'))).toBe('senales')
+  })
+})
+

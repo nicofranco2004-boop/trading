@@ -55,10 +55,10 @@ describe('la barra de arriba del celular', () => {
     expect(contenido).toContain('Estás viendo la cuenta de')
     expect(contenido).toMatch(/class="[^"]*\bsticky top-0\b/)
   })
-  it('la lupa no aparece para el asesor en su nivel (busca para una cartera propia, que no tiene)', () => {
+  it('la lupa aparece para todos, también para el asesor en su nivel (tiene Análisis de mercado desde el 02/12/2026)', () => {
     expect(rutas(dibujar(MobileTopBar, { u: { tier: 'pro' }, c: null }))).toContain('/buscar')
     expect(rutas(dibujar(MobileTopBar, { u: { tier: 'advisor' }, c: ANA }))).toContain('/buscar')
-    expect(rutas(dibujar(MobileTopBar, { u: { tier: 'advisor' }, c: null }))).not.toContain('/buscar')
+    expect(rutas(dibujar(MobileTopBar, { u: { tier: 'advisor' }, c: null }))).toContain('/buscar')
   })
 })
 
@@ -268,13 +268,15 @@ describe('la lupa del celular (/buscar)', () => {
     const filas = [...antes.matchAll(/<div class="([^"]*\bborder-t\b[^"]*)"/g)]
     expect(filas[filas.length - 1][1]).toMatch(/\bactive:/)
   })
-  it('al asesor en su nivel no le ofrece cartera, watchlist ni fichas; adentro de un cliente, sí', () => {
+  it('al asesor en su nivel le ofrece watchlist y fichas (no cartera, que no tiene); adentro de un cliente, también', () => {
     const estrella = 'aria-label="Agregar a watchlist"'
     expect(dibujar(MobileSearch, { u: { tier: 'pro' }, c: null })).toContain(estrella)
     expect(dibujar(MobileSearch, { u: { tier: 'advisor' }, c: ANA })).toContain(estrella)
     expect(destinos({ tier: 'advisor' }, ANA)).toContain('/activo/AAPL')
+    // Desde el 02/12/2026 tiene Análisis de mercado y «Tu lista» (su watchlist).
     const suNivel = dibujar(MobileSearch, { u: { tier: 'advisor' }, c: null })
-    expect(suNivel).not.toContain(estrella)
-    expect(rutas(suNivel).filter(x => x.startsWith('/fundamentals') || x.startsWith('/activo'))).toEqual([])
+    expect(suNivel).toContain(estrella)
+    expect(destinos({ tier: 'advisor' }, null)).toContain('/activo/AAPL')
+    expect(suNivel).not.toContain('En tu portfolio')
   })
 })

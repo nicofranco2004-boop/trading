@@ -39,8 +39,9 @@ import { universoDelBuscador } from '../utils/tickers'
 export default function MobileSearch() {
   const navigate = useNavigate()
   const toast = useToast()
-  // El asesor en su nivel no tiene cartera ni watchlist propias (mismo criterio
-  // que le saca el "+" de la barra de abajo): ni "En tu portfolio" ni estrella.
+  // El asesor en su nivel no tiene cartera propia (mismo criterio que le saca
+  // el "+" de la barra de abajo): no hay "En tu portfolio". Watchlist y fichas
+  // SÍ, desde el 02/12/2026: tiene Análisis de mercado y «Tu lista».
   const { user } = useAuth()
   const { clientCtx } = useAdvisorContext()
   const { atOwnLevel } = menuVisible({ user, clientCtx })
@@ -48,12 +49,9 @@ export default function MobileSearch() {
   // (destinoDeTicker, utils/buscadorRapido.js). Iba a `/posiciones#X` y
   // `/posiciones?search=X`, que la Cartera del celular no lee: quedabas arriba
   // de tu lista sin nada abierto. Lo tengas o no, la ficha del activo con su
-  // gráfico. null = un bono o un fondo que no tenés (no tienen gráfico técnico)
-  // o es el asesor en su nivel, sin cartera propia: la fila no lleva a ningún
-  // lado y queda sólo la estrella.
-  const destinoDe = (t) => (atOwnLevel && !t.fromUser) ? null
-    : destinoDeTicker(t.symbol, { tuyo: t.fromUser, tipo: t.type })
-  const puedeSeguir = !atOwnLevel   // la estrella de watchlist (cuenta propia)
+  // gráfico. null = un bono o un fondo que no tenés (no tienen gráfico técnico):
+  // la fila no lleva a ningún lado y queda sólo la estrella.
+  const destinoDe = (t) => destinoDeTicker(t.symbol, { tuyo: t.fromUser, tipo: t.type })
   // Adentro de un cliente, lo que "tenés" es de él.
   const deQuien = clientCtx ? `la cartera de ${nombreDelCliente(clientCtx)}` : 'tu portfolio'
   const [q, setQ] = useState('')
@@ -91,7 +89,6 @@ export default function MobileSearch() {
   }, [atOwnLevel])
 
   useEffect(() => {
-    if (atOwnLevel) { setWatchlist([]); return }
     api.get('/watchlist')
       .then(d => {
         const items = Array.isArray(d) ? d : (d?.items || [])
@@ -127,8 +124,6 @@ export default function MobileSearch() {
     const holdingsSyms = new Set(holdingsMatch.map(t => t.symbol))
     const popularMatch = allPopular
       .filter(t => !holdingsSyms.has(t.symbol) && matchesQuery(t) && matchesFilter(t))
-      // Una fila que no lleva a ningún lado y no tiene estrella no sirve.
-      .filter(t => puedeSeguir || destinoDe(t))
       .slice(0, 30)
     return { holdingsMatch, popularMatch, total: holdingsMatch.length + popularMatch.length }
   }, [qUpper, tokens, userHoldings, filter, atOwnLevel])
@@ -240,7 +235,7 @@ export default function MobileSearch() {
                     highlight
                     destino={destinoDe(t)}
                     tuya={clientCtx ? 'En cartera' : 'Tuya'}
-                    onAdd={puedeSeguir ? () => addToWatchlist(t) : null}
+                    onAdd={() => addToWatchlist(t)}
                     adding={adding === t.symbol}
                     inWatchlist={watchlist.includes(t.symbol)}
                   />
@@ -256,7 +251,7 @@ export default function MobileSearch() {
                     ticker={t}
                     destino={destinoDe(t)}
                     tuya={clientCtx ? 'En cartera' : 'Tuya'}
-                    onAdd={puedeSeguir ? () => addToWatchlist(t) : null}
+                    onAdd={() => addToWatchlist(t)}
                     adding={adding === t.symbol}
                     inWatchlist={watchlist.includes(t.symbol)}
                   />

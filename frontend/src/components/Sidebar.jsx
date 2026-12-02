@@ -42,7 +42,7 @@ import { useCoachDrawer } from '../contexts/CoachDrawerContext'
 import { useAlertsContext } from '../contexts/AlertsContext'
 import { useAdvisorContext } from '../contexts/AdvisorContext'
 import { prefetchRoute } from '../utils/routePrefetch'
-import { menuVisible, GROUPS, etiquetaDeGrupo, sigueVigente } from '../utils/navegacion'
+import { menuVisible, etiquetaDeGrupo, sigueVigente } from '../utils/navegacion'
 import { EtiquetaNuevo, EtiquetaBeta, FILA_RESALTADA } from './EtiquetaMenu'
 import { abrirBuscador, atajoBuscador } from './BuscadorRapido'
 import RecommendationsModal from './RecommendationsModal'
@@ -88,9 +88,11 @@ export default function Sidebar() {
   const [recomOpen, setRecomOpen] = useState(false)
   const [instalarOpen, setInstalarOpen] = useState(false)
 
-  // Grupo de la ruta activa (para abrirlo solo).
-  const activeGroupId = GROUPS.find(g => g.items.some(it => matchPath(location.pathname, it.to)))?.id
-  const [openGroup, setOpenGroup] = useState(activeGroupId || 'cartera')
+  // Grupo de la ruta activa (para abrirlo solo), entre los que se ven. Sin
+  // ruta de ningún grupo, el primero (Tu Cartera; el asesor en su nivel, que
+  // tiene uno solo, lo ve abierto: Análisis de mercado).
+  const activeGroupId = visibleGroups.find(g => g.items.some(it => matchPath(location.pathname, it.to)))?.id
+  const [openGroup, setOpenGroup] = useState(activeGroupId || visibleGroups[0]?.id || null)
 
   // Al navegar a una ruta de otro grupo, abrir ese grupo.
   useEffect(() => {
