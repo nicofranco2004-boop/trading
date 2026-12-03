@@ -57207,18 +57207,36 @@ def advisor_patch_client(
     data: AdvisorClientPatchIn,
     uid: int = Depends(get_current_user),
 ):
-    """Edita label y/o notas PRIVADAS del vínculo (el cliente nunca las ve)."""
+    """Edita label, celular y/o notas PRIVADAS del vínculo (el cliente nunca
+    las ve). Lo usa el modal «Editar cliente» del roster.
+
+    `phone`: None = no tocar; '' = borrar (queda NULL)."""
     if data.label is None and data.notes is None and data.phone is None:
         raise HTTPException(400, "Nada para actualizar")
+    if data.label is not None and not data.label.strip():
+        # min_length=1 deja pasar "   ", que después del strip quedaba vacío.
+        raise HTTPException(400, "El nombre no puede quedar vacío")
     conn = get_db()
     try:
         _require_advisor(conn, uid)
-        _advisor_own_link(conn, uid, client_uid)
+        link = _advisor_own_link(conn, uid, client_uid)
         with conn:
             if data.label is not None:
+                nuevo = data.label.strip()
                 conn.execute(
                     "UPDATE advisor_clients SET label=? WHERE advisor_uid=? AND client_uid=?",
-                    (data.label.strip(), uid, client_uid))
+                    (nuevo, uid, client_uid))
+                # Si al crearlo no puso «Nombre real», el alta copió el label a
+                # users.name, y de ahí sale el «Hola X!» del WhatsApp. Renombrar
+                # sin esto dejaba saludando con el nombre viejo («Hola Cliente!»).
+                # Sólo en la ficha que el asesor todavía administra (sin
+                # reclamar) y cuyo nombre ES el label viejo: un nombre real que
+                # puso a propósito, o la cuenta de un cliente que ya entró, no se
+                # tocan.
+                conn.execute(
+                    """UPDATE users SET name=?
+                       WHERE id=? AND managed_by=? AND approved=0 AND name=?""",
+                    (nuevo, client_uid, uid, (link["label"] or "").strip()))
             if data.notes is not None:
                 conn.execute(
                     "UPDATE advisor_clients SET notes=? WHERE advisor_uid=? AND client_uid=?",
