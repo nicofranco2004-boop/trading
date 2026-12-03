@@ -24,11 +24,13 @@ from money_fmt import fmt_num
 import logging
 from datetime import datetime, timedelta
 
-from fechas import hoy_art, hoy_art_date
+from fechas import hoy_art
 
 log = logging.getLogger("advisor_alerts")
 
 HISTORY_DAYS = 3   # el historial es un feed, no un archivo: se limpia solo
+# La base más vieja contra la que se evalúa un cliente (cubre un finde largo).
+DIAS_MAX_DE_LA_BASE = 4
 
 
 def _today_art() -> str:
@@ -260,60 +262,31 @@ def evaluate(conn, market_open: bool, only_uid: int = None) -> dict:
             conn.commit()
             if not live:
                 continue
-            ph = ",".join("?" * len(ids))
-            # La base tiene que ser un cierre RECIENTE: sin cota, un cliente con
-            # el cron frenado (o recién importado, con un snapshot sintético al
-            # costo) se comparaba contra semanas atrás y el "% del día" era un
-            # invento (audit). 4 días cubre un finde largo.
-            _floor = (hoy_art_date() - timedelta(days=4)).isoformat()
-            snaps, base_nd, base_fecha = {}, {}, {}
-            # OJO: se excluye HOY a propósito. El browser escribe un snapshot
-            # intradiario al abrir la app, y si ese pasaba a ser la base el
-            # "% del día" se comparaba contra sí mismo → daba ~0 y la alerta
-            # no disparaba nunca. La base tiene que ser el CIERRE ANTERIOR.
-            for r in conn.execute(
-                    f"""SELECT s.user_id, s.total_value, s.net_deposited, s.date FROM snapshots s
-                        WHERE s.user_id IN ({ph}) AND s.date < ?
-                          AND COALESCE(s.apto, CASE WHEN COALESCE(s.source,'') IN ('import','mtm_backfill') THEN 0 ELSE 1 END) = 1
-                    -- ⚠️ POR LA COLUMNA `apto`, NO POR EL STRING `source` (ronda 11).
-                    -- El filtro por string se equivocaba en las DOS direcciones sobre
-                    -- la misma fila: (a) una fila LEGACY del import —source NULL, fin
-                    -- de mes, valuada al costo— pasaba igual, y (b) una reconstrucción
-                    -- BUENA de cobertura 0,99 era rechazada. `apto` lo estampa quien
-                    -- escribe la fila y es el mismo dato que usan la curva y Reportes.
-                    -- El COALESCE cubre la ventana de un deploy donde el código llega
-                    -- antes de que la migración estampe: ahí cae a la heurística vieja,
-                    -- que es el lado seguro del error.
-                    -- ⚠️ NI LA CADENA CONTABLE NI LA RECONSTRUCCIÓN. Esta base se
-                    -- resta contra el valor VIVO (mercado), así que si sale de una
-                    -- fila fabricada al costo por el import —o de una foto de fin de
-                    -- mes reconstruida— el "%%" no mide el día: mide la brecha entre
-                    -- dos formas de medir. Es el mismo defecto que publicaba −47,26%
-                    -- en el informe firmado (ronda 10, A-2), en otra superficie del
-                    -- asesor. Es el criterio `mtm_only=True` que ya usan los otros
-                    -- lectores que comparan contra un live (main.py:17330).
-                          AND s.date = (SELECT MAX(s2.date) FROM snapshots s2
-                                        WHERE s2.user_id = s.user_id AND s2.date < ?
-                                          AND COALESCE(s2.apto, CASE WHEN COALESCE(s2.source,'') IN ('import','mtm_backfill') THEN 0 ELSE 1 END) = 1)""",
-                    ids + [today, today]).fetchall():
-                if str(r["date"]) < _floor:
-                    continue          # base vieja → este cliente no se evalúa
-                snaps[r["user_id"]] = float(r["total_value"] or 0)
-                base_nd[r["user_id"]] = float(r["net_deposited"] or 0)
-                base_fecha[r["user_id"]] = str(r["date"])
+            import main
 
             pendientes: list = []
             for cid, now_v in live.items():
-                base = snaps.get(cid) or 0.0
-                if base <= 0:
+                # ⚠️ EL % ES `main.movimiento_del_dia`, la misma cuenta que el mail de
+                # cierre, Reportes y el resumen de la cartera del inversor. Hasta el
+                # 2026-12-03 esto era una copia de la consulta del mail, SIN la cota de
+                # cordura (`twr.leg_dudoso`): un precio roto —un valor que salta ×5
+                # sin un aporte que lo explique— le mandaba al asesor «la cartera de
+                # Juan subió 400 % hoy». Ahí adentro viven también la base (el último
+                # cierre MEDIDO antes de hoy: la foto de media rueda que escribe la
+                # app al abrirla haría que el % se compare contra sí mismo y la
+                # alerta no dispare nunca) y el descuento de lo que entró o salió.
+                d = main.movimiento_del_dia(conn, cid, now_v)
+                if not d:
                     continue
-                # Descontar los flujos ocurridos DESPUÉS de la base: un depósito
-                # de hoy no es "la cartera subió" (audit). El net_deposited vivo
-                # sale del mismo lugar que el del snapshot.
-                # Misma función que el mail de cierre (`advisor_brief.aportado_vivo`).
-                _nd_now = advisor_brief.aportado_vivo(conn, cid)
-                _flow = (_nd_now - base_nd.get(cid, 0.0)) if _nd_now is not None else 0.0
-                pct = ((now_v - _flow) - base) / base * 100.0
+                # Política de ESTA alerta, encima del número compartido: la base
+                # tiene que ser un cierre RECIENTE. Sin cota, un cliente con el cron
+                # frenado (o recién importado) se comparaba contra semanas atrás y
+                # el "% del día" era un invento (audit). 4 días cubre un finde largo.
+                # El mail de cierre no descarta: rotula y separa.
+                if (d.get("dias") or 99) > DIAS_MAX_DE_LA_BASE:
+                    continue          # base vieja → este cliente no se evalúa
+                pct = float(d["pct"])
+                base_fecha = str(d["prev_date"])[:10]
                 side = _side(pct, cfg["up_pct"], cfg["down_pct"])
                 armed, last_date = _sym_state(conn, uid, cid)
                 fired_today = (last_date == today)
@@ -331,7 +304,7 @@ def evaluate(conn, market_open: bool, only_uid: int = None) -> dict:
                 # hoy" y "desde el cierre de ayer": varios días de mercado contados
                 # como uno. El rótulo sale de `advisor_brief.tramo`, el mismo que
                 # usa el mail de cierre — una sola forma de decir de cuándo es.
-                _t = advisor_brief.tramo(base_fecha[cid], today)
+                _t = advisor_brief.tramo(base_fecha, today)
                 msg = f"La cartera de {labels.get(cid)} {verbo} {fmt_num(abs(pct), 1)}% {_t['rotulo']}"
                 # El cuerpo del mail lleva los números, no "entrá a Rendi para
                 # verlos": el valor de hoy y el movimiento, que ya los tenemos

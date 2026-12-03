@@ -3005,9 +3005,28 @@ let _demoDiagDismissCount = 0
 // mostrar el puntito violeta del sidebar); al entrar a /alertas se marca visto.
 let _demoAlertsSeen = false
 
+// ─── Los parámetros del pedido, leídos como los lee el servidor ──────────────
+// ⚠️ DECODIFICADOS. Cuando una pantalla arma el pedido con encodeURIComponent
+// (Análisis fundamental, Alertas, los minigráficos) las comas viajan como «%2C»
+// y el «^» de un índice como «%5E». El servidor (FastAPI) los decodifica antes
+// de que la ruta los vea: `symbols` le llega «NVDA,AAPL». El demo los leía a
+// mano, con una expresión regular sobre el texto crudo: «NVDA%2CAAPL%2C…» era
+// UN símbolo que no existe, /prices contestaba vacío y Análisis fundamental
+// valuaba cada acción a lo que costó: «Tu P&L 0,0 %» en NVDA, AAPL, MSFT y TSLA
+// (visto en producción el 02/12/2026, mientras el técnico decía NVDA +25,3 %).
+// Las rutas del demo leen sus parámetros de acá, no cada una a su manera.
+// Lo cubre utils/demoLeeComoElServidor.test.js.
+export const parametrosDelPedido = (query) => new URLSearchParams(query || '')
+
+// La lista `symbols` como la arma el servidor (main.get_prices y
+// get_prev_close): separada por comas, sin espacios, en mayúsculas, sin vacíos.
+const _simbolosDelPedido = (params) =>
+  (params.get('symbols') || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
+
 export function handleDemoRequest(method, path, body) {
   // Normalizar query string fuera del match base
   const [basePath, query] = path.split('?')
+  const params = parametrosDelPedido(query)
   const overlay = getDemoOverlay()
 
   // ── GET endpoints ──────────────────────────────────────────────────────────
@@ -3025,8 +3044,8 @@ export function handleDemoRequest(method, path, body) {
     if (basePath === '/snapshots') {
       // Respetar el param ?days=N filtrando por ventana. Si no viene, devolver
       // toda la serie. Backend ordena DESC por date — replicamos.
-      const daysMatch = (query || '').match(/days=(\d+)/)
-      const cutoff = daysMatch ? Date.now() - parseInt(daysMatch[1], 10) * 86400000 : 0
+      const dias = parseInt(params.get('days'), 10)
+      const cutoff = Number.isFinite(dias) ? Date.now() - dias * 86400000 : 0
       const filtered = cutoff
         ? SNAPSHOTS.filter(s => new Date(s.date).getTime() >= cutoff)
         : SNAPSHOTS
@@ -3126,13 +3145,13 @@ export function handleDemoRequest(method, path, body) {
       ] }
     }
     if (basePath.startsWith('/home/heatmap')) {
-      const market = (query || '').match(/market=([^&]+)/)?.[1] || 'sp500'
+      const market = params.get('market') || 'sp500'
       return { blocks: buildHeatmapBlocks(market) }
     }
     if (basePath === '/home/indices') return { items: INDICES_STRIP }
     if (basePath === '/fuera-de-horario') return _fueraDeHorarioDemo(query)
     if (basePath.startsWith('/home/movers')) {
-      const market = (query || '').match(/market=([^&]+)/)?.[1] || 'sp500'
+      const market = params.get('market') || 'sp500'
       // Con la forma del servidor (home/market.py `_build_movers`): el nombre
       // viene en `name` y las listas ordenadas de la más fuerte a la más
       // suave. El fixture usaba `label` y el orden de carga: en el demo los
@@ -3155,7 +3174,7 @@ export function handleDemoRequest(method, path, body) {
         // La fecha del evento de ese activo en la agenda del demo (antes: una
         // fecha fija ya pasada para todos).
         next_earnings_date: (() => {
-          const t = decodeURIComponent((query || '').match(/ticker=([^&]+)/)?.[1] || '').toUpperCase()
+          const t = (params.get('ticker') || '').toUpperCase()
           const ev = [...EVENTS_PORTFOLIO, ...EVENTS_POPULAR].find(e => e.ticker === t && e.event_type === 'earnings')
           return ev ? ev.event_date : _todayPlus(20 + (_hashStr(t) % 40))
         })(),
@@ -3172,15 +3191,15 @@ export function handleDemoRequest(method, path, body) {
     if (basePath === '/news/portfolio')   return { news: NEWS_PORTFOLIO, count: NEWS_PORTFOLIO.length }
     if (basePath === '/news/market') {
       // Respeta `limit`, como el servidor: el inicio pide 4.
-      const lim = Number((query || '').match(/limit=(\d+)/)?.[1]) || NEWS_MARKET.length
+      const pedidas = parseInt(params.get('limit'), 10)
+      const lim = pedidas > 0 ? pedidas : NEWS_MARKET.length
       const news = NEWS_MARKET.slice(0, lim)
       return { news, count: news.length }
     }
     if (basePath === '/prices') {
       // Devolver subset de PRICES según query symbols=A,B,C
-      const symbols = (query || '').match(/symbols=([^&]+)/)?.[1]?.split(',') || []
       const out = {}
-      for (const s of symbols) {
+      for (const s of _simbolosDelPedido(params)) {
         if (PRICES[s] != null) out[s] = PRICES[s]
       }
       return out
@@ -3189,9 +3208,8 @@ export function handleDemoRequest(method, path, body) {
       // Mismo shape que /prices pero con PREV_CLOSE (cierre del día anterior).
       // Positions/PositionsMobile lo usan para calcular la VAR. DÍA por fila.
       // Sin este intercept en demo la columna queda en "—" para todo el book.
-      const symbols = (query || '').match(/symbols=([^&]+)/)?.[1]?.split(',') || []
       const out = {}
-      for (const s of symbols) {
+      for (const s of _simbolosDelPedido(params)) {
         if (PREV_CLOSE[s] != null) out[s] = PREV_CLOSE[s]
       }
       return out
@@ -3367,6 +3385,9 @@ export function handleDemoRequest(method, path, body) {
     if (basePath === '/sections/archived')      return { archived: [] }
     if (basePath === '/market-brief/prefs')     return { enabled: false }
     if (basePath === '/market-brief/ultimo')    return { resumen: null }
+    // El resumen de la cartera al cierre: en el demo, apagado (como el del
+    // mercado); prenderlo es guardar algo, y eso pide crear una cuenta.
+    if (basePath === '/resumen-cartera/canal')  return { canal: 'no' }
     if (basePath === '/me/advisor')             return { advisors: [], requests: [] }
     // El bot de WhatsApp (Configuración → WhatsApp): en el demo no hay cuenta a la
     // que vincular un número; la pantalla muestra «todavía no está disponible».
@@ -4268,6 +4289,9 @@ const _BASES_DEL_VISITANTE = [
   // Cómo te llega el resumen de los sábados: el demo lo muestra con «Mail»
   // elegido (backend/main.py DEMO_CANAL); cambiarlo es de una cuenta.
   '/tus-senales',
+  // Por dónde te llega el resumen de tu cartera al cierre: en el demo, apagado;
+  // prenderlo es de una cuenta.
+  '/resumen-cartera',
   // Confirmar un dividendo o «No lo cobré» (la bandeja de dividendos), y
   // escribir una tesis: desde que el demo contesta sus lecturas (19/11/2026)
   // se pueden apretar, y sin esto el demo decía «listo» sin guardar nada.
@@ -4460,8 +4484,9 @@ function buildHeatmapBlocks(market) {
 // ─── Price history mock (sparkline 30d) ──────────────────────────────────────
 
 function buildPriceHistory(query) {
-  const symbol = (query || '').match(/symbol=([^&]+)/)?.[1] || 'UNKNOWN'
-  const period = (query || '').match(/period=([^&]+)/)?.[1] || '1m'
+  const params = parametrosDelPedido(query)
+  const symbol = params.get('symbol') || 'UNKNOWN'
+  const period = params.get('period') || '1m'
   const points = period === '1w' ? 7 : period === '3m' ? 90 : period === '1y' ? 52 : 30
   // ⚠️ FIJA POR ACTIVO Y TERMINA EN EL PRECIO DE HOY. Antes era azar nuevo en
   // cada pedido y el último cierre no era el precio de la Cartera (NVDA cerraba

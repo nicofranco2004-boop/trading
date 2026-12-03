@@ -108,7 +108,7 @@ describe('lo que el visitante guarda a mano se bloquea; lo de fondo, no', () => 
     ['POST', '/wallbit/connect'], ['PATCH', '/market-brief/prefs'], ['POST', '/billing/subscribe'],
     ['POST', '/billing/trial/start'], ['DELETE', '/movements/me-1-dep'], ['PATCH', '/positions/group'],
     ['POST', '/positions/12/adjust-ratio'], ['POST', '/monthly'], ['DELETE', '/me'],
-    ['PUT', '/tus-senales/canal'],
+    ['PUT', '/tus-senales/canal'], ['PUT', '/resumen-cartera/canal'],
     // Desde que el demo contesta la bandeja de dividendos y las tesis (19/11/2026).
     ['POST', '/dividendos/cobro'], ['POST', '/dividendos/saltear'], ['DELETE', '/dividendos/saltear'],
     ['PUT', '/tesis'], ['DELETE', '/tesis/3'], ['PUT', '/tesis/3/recordatorio'],

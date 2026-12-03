@@ -822,6 +822,37 @@ def fetch_prices_for_symbols(symbols: list, crypto_yf: dict,
 # tal como se valúa: 'AAPL', 'GGAL.BA', 'BTC'). Best-effort: si la tabla no
 # existe (migration pendiente) no rompe nada.
 
+def completar_precios(conn, symbols, cache: dict, crypto_yf: dict) -> dict:
+    """Baja de una sola vez las cotizaciones de `symbols` que todavía no están en
+    `cache`, las suma y las guarda como último precio conocido. Devuelve `cache`.
+
+    Es lo que hace una corrida que valúa MUCHAS carteras con precios frescos —el
+    mail de cierre del asesor (`advisor_brief.live_book_values`) y el resumen de
+    la cartera de cada inversor (`resumen_cartera`)—: si 40 personas tienen
+    GGAL, se pregunta una vez. Las dos usan el mismo `cache` en la misma vuelta.
+
+    Sólo entran los precios REALES: cachear un None propagaba el hueco a todas
+    las carteras que vienen después en la corrida (audit del brief)."""
+    # Dos pasadas, como la foto nocturna (`take_snapshot_for_user`): Yahoo en
+    # tanda a veces devuelve None para algunos y la segunda los completa. Acá y
+    # no en cada cartera: quien valúa después con este `cache` no vuelve a
+    # pedir (`compute_live_portfolio_value(pedir_faltantes=False)`), así un
+    # símbolo que Yahoo no da se pide dos veces en la corrida, no dos por persona.
+    for _pasada in range(2):
+        missing = sorted({s for s in (symbols or []) if s not in cache})
+        if not missing:
+            break
+        try:
+            fresh = fetch_prices_for_symbols(missing, crypto_yf) or {}
+            got = {k: v for k, v in fresh.items() if v is not None}
+            if got:
+                persist_last_prices(conn, got)   # beneficia al resto de la app
+            cache.update(got)
+        except Exception as ex:
+            log.warning("completar_precios: la bajada de precios falló: %s", ex)
+    return cache
+
+
 def persist_last_prices(conn, prices: dict) -> None:
     """UPSERT de los precios reales (no-None) en asset_last_price."""
     rows = []
@@ -1337,6 +1368,8 @@ def compute_live_portfolio_value(
     crypto_yf: dict,
     precios: Optional[dict] = None,
     tope: float = _yahoo.TOPE_PANTALLA_SEG,
+    pedir_faltantes: bool = True,
+    fresh_since: Optional[str] = None,
 ) -> Optional[float]:
     """Calcula el total_value LIVE del portfolio sumando positions × precios
     actuales — sin persistir nada. Útil cuando se necesita "valor de hoy"
@@ -1354,11 +1387,23 @@ def compute_live_portfolio_value(
     `tope`: lo máximo que se espera a Yahoo entre la bajada y el reintento. Es
     el valor que ve una persona (el ✦ del inicio, Mervall-E AI): con Yahoo colgado,
     los precios que no llegaron los completa el último conocido de abajo.
+
+    `pedir_faltantes=False` + `fresh_since`: para quien PUBLICA el valor como el
+    de hoy (el resumen de la cartera de las 18:30, `resumen_cartera`). Los
+    precios son sólo los de `precios` (los que esa corrida acaba de bajar, ya
+    con su reintento: `completar_precios`), no se vuelve a pedir nada por esta
+    cartera, y el último conocido rellena sólo con lo guardado desde
+    `fresh_since`. Lo que falte lo ve el piso de cobertura y devuelve None.
+    Sin esto, con Yahoo caído el último precio de AYER rellenaba todo, la
+    cobertura daba 100 % y el mail decía «así cerró tu cartera hoy: +0,0 %»
+    (auditoría del 2026-12-03). No usa el caché de 60 s: un valor calculado
+    para la pantalla, con precios de cualquier edad, no le sirve.
     """
     import time as _time
     _plazo = _time.monotonic() + tope
     cache_key = (uid, tc_blue)
-    cached = _LIVE_VALUE_CACHE.get(cache_key)
+    usar_cache = fresh_since is None
+    cached = _LIVE_VALUE_CACHE.get(cache_key) if usar_cache else None
     if cached is not None:
         cached_at, cached_val = cached
         if _time.time() - cached_at < _LIVE_VALUE_TTL_SEC:
@@ -1371,8 +1416,8 @@ def compute_live_portfolio_value(
     if not all_symbols:
         return None
 
-    if precios:
-        prices = {s: precios.get(s) for s in all_symbols}
+    if precios or not pedir_faltantes:
+        prices = {s: (precios or {}).get(s) for s in all_symbols}
     else:
         try:
             prices = fetch_prices_for_symbols(all_symbols, crypto_yf, tope=tope)
@@ -1386,7 +1431,7 @@ def compute_live_portfolio_value(
     # cacheada 60s. (1) retry de los faltantes; (2) last-known price en vez de
     # costo; (3) guard de cobertura → None (el caller cae al snapshot).
     missing = [s for s in all_symbols if prices.get(s) is None]
-    if missing:
+    if missing and pedir_faltantes:
         try:
             retry = fetch_prices_for_symbols(missing, crypto_yf,
                                              tope=max(0.0, _plazo - _time.monotonic()))
@@ -1401,7 +1446,8 @@ def compute_live_portfolio_value(
     # el total pega un salto que el usuario lee como pérdida). Lo que no se
     # puede es dejar que ese número se convierta en una medición guardada: de
     # eso se ocupa `take_snapshot_for_user`, que sí filtra. Ver MAX_PRICE_AGE_HOURS.
-    apply_last_known_prices(conn, prices)
+    # (Con `fresh_since`, el que publica «hoy» filtra también: ver el docstring.)
+    apply_last_known_prices(conn, prices, fresh_since=fresh_since)
 
     tc_cedear = _user_tc_cedear(conn, uid, tc_blue)
 
@@ -1431,7 +1477,8 @@ def compute_live_portfolio_value(
 
     total_value = sum(v for _, v in valuar_lotes(positions, brokers, prices, tc_blue, tc_cedear))
     result = round(total_value, 2)
-    _LIVE_VALUE_CACHE[cache_key] = (_time.time(), result)
+    if usar_cache:
+        _LIVE_VALUE_CACHE[cache_key] = (_time.time(), result)
     return result
 
 

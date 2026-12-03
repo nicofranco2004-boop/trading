@@ -576,7 +576,7 @@ El docstring del módulo dice **"6 emails"** (`emails.py:6`). Hay **28** [V].
 | 20 | `send_new_login_alert` | `Nuevo inicio de sesión · Rendi` | login desde un `ua_hash` nunca visto | `backend/main.py:3021` | `emails.py:1260` | support |
 | 21 | `send_user_recommendation` | `[Recomendación] {asunto}` | el usuario manda feedback | `backend/main.py:29236` | `emails.py:1314` | noreply + `reply_to` del usuario |
 | 22 | `send_recommendation_acknowledgment` | `Recibimos tu recomendación — Rendi` | acuse al usuario tras el anterior | `backend/main.py:29261` | `emails.py:1394` | (default) |
-| 23 | `send_advisor_brief` | `{title} · {headline}` (≤120 chars) | brief del asesor (apertura ~11:00 / cierre ~17:15 ART) | `backend/advisor_brief.py:396` | `emails.py:1447` | noreply |
+| 23 | `send_advisor_brief` | `{title} · {headline}` (≤120 chars) | brief del asesor (apertura ~11:00 / cierre ~18:30 ART (17:15 hasta 2026-12)) | `backend/advisor_brief.py:396` | `emails.py:1447` | noreply |
 | 24 | **`send_trial_started`** | `Ya tenés Rendi Pro por 7 días` | día 1 — al activar el trial, **en el momento**, no por cron | `backend/billing/trial.py:411` | `emails.py:1522` | noreply |
 | 25 | **`send_trial_pro_ending`** | `Mañana termina tu semana de Pro` | día 7 — cron | `backend/billing/trial.py:705` | `emails.py:1560` | noreply |
 | 26 | **`send_trial_ending_soon`** | `Te quedan N días de prueba en Rendi` | día 14 — cron | `backend/billing/trial.py:733` | `emails.py:1590` | noreply |

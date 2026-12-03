@@ -7,12 +7,15 @@ AYER, que el asesor ya vio. Por eso son dos, atados a la rueda argentina:
     a quién llamar hoy, quién tiene plata parada, qué eventos hay hoy de los
     activos del libro, invitaciones por vencer.
 
-  • CIERRE (~17:15 ART, cerró BYMA) → EL RESULTADO DEL DÍA, mira atrás:
-    cuánto se movió el libro hoy, mejores y peores del día, qué activo lo
-    explica, y los flujos registrados.
+  • CIERRE (18:30 ART, cerraron BYMA y Wall Street) → EL RESULTADO DEL DÍA,
+    mira atrás: cuánto se movió el libro hoy, mejores y peores del día, qué
+    activo lo explica, y los flujos registrados. Hasta el 2026-12 corría a las
+    17:15: cerrado BYMA, pero con Wall Street abierta de noviembre a marzo. En
+    la misma vuelta sale el resumen de la cartera de los inversores
+    (`main._vuelta_de_cierre`, `resumen_cartera`).
 
 El Δ del día del cierre NO puede salir de snapshots (el cron nocturno corre
-23:59 → a las 17:15 el último snapshot es el de ayer). Se calcula valuando EN
+23:59 → a las 18:30 el último snapshot es el de ayer). Se calcula valuando EN
 VIVO con precios frescos y comparando contra ese último snapshot: exactamente
 "cómo cerró hoy vs el cierre anterior". El fetch de precios se hace UNA vez por
 corrida y se comparte entre todos los asesores (y de paso refresca
@@ -70,20 +73,6 @@ def tramo(base_iso: str, hoy_iso: str) -> dict:
             "desde": f"desde el cierre de hace {n} días"}
 
 
-def aportado_vivo(conn, cid: int):
-    """Aportado neto ACTUAL del cliente (misma fuente que el snapshot). None si no
-    se puede calcular → en ese caso no se descuenta nada (conservador).
-
-    Lo usan el mail de cierre y la alerta de movimiento: los dos comparan el valor
-    en vivo contra el último cierre, y los dos tienen que descontar la plata que
-    entró o salió en el medio. Vivía sólo en la alerta; el mail no descontaba."""
-    try:
-        from snapshots_job import compute_net_deposited_db
-        return float(compute_net_deposited_db(conn, cid, include_baseline=True) or 0.0)
-    except Exception:
-        return None
-
-
 def advisor_uids(conn) -> list:
     """Asesores con el plan activo (tier literal, sin el bypass de admin)."""
     try:
@@ -126,79 +115,57 @@ def mark_sent(conn, uid: int, kind: str, day: str):
 # ─── Valuación en vivo del libro (para el Δ del día del cierre) ───────────────
 
 def live_book_values(conn, client_ids: list, price_cache: dict) -> dict:
-    """{client_uid: valor_usd_ahora} valuando posiciones con precios FRESCOS.
+    """{client_uid: valor_usd_ahora}: la cartera de cada cliente valuada AHORA,
+    con la MISMA valuación que Reportes (`main._valor_vivo_mercado`). Un cliente
+    que no se puede valuar con precios de esta corrida (le falta más del 5 % de
+    la cartera) no está: su Δ no se publica — nunca con números inventados.
 
-    `price_cache` se comparte entre asesores dentro de la misma corrida: los
-    símbolos ya fetcheados no se vuelven a pedir. Devuelve {} si algo falla
-    (el brief se manda igual, sin la sección del delta — nunca con números
-    inventados)."""
+    `price_cache` se comparte entre asesores dentro de la misma corrida, y en la
+    de cierre también con el resumen de la cartera de los inversores: lo que falta
+    se baja de una vez para todo el libro (`snapshots_job.completar_precios`, con
+    su reintento) y ninguna cartera vuelve a pedir lo suyo.
+
+    ⚠️ HASTA EL 2026-12-03 ESTO ERA UNA SEGUNDA VALUACIÓN. Sumaba broker por
+    broker con su propio dólar (`_fx`: el blue de `fx_rates_daily` para las patas
+    en pesos), rellenaba los precios que faltaban con el último conocido de
+    CUALQUIER día y no tenía piso de cobertura. Contra la foto de anoche —valuada
+    al dólar y con la regla del cron— el «cómo cerró hoy» medía también la
+    diferencia entre las dos formas de valuar.
+
+    Los símbolos se arman POR CLIENTE, con SUS brokers (`leer_cartera`): con la
+    unión, un 'Balanz' ARS de un cliente arrastraba al 'Balanz' USD de otro →
+    clave de precio equivocada y una caída FANTASMA (audit)."""
     if not client_ids:
         return {}
     try:
         import main
-        from snapshots_job import (build_price_symbols, compute_broker_value_usd,
-                                   fetch_prices_for_symbols, persist_last_prices,
-                                   read_last_prices)
+        from snapshots_job import build_price_symbols, completar_precios, leer_cartera
     except Exception as ex:
         log.warning("brief: import de motores falló: %s", ex)
         return {}
-
-    ph = ",".join("?" * len(client_ids))
-    positions = [dict(r) for r in conn.execute(
-        f"SELECT * FROM positions WHERE user_id IN ({ph})", client_ids).fetchall()]
-    brokers = [dict(r) for r in conn.execute(
-        f"SELECT * FROM brokers WHERE user_id IN ({ph})", client_ids).fetchall()]
-    if not positions:
+    # Desde acá, lo guardado es de esta valuación: el relleno con el último precio
+    # conocido sólo puede usar lo que se guardó a partir de este momento (mismo
+    # formato que `snapshots_job.persist_last_prices`). Lo de la corrida que ya
+    # estaba en el cache llega directo por `precios`.
+    inicio = datetime.utcnow().isoformat()
+    symbols = set()
+    for cid in client_ids:
+        brokers, positions = leer_cartera(conn, cid)
+        if positions:
+            symbols.update(build_price_symbols(positions, brokers))
+    if not symbols:
         return {}
-
-    # Los símbolos se arman POR CLIENTE: build_price_symbols mira los nombres de
-    # broker sin user_id, así que con la unión un 'Balanz' ARS de un cliente
-    # arrastraba al 'Balanz' USD de otro → clave de precio equivocada y una
-    # caída FANTASMA (audit). Cada cliente resuelve con SUS propios brokers.
-    pos_by_client, brk_by_client = {}, {}
-    for p in positions:
-        pos_by_client.setdefault(p["user_id"], []).append(p)
-    for b in brokers:
-        brk_by_client.setdefault(b["user_id"], []).append(b)
-    sym_by_client = {cid: build_price_symbols(pl, brk_by_client.get(cid, []))
-                     for cid, pl in pos_by_client.items()}
-    symbols = sorted({s for syms in sym_by_client.values() for s in syms})
-    missing = [s for s in symbols if s not in price_cache]
-    if missing:
-        try:
-            fresh = fetch_prices_for_symbols(missing, getattr(main, "CRYPTO_YF", {})) or {}
-            got = {k: v for k, v in fresh.items() if v is not None}
-            if got:
-                persist_last_prices(conn, got)   # beneficia al resto de la app
-            # Solo los precios REALES entran al cache compartido: cachear un
-            # None propagaba el hueco a los demás asesores de la corrida.
-            price_cache.update(got)
-        except Exception as ex:
-            log.warning("brief: fetch de precios falló: %s", ex)
-    prices = {s: price_cache.get(s) for s in symbols}
-    # Huecos → último precio conocido (mismo criterio que el snapshot).
-    try:
-        known = read_last_prices(conn, [s for s in symbols if prices.get(s) is None])
-        for s, p in (known or {}).items():
-            if prices.get(s) is None:
-                prices[s] = p
-    except Exception:
-        pass
-
-    tc_blue, tc_mep = _fx(conn)
-    by_broker: dict = {}
-    for p in positions:
-        by_broker.setdefault((p["user_id"], p.get("broker")), []).append(p)
-    bmeta = {(b["user_id"], b["name"]): b for b in brokers}
+    completar_precios(conn, sorted(symbols), price_cache, getattr(main, "CRYPTO_YF", {}))
+    # ⚠️ GUARDAR ANTES DE VALUAR. `completar_precios` escribe los precios en esta
+    # conexión y `_valor_vivo_mercado` valúa en una propia que también escribe:
+    # con la escritura de acá sin confirmar, la otra espera el lock (en SQLite,
+    # hasta "database is locked"; en Postgres, para siempre: es el mismo hilo).
+    conn.commit()
     out: dict = {}
-    for (cid, bname), plist in by_broker.items():
-        b = bmeta.get((cid, bname)) or {}
-        try:
-            r = compute_broker_value_usd(plist, prices, (b.get("currency") or "ARS"),
-                                         tc_blue, bname, cedear_rate=tc_mep)
-            out[cid] = out.get(cid, 0.0) + float(r.get("value") or 0)
-        except Exception:
-            continue
+    for cid in client_ids:
+        v = main._valor_vivo_mercado(conn, cid, precios=price_cache, frescos_desde=inicio)
+        if v:
+            out[cid] = v
     return out
 
 
@@ -208,6 +175,12 @@ def _fx(conn):
     vivo y el snapshot se valúan con dólares distintos y aparece una pérdida
     fantasma de ~0,7% todos los días (audit). Fallback: la fila más nueva puede
     venir solo-blue (cron nocturno) → se busca la última CON mep.
+
+    ⚠️ Desde el 2026-12-03 el Δ del día ya NO pasa por acá (`live_book_values`
+    valúa con `main._valor_vivo_mercado`, la de Reportes). Lo sigue usando
+    `advisor_groups.client_profiles` para agrupar clientes por cuánto pesa cada
+    clase de activo; que ese dólar sea el del libro (`main._advisor_book_fx`) o
+    el de Reportes es otra decisión, y queda anotada como pendiente.
 
     ⚠️ Este docstring decía esto desde antes, y el camino de arriba ya usaba el
     medio — pero los DOS fallbacks de abajo seguían leyendo la punta de venta de
@@ -265,9 +238,13 @@ def _event_label(t: str) -> str:
 
 
 def build_brief(conn, uid: int, kind: str, price_cache: dict = None,
-                market_ctx: list = None) -> dict:
+                market_ctx: list = None, dolar_de_hoy: bool = True) -> dict:
     """Contenido del brief. Devuelve {} si el asesor no tiene nada que contar
-    (sin clientes) — el caller no manda email vacío."""
+    (sin clientes) — el caller no manda email vacío.
+
+    `dolar_de_hoy=False` (la vuelta de cierre no pudo bajar el MEP de hoy:
+    `main._dolar_del_cierre`): el de cierre sale sin el Δ del día. Valuar con el
+    dólar de otro día publica la diferencia de dólar como resultado del libro."""
     import main
     if kind not in KINDS:
         raise ValueError("kind inválido")
@@ -382,74 +359,36 @@ def build_brief(conn, uid: int, kind: str, price_cache: dict = None,
 
     else:  # close
         # Δ del día: valuación EN VIVO vs el último snapshot de cada cliente.
+        # Sin el dólar de hoy, sin Δ (como cuando faltan los precios: el brief
+        # sale igual, nunca con números inventados).
         cache = price_cache if price_cache is not None else {}
-        live = live_book_values(conn, ids, cache)
+        live = live_book_values(conn, ids, cache) if dolar_de_hoy else {}
         if live:
-            ph = ",".join("?" * len(ids))
-            # Se excluye HOY: el snapshot intradiario que escribe el browser
-            # haría que "cómo cerró hoy" se compare contra un valor de hoy.
             _hoy = _today_art()
-            snaps = {r["user_id"]: r for r in conn.execute(
-                f"""SELECT s.user_id, s.date, s.total_value, s.net_deposited FROM snapshots s
-                    WHERE s.user_id IN ({ph}) AND s.date < ?
-                      AND COALESCE(s.apto, CASE WHEN COALESCE(s.source,'') IN ('import','mtm_backfill') THEN 0 ELSE 1 END) = 1
-                    -- ⚠️ POR LA COLUMNA `apto`, NO POR EL STRING `source` (ronda 11).
-                    -- El filtro por string se equivocaba en las DOS direcciones sobre
-                    -- la misma fila: (a) una fila LEGACY del import —source NULL, fin
-                    -- de mes, valuada al costo— pasaba igual, y (b) una reconstrucción
-                    -- BUENA de cobertura 0,99 era rechazada. `apto` lo estampa quien
-                    -- escribe la fila y es el mismo dato que usan la curva y Reportes.
-                    -- El COALESCE cubre la ventana de un deploy donde el código llega
-                    -- antes de que la migración estampe: ahí cae a la heurística vieja,
-                    -- que es el lado seguro del error.
-                    -- ⚠️ NI LA CADENA CONTABLE NI LA RECONSTRUCCIÓN. Esta base se
-                    -- resta contra el valor VIVO (mercado), así que si sale de una
-                    -- fila fabricada al costo por el import —o de una foto de fin de
-                    -- mes reconstruida— el "%%" no mide el día: mide la brecha entre
-                    -- dos formas de medir. Es el mismo defecto que publicaba −47,26%
-                    -- en el informe firmado (ronda 10, A-2), en otra superficie del
-                    -- asesor. Es el criterio `mtm_only=True` que ya usan los otros
-                    -- lectores que comparan contra un live (main.py:17330).
-                      AND s.date = (SELECT MAX(s2.date) FROM snapshots s2
-                                    WHERE s2.user_id = s.user_id AND s2.date < ?
-                                      AND COALESCE(s2.apto, CASE WHEN COALESCE(s2.source,'') IN ('import','mtm_backfill') THEN 0 ELSE 1 END) = 1)""",
-                ids + [_hoy, _hoy]).fetchall()}
-            # Solo clientes con base: comparar vivo contra su último cierre.
-            # ⚠️ LA COTA DE CORDURA DEL MOTOR, QUE ACÁ FALTABA (F6).
-            #
-            # Los filtros de arriba cuidan la CALIDAD DE LA FOTO (`apto`, ni import
-            # ni reconstrucción) pero ninguno mira el NÚMERO que sale. Un valor vivo
-            # que salta ×5 contra la última foto —un precio roto, un activo que se
-            # duplicó por un split mal leído— publicaba ese salto como el % del día.
-            #
-            # Y acá el error se amplifica: `movers` ORDENA por `pct`, así que el
-            # cliente con el dato roto sale primero y el mail del asesor lo anuncia
-            # como «el mejor del día». El informe de la auditoría lo marca como el
-            # caso más caro de los once: en el informe firmado el guard SÍ existe
-            # (`_cortes_adentro`), y en este mail no.
-            #
-            # ⚠️ LOS DEPÓSITOS SE DESCUENTAN, igual que en la alerta de movimiento
-            # (`advisor_alerts.evaluate`). Sin esto, un cliente que depositó 10.000
-            # salía "el mejor del día: +105%": la plata que entró no es el mercado.
-            # Con una base de varios días el error crece, porque entran los
-            # depósitos de todos esos días.
-            # Es la MISMA función del motor, importada y no copiada.
-            from twr import leg_dudoso as _leg_dudoso_brief
+            # ⚠️ EL Δ DE CADA CLIENTE ES `main.movimiento_del_dia`: la misma cuenta
+            # que Reportes, el chat, el resumen de la cartera del inversor y la
+            # alerta de movimiento. Hasta el 2026-12-03 este mail tenía su propia
+            # copia (su consulta de la base, su descuento de depósitos, su cota de
+            # cordura) y la alerta otra, copiada de ésta. Lo que cuidaba esa copia
+            # vive ahora ahí, una sola vez:
+            #   · la base es el último cierre MEDIDO antes de hoy (nunca la foto
+            #     del import al costo, ni la de media rueda que escribe la app al
+            #     abrirla: "cómo cerró hoy" no se compara contra un valor de hoy);
+            #   · la plata que entró o salió desde esa base no es el mercado (un
+            #     cliente que depositó 10.000 salía "el mejor del día: +105 %");
+            #   · la cota de cordura (`twr.leg_dudoso`): un valor que salta ×5 sin
+            #     un aporte que lo explique —un precio roto— no se publica. Acá
+            #     importa doble, porque `movers` ordena por `pct` y el dato roto
+            #     salía «el mejor del día».
             per = []
             for cid, now_v in live.items():
-                s = snaps.get(cid)
-                base = float(s["total_value"] or 0) if s else 0.0
-                if base <= 0:
+                d = main.movimiento_del_dia(conn, cid, now_v)
+                if not d:
                     continue
-                _nd_now = aportado_vivo(conn, cid)
-                flow = (_nd_now - float(s["net_deposited"] or 0)) if _nd_now is not None else 0.0
-                if _leg_dudoso_brief(base, now_v, flow):
-                    continue
-                delta = (now_v - flow) - base
+                base_date = str(d["prev_date"])[:10]
                 per.append({"cid": cid, "label": labels.get(cid), "now": now_v,
-                            "base": base, "delta": delta, "pct": delta / base * 100,
-                            "base_date": str(s["date"])[:10],
-                            **tramo(str(s["date"]), _hoy)})
+                            "base": d["valor_base"], "delta": d["usd"], "pct": d["pct"],
+                            "base_date": base_date, **tramo(base_date, _hoy)})
             # ⚠️ EL TOTAL ES DE LOS CLIENTES QUE COMPARTEN EL TRAMO MÁS CORTO. El Δ se
             # mide contra el último cierre de cada cliente, y ese cierre puede ser de
             # hace días (el cron no lo pudo valuar, o sus fotos nuevas son del
@@ -539,13 +478,18 @@ def build_brief(conn, uid: int, kind: str, price_cache: dict = None,
 
 # ─── Corrida (la dispara el cron externo) ────────────────────────────────────
 
-def run_briefs(kind: str, get_db, only_uid: int = None) -> dict:
+def run_briefs(kind: str, get_db, only_uid: int = None, price_cache: dict = None,
+               dolar_de_hoy: bool = True) -> dict:
     """Arma y manda el brief a todos los asesores que lo tengan activo.
-    Idempotente por (asesor, tipo, día): re-correr el cron no duplica emails."""
+    Idempotente por (asesor, tipo, día): re-correr el cron no duplica emails.
+
+    `price_cache`: las cotizaciones de la vuelta. La de cierre lo comparte con el
+    resumen de la cartera de los inversores (`resumen_cartera`), que corre justo
+    después en el mismo cron: un precio que ya bajó el asesor no se pide dos veces."""
     if kind not in KINDS:
         raise ValueError("kind inválido")
     day = _today_art()
-    price_cache: dict = {}
+    price_cache = {} if price_cache is None else price_cache
     sent = skipped = failed = 0
     conn = get_db()
     try:
@@ -581,7 +525,8 @@ def run_briefs(kind: str, get_db, only_uid: int = None) -> dict:
                 if not brief_enabled(conn, uid, kind) or already_sent(conn, uid, kind, day):
                     skipped += 1
                     continue
-                data = build_brief(conn, uid, kind, price_cache, market_ctx)
+                data = build_brief(conn, uid, kind, price_cache, market_ctx,
+                                   dolar_de_hoy=dolar_de_hoy)
                 # Armar el brief PERSISTE los precios que trajo (live_book_values)
                 # y deja abierta una transacción de escritura. Se cierra acá, en
                 # todos los caminos (también cuando este asesor se saltea): lo

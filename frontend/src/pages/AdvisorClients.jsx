@@ -4,7 +4,7 @@
 //     managed + drill-down a "el Rendi del cliente" (setea el contexto y navega
 //     al Dashboard — TODAS las páginas existentes sirven la cuenta del cliente
 //     vía el header X-Rendi-Client-Id, con visión Pro).
-// F2: notas privadas por cliente + OPERACIÓN GRUPAL (block trade): una compra
+// F2: datos y notas privadas por cliente + OPERACIÓN GRUPAL (block trade): una compra
 //     asignada a N clientes con broker/cantidad/precio por fila + deshacer lote.
 //
 // Split del 2026-07-23: el libro (AUM total, motor estrella, colas, distribución)
@@ -19,12 +19,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { track } from '../utils/track'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Users, Plus, Layers, StickyNote, MoreVertical, Trash2, ChevronRight,
+  Users, Plus, Layers, Pencil, MoreVertical, Trash2, ChevronRight,
   ArrowRight, ArrowLeft, AlertTriangle, Undo2, Briefcase, Wallet, Mail,
 } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import GroupsBar from '../components/advisor/GroupsBar'
 import GroupWhatsAppModal from '../components/advisor/GroupWhatsAppModal'
+import { TEXTO_EDITAR_CLIENTE } from '../components/advisor/textos'
 import Skeleton from '../components/Skeleton'
 import { useToast } from '../components/Toast'
 import { api } from '../utils/api'
@@ -64,7 +65,7 @@ export default function AdvisorClients() {
   }, [])
   const [error, setError] = useState(null)
   const [addOpen, setAddOpen] = useState(false)
-  const [notesFor, setNotesFor] = useState(null)  // cliente cuyo modal de notas está abierto
+  const [editFor, setEditFor] = useState(null)  // cliente cuyo modal «Editar cliente» está abierto
   const [groupOpOpen, setGroupOpOpen] = useState(false)
   useEffect(() => {
     if (!group) { setGroupIds(null); return }
@@ -234,7 +235,7 @@ export default function AdvisorClients() {
               menuOpen={menuFor === c.client_uid}
               onToggleMenu={(e) => { e.stopPropagation(); setMenuFor(menuFor === c.client_uid ? null : c.client_uid) }}
               onOpen={() => openClient(c)}
-              onNotes={(e) => { e.stopPropagation(); setMenuFor(null); setNotesFor(c) }}
+              onEdit={(e) => { e.stopPropagation(); setMenuFor(null); setEditFor(c) }}
               onInvite={(e) => { e.stopPropagation(); setMenuFor(null); setInviteFor(c) }}
               onRevoke={(e) => { e.stopPropagation(); setMenuFor(null); revoke(c) }}
             />
@@ -257,7 +258,7 @@ export default function AdvisorClients() {
       )}
 
       {addOpen && <AddClientModal onClose={() => setAddOpen(false)} onCreated={() => { setAddOpen(false); load() }} />}
-      {notesFor && <NotesModal client={notesFor} onClose={() => setNotesFor(null)} onSaved={() => { setNotesFor(null); load() }} />}
+      {editFor && <EditClientModal client={editFor} onClose={() => setEditFor(null)} onSaved={() => { setEditFor(null); load() }} />}
       {inviteFor && <InviteModal client={inviteFor} onClose={() => setInviteFor(null)} onSent={() => { setInviteFor(null); load() }} />}
       {groupOpOpen && (
         <GroupOpModal
@@ -293,7 +294,7 @@ const LINKREQ_BADGE = {
   expired: { label: 'Pedido vencido', cls: 'text-rendi-warn bg-rendi-warn/10' },
 }
 
-function ClientCard({ c, salud, onOpen, onNotes, onInvite, onRevoke, menuOpen, onToggleMenu }) {
+function ClientCard({ c, salud, onOpen, onEdit, onInvite, onRevoke, menuOpen, onToggleMenu }) {
   // Orden de precedencia. Un pedido PENDIENTE manda: la pelota está del lado
   // del cliente y es lo único que el asesor tiene que saber. Pero uno ya
   // resuelto (rechazado/vencido) NO puede tapar lo que pasó DESPUÉS: si el
@@ -361,20 +362,24 @@ function ClientCard({ c, salud, onOpen, onNotes, onInvite, onRevoke, menuOpen, o
         </button>
         </div>
         {menuOpen && (
-          <div className="absolute right-3 top-10 z-20 w-52 bg-bg-1 border border-line rounded-lg shadow-xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+          <div className="absolute right-3 top-10 z-20 w-60 bg-bg-1 border border-line rounded-lg shadow-xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            {/* Primero y diciendo QUÉ se edita. Hasta 2026-12 el celular sólo se
+                podía cambiar desde un ítem que se llamaba «Notas privadas», y un
+                asesor (Dario) no lo encontró: «quise cambiar el teléfono del
+                cliente pero no me deja». */}
+            <button type="button" onClick={onEdit}
+              className="w-full flex items-center gap-2 px-3 py-2 text-xs text-ink-1 hover:bg-bg-2 transition-colors text-left">
+              <Pencil size={12} strokeWidth={1.75} /> {TEXTO_EDITAR_CLIENTE}
+            </button>
             {c.claim_status !== 'claimed' && (
               <button type="button" onClick={onInvite}
-                className="w-full flex items-center gap-2 px-3 py-2 text-xs text-ink-1 hover:bg-bg-2 transition-colors text-left">
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs text-ink-1 hover:bg-bg-2 transition-colors text-left border-t border-line/40">
                 <Mail size={12} strokeWidth={1.75} />
                 {c.link_request?.status === 'pending' ? 'Reenviar el pedido de acceso'
                   : c.link_request ? 'Pedirle acceso de nuevo'
                   : c.claim_status === 'invited' ? 'Reenviar invitación' : 'Invitar a esta cuenta'}
               </button>
             )}
-            <button type="button" onClick={onNotes}
-              className="w-full flex items-center gap-2 px-3 py-2 text-xs text-ink-1 hover:bg-bg-2 transition-colors text-left border-t border-line/40">
-              <StickyNote size={12} strokeWidth={1.75} /> Notas privadas
-            </button>
             <button type="button" onClick={onRevoke}
               className="w-full flex items-center gap-2 px-3 py-2 text-xs text-rendi-neg hover:bg-rendi-neg/[0.06] transition-colors text-left border-t border-line/40">
               <Trash2 size={12} strokeWidth={1.75} /> Quitar de mi lista
@@ -474,13 +479,7 @@ function AddClientModal({ onClose, onCreated }) {
           <input id="adv-name" className={inputCls} value={name} maxLength={100}
                  onChange={(e) => setName(e.target.value)} placeholder="Juan Pérez" />
         </div>
-        <div>
-          <label htmlFor="adv-phone" className="block text-xs text-ink-2 mb-1">Celular (opcional)</label>
-          <input id="adv-phone" value={phone} onChange={e => setPhone(e.target.value)}
-            placeholder="Ej: 5491122334455 (con código de país)"
-            className="w-full text-sm bg-bg-2 border border-line rounded-sm px-3 py-2 text-ink-0 placeholder:text-ink-3 focus:border-rendi-accent/50 outline-none" />
-          <p className="text-[11px] text-ink-3 mt-1">Para escribirle por WhatsApp directo desde Rendi.</p>
-        </div>
+        <CelularField id="adv-phone" value={phone} onChange={setPhone} />
         <p className="text-[11px] text-ink-3 leading-relaxed">
           Se crea una cuenta administrada por vos. Después entrás a su Rendi y le cargás
           la foto de su cartera (import del broker o carga manual). Tu cliente no recibe
@@ -499,51 +498,85 @@ function AddClientModal({ onClose, onCreated }) {
   )
 }
 
-// ─── Notas privadas ──────────────────────────────────────────────────────────
+// ─── Celular (alta y edición) ────────────────────────────────────────────────
+// Un solo campo para los dos modales: antes el de alta y el de edición tenían
+// estilos y textos distintos, y la ayuda de «cómo se escribe» sólo estaba en uno.
 
-function NotesModal({ client, onClose, onSaved }) {
+function CelularField({ id, value, onChange }) {
+  return (
+    <div>
+      <label htmlFor={id} className="block text-xs text-ink-2 mb-1">Celular para WhatsApp (opcional)</label>
+      <input id={id} value={value} onChange={(e) => onChange(e.target.value)}
+        inputMode="tel" maxLength={32}
+        placeholder="Ej: 5491122334455"
+        className={inputCls} />
+      <p className="text-[11px] text-ink-3 mt-1">
+        Con 549 adelante, sin el 0 ni el 15. Así le escribís por WhatsApp desde Rendi.
+      </p>
+    </div>
+  )
+}
+
+// ─── Editar cliente: nombre, celular y notas ─────────────────────────────────
+// Hasta 2026-12 esto era «Notas privadas» y el celular vivía escondido abajo de
+// las notas: un asesor no encontró cómo cambiarlo. Además, borrar el celular no
+// lo borraba (se mandaba `null`, que el servidor lee como «no lo toques»); ahora
+// se manda el texto vacío, que el servidor guarda como «sin celular».
+
+function EditClientModal({ client, onClose, onSaved }) {
   const toast = useToast()
-  const [notes, setNotes] = useState(client.notes || '')
+  const [label, setLabel] = useState(client.label || '')
   const [phone, setPhone] = useState(client.phone || '')
+  const [notes, setNotes] = useState(client.notes || '')
   const [saving, setSaving] = useState(false)
 
-  const save = async () => {
-    if (saving) return
+  const save = async (e) => {
+    e.preventDefault()
+    if (saving || !label.trim()) return
     setSaving(true)
     try {
-      await api.patch(`/advisor/clients/${client.client_uid}`, { notes, phone: phone.trim() || null })
-      toast.push('Notas guardadas')
+      await api.patch(`/advisor/clients/${client.client_uid}`, {
+        label: label.trim(),
+        phone: phone.trim(),
+        notes,
+      })
+      toast.push('Cambios guardados')
       onSaved()
-    } catch (e) {
-      toast.push(e.message || 'No se pudo guardar', { type: 'error' })
+    } catch (ex) {
+      toast.push(ex.message || 'No se pudo guardar', { type: 'error' })
       setSaving(false)
     }
   }
 
   return (
-    <Modal title={`Notas privadas — ${client.label}`} onClose={onClose}>
-      <textarea
-        autoFocus
-        rows={6}
-        className={inputCls + ' resize-y'}
-        value={notes}
-        maxLength={2000}
-        onChange={(e) => setNotes(e.target.value)}
-        placeholder="Comisión acordada, perfil, próxima llamada… Solo vos ves esto."
-      />
-      <div className="mt-3">
-        <label className="block text-xs text-ink-2 mb-1">Celular (WhatsApp)</label>
-        <input value={phone} onChange={(e) => setPhone(e.target.value)}
-          placeholder="Ej: 5491122334455 (con código de país)"
-          className={inputCls} />
-      </div>
-      <div className="flex justify-end gap-2 pt-3">
-        <button type="button" onClick={onClose} className="text-xs text-ink-2 hover:text-ink-0 px-3 py-2 transition-colors">Cancelar</button>
-        <button type="button" onClick={save} disabled={saving}
-                className={btnPrimary}>
-          {saving ? 'Guardando…' : 'Guardar'}
-        </button>
-      </div>
+    <Modal title="Editar cliente" onClose={onClose}>
+      <form onSubmit={save} className="space-y-3">
+        <div>
+          <label htmlFor="adv-edit-label" className="block text-xs text-ink-2 mb-1">¿Cómo lo identificás? *</label>
+          <input id="adv-edit-label" className={inputCls} value={label} maxLength={100}
+                 onChange={(e) => setLabel(e.target.value)} placeholder='Ej: "Juan P — conservador"' />
+        </div>
+        <CelularField id="adv-edit-phone" value={phone} onChange={setPhone} />
+        <div>
+          <label htmlFor="adv-edit-notes" className="block text-xs text-ink-2 mb-1">Notas privadas</label>
+          <textarea
+            id="adv-edit-notes"
+            rows={5}
+            className={inputCls + ' resize-y'}
+            value={notes}
+            maxLength={2000}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Comisión acordada, perfil, próxima llamada… Solo vos ves esto."
+          />
+        </div>
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="text-xs text-ink-2 hover:text-ink-0 px-3 py-2 transition-colors">Cancelar</button>
+          <button type="submit" disabled={saving || !label.trim()}
+                  className={btnPrimary}>
+            {saving ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
+      </form>
     </Modal>
   )
 }

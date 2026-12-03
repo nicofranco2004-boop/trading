@@ -153,22 +153,42 @@ class NetDepositedNegativoTest(_Base):
         self.assertAlmostEqual(d["pct"], 0.0, places=2)
 
     def test_el_cero_sigue_cayendo_al_cost_basis(self):
-        """La otra mitad de la regla: 0 SÍ significa "no lo tengo".
+        """La otra mitad de la regla: en una foto VIEJA, 0 SÍ significa "no lo tengo".
 
         La columna es `NOT NULL DEFAULT 0`, así que las filas anteriores a Phase 6
         traen exactamente 0. Ese fallback tiene que seguir vivo o se le desfasa el
         delta a los usuarios viejos.
+
+        (Hasta el 2026-12-03 este caso usaba fotos de agosto, cuando el cron ya
+        guardaba lo aportado: ahí el 0 es el dato. Ver el test de abajo y
+        `reporting.builder.APORTADO_EN_LA_FOTO_DESDE`.)
         """
         self.pos()
-        self.snap("2026-08-15", 1000.0, "cron", net_dep=0.0, invested=800.0)
-        self.snap("2026-08-16", 1100.0, "cron", net_dep=0.0, invested=800.0)
+        self.snap("2026-05-01", 1000.0, "cron", net_dep=0.0, invested=800.0)
+        self.snap("2026-05-02", 1100.0, "cron", net_dep=0.0, invested=800.0)
 
-        d = main._snapshot_delta(self.conn, self.uid, 1100.0, "2026-08-16",
+        d = main._snapshot_delta(self.conn, self.uid, 1100.0, "2026-05-02",
                                  days=1, latest_netdep=800.0)
         self.assertIsNotNone(d)
         # prev_netdep cae a total_invested (800), igual que latest_netdep → el
         # delta es el movimiento puro de valor: 1100 − 1000 = 100.
         self.assertAlmostEqual(d["usd"], 100.0, places=2)
+
+    def test_en_una_foto_nueva_el_cero_es_el_dato(self):
+        """Una cartera sin ningún depósito registrado: el cron escribe 0 en cada
+        foto, y lo aportado de ahora también es 0. Con el reemplazo por el costo
+        de un solo lado, 1000 → 1100 se publicaba +900 (+90 %): un retiro inventado
+        del tamaño del costo."""
+        self.pos()
+        self.snap("2026-08-15", 1000.0, "cron", net_dep=0.0, invested=800.0)
+        self.snap("2026-08-16", 1100.0, "cron", net_dep=0.0, invested=800.0)
+
+        d = main._snapshot_delta(self.conn, self.uid, 1100.0, "2026-08-16",
+                                 days=1, latest_netdep=0.0)
+        self.assertIsNotNone(d)
+        self.assertAlmostEqual(d["usd"], 100.0, places=2)
+        self.assertAlmostEqual(d["pct"], 10.0, places=2)
+        self.assertAlmostEqual(d["flows"], 0.0, places=2)
 
 
 if __name__ == "__main__":

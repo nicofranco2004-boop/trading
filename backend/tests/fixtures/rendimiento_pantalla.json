@@ -43,5 +43,18 @@
                         "rotulo_con_fecha": true, "valor_al_inicio_usd": 18100.0,
                         "aportes_netos_usd": 0.0}
     }
+  },
+  "sin_aportes_registrados": {
+    "_que_es": "Una cartera sin NINGÚN depósito registrado (lo común en un cliente que el asesor carga a mano): el cron escribe aportado 0 en cada foto y lo aportado de hoy también es 0. Las fotos guardan lo aportado desde el 2026-05-11 (APORTADO_EN_LA_FOTO_DESDE), así que ese 0 es el dato, no un hueco. Cambiarlo por el costo (8.000) inventaba un retiro del tamaño de la cartera y la card 'Hoy' publicaba +US$ 8.100 · +81 %. Y si hoy entra un depósito de 10.000, es un depósito: no puede volverse ganancia. Lo leen frontend/src/utils/evolution.test.js (computeDailyPnl) y backend/tests/test_movimiento_del_dia.py (main.movimiento_del_dia, por el cron de cierre, el de alertas y Reportes).",
+    "cierres": [
+      {"dias_atras": 1, "total_value": 10000, "net_deposited": 0, "total_invested": 8000}
+    ],
+    "vivo": {"valor": 10100, "aportado": 0},
+    "hoy": {"usd": 100, "pct": 0.01, "dias": 1, "aportes": 0},
+    "con_el_reemplazo_por_el_costo": {"usd": 8100, "pct": 0.81},
+    "con_un_deposito_hoy": {
+      "vivo": {"valor": 20100, "aportado": 10000},
+      "hoy": {"usd": 100, "pct": 0.01, "dias": 1, "aportes": 10000}
+    }
   }
 }

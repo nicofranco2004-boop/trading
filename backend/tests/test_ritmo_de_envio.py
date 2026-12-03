@@ -810,7 +810,7 @@ def test_el_brief_del_asesor_se_manda_sin_tener_tomada_la_base(conn, monkeypatch
     from snapshots_job import persist_last_prices
     uid = _usuario(conn, "asesora", tier="advisor")
 
-    def armar(c, u, kind, price_cache=None, market_ctx=None):
+    def armar(c, u, kind, price_cache=None, market_ctx=None, dolar_de_hoy=True):
         persist_last_prices(c, {"GGAL.BA": 6500.0})       # el escritor real
         return {"sections": [{"title": "Tu libro hoy", "items": []}]}
 
@@ -836,7 +836,7 @@ def test_un_brief_salteado_no_deja_la_base_tomada_para_el_siguiente(conn, monkey
     u2 = _usuario(conn, "asesora2", tier="advisor")
     pudo = []
 
-    def armar(c, u, kind, price_cache=None, market_ctx=None):
+    def armar(c, u, kind, price_cache=None, market_ctx=None, dolar_de_hoy=True):
         if u == u2:
             pudo.append(_escribir_desde_otra_conexion())
         persist_last_prices(c, {"GGAL.BA": 6500.0})
@@ -1153,7 +1153,7 @@ def test_un_brief_que_explota_no_deja_la_base_tomada_para_el_siguiente(conn, mon
     u2 = _usuario(conn, "asesora2", tier="advisor")
     pudo = []
 
-    def armar(c, u, kind, price_cache=None, market_ctx=None):
+    def armar(c, u, kind, price_cache=None, market_ctx=None, dolar_de_hoy=True):
         if u == u2:
             pudo.append(_escribir_desde_otra_conexion())
             return {"sections": [{"title": "x", "items": []}]}

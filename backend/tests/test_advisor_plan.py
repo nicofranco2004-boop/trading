@@ -294,6 +294,64 @@ class AdvisorClientsTest(AdvisorBase):
         self.assertEqual(me["label"], "Juan Pérez")
         self.assertEqual(me["notes"], "fee 1% · conservador")
 
+    def test_renombrar_actualiza_el_saludo_si_no_habia_nombre_real(self):
+        # Alta sin «Nombre real» → el nombre de la ficha es el label. Al
+        # renombrar, el «Hola X!» del WhatsApp tiene que seguir al label nuevo.
+        def roster():
+            return {c["client_uid"]: c for c in self.http.get(
+                "/api/advisor/clients", headers=self._hdr(self.advisor)).json()["clients"]}
+        r = self.http.post("/api/advisor/clients", json={"label": "Ficha A"},
+                           headers=self._hdr(self.advisor))
+        sin_nombre = r.json()["client_uid"]
+        r = self.http.post("/api/advisor/clients",
+                           json={"label": "Ficha B", "name": "Nombre Real B"},
+                           headers=self._hdr(self.advisor))
+        con_nombre = r.json()["client_uid"]
+        for cid, label in ((sin_nombre, "Ficha A2"), (con_nombre, "Ficha B2")):
+            r = self.http.patch(f"/api/advisor/clients/{cid}", json={"label": label},
+                                headers=self._hdr(self.advisor))
+            self.assertEqual(r.status_code, 200)
+        ro = roster()
+        self.assertEqual(ro[sin_nombre]["label"], "Ficha A2")
+        self.assertEqual(ro[sin_nombre]["name"], "Ficha A2")
+        # El nombre real que el asesor puso a propósito no se pisa.
+        self.assertEqual(ro[con_nombre]["label"], "Ficha B2")
+        self.assertEqual(ro[con_nombre]["name"], "Nombre Real B")
+
+    def test_label_en_blanco_es_400(self):
+        r = self.http.patch(f"/api/advisor/clients/{self.client_uid}",
+                            json={"label": "   "}, headers=self._hdr(self.advisor))
+        self.assertEqual(r.status_code, 400)
+
+    def test_patch_cambia_y_borra_el_celular(self):
+        # Lo que manda el modal «Editar cliente»: label + phone + notes juntos.
+        # El celular se guarda en dígitos (wa.me no acepta espacios ni '+').
+        r = self.http.patch(f"/api/advisor/clients/{self.client_uid}",
+                            json={"label": "Juan P", "phone": "+54 9 11 2233-4455", "notes": ""},
+                            headers=self._hdr(self.advisor))
+        self.assertEqual(r.status_code, 200)
+        me = [c for c in self.http.get("/api/advisor/clients", headers=self._hdr(self.advisor)).json()["clients"]
+              if c["client_uid"] == self.client_uid][0]
+        self.assertEqual(me["phone"], "5491122334455")
+        # Borrarlo: el modal manda el texto VACÍO. Antes mandaba null, que el
+        # servidor lee como «no lo toques», y el celular viejo quedaba puesto
+        # aunque el asesor viera «Notas guardadas».
+        r = self.http.patch(f"/api/advisor/clients/{self.client_uid}",
+                            json={"label": "Juan P", "phone": "", "notes": ""},
+                            headers=self._hdr(self.advisor))
+        self.assertEqual(r.status_code, 200)
+        me = [c for c in self.http.get("/api/advisor/clients", headers=self._hdr(self.advisor)).json()["clients"]
+              if c["client_uid"] == self.client_uid][0]
+        self.assertIsNone(me["phone"])
+        # Mandar sólo las notas (sin phone) NO borra un celular cargado.
+        self.http.patch(f"/api/advisor/clients/{self.client_uid}",
+                        json={"phone": "5491100000000"}, headers=self._hdr(self.advisor))
+        self.http.patch(f"/api/advisor/clients/{self.client_uid}",
+                        json={"notes": "solo notas"}, headers=self._hdr(self.advisor))
+        me = [c for c in self.http.get("/api/advisor/clients", headers=self._hdr(self.advisor)).json()["clients"]
+              if c["client_uid"] == self.client_uid][0]
+        self.assertEqual(me["phone"], "5491100000000")
+
     def test_revoke_saca_del_roster_y_corta_el_ctx(self):
         r = self.http.post(f"/api/advisor/clients/{self.client_uid}/revoke",
                            headers=self._hdr(self.advisor))
@@ -2380,8 +2438,13 @@ class AdvisorClientAlertsTest(AdvisorBase):
         ayer = (_d.utcnow() - _t(hours=3) - _t(days=1)).date().isoformat()
         conn = main.get_db()
         try:
-            conn.execute("INSERT OR IGNORE INTO snapshots (user_id,date,total_value,total_invested,net_deposited) "
-                         "VALUES (?,?,10000,9000,9000)", (self.client_uid, ayer))
+            # El cierre de ayer como lo escribe el cron, CON su marca. Sin `source`
+            # (y sin composición ni dólar) la foto es INDETERMINADO, y desde la
+            # decisión del 2026-12-03 eso no sirve de cierre ni acá ni en la
+            # tarjeta «Hoy» (`main._acepta_de_cierre`). Lo que prueba este test es
+            # el disparo por cruce y el tope de uno por día, no qué foto es cierre.
+            conn.execute("INSERT OR IGNORE INTO snapshots (user_id,date,total_value,total_invested,net_deposited,source) "
+                         "VALUES (?,?,10000,9000,9000,'cron')", (self.client_uid, ayer))
             conn.commit()
             aa.set_config(conn, self.advisor, up_pct=5, down_pct=5, active=True)
             conn.commit()

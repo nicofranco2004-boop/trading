@@ -3372,6 +3372,33 @@ def init_db():
         if _ts_cols and 'hasta_vela' not in _ts_cols:
             conn.executescript("ALTER TABLE tendencia_semanal ADD COLUMN hasta_vela TEXT;")
 
+        # El resumen de la cartera (resumen_cartera.py): cuánto ganó o perdió al
+        # cierre de cada día hábil, y los viernes también la semana. Cómo le llega
+        # a cada uno (sin fila, 'no': opt-in, como el de los sábados) y lo que ya
+        # se le mandó cada día. La fila del día se escribe ANTES de mandar:
+        # re-correr el cron no manda dos veces.
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS resumen_cartera_prefs (
+                user_id INTEGER PRIMARY KEY,
+                canal TEXT NOT NULL DEFAULT 'no',   -- 'mail' | 'push' | 'ambos' | 'no'
+                created_at TEXT DEFAULT (datetime('now')),
+                updated_at TEXT DEFAULT (datetime('now'))
+            );
+            CREATE TABLE IF NOT EXISTS resumen_cartera_envios (
+                user_id INTEGER NOT NULL,
+                fecha TEXT NOT NULL,                 -- el día ARGENTINO del cierre
+                canal TEXT,                          -- por dónde se mandó
+                hoy_usd REAL,
+                hoy_pct REAL,
+                semana_usd REAL,                     -- sólo los viernes
+                semana_pct REAL,
+                push_ok INTEGER,
+                mail_ok INTEGER,
+                created_at TEXT DEFAULT (datetime('now')),
+                PRIMARY KEY (user_id, fecha)
+            );
+        """)
+
         # Grupos de clientes del asesor: filtros GUARDADOS y dinámicos (se
         # recalculan solos). `rules` es JSON con las condiciones; `excluded` la
         # lista de client_uid sacados a mano del resultado.
@@ -4073,7 +4100,7 @@ def init_db():
                 cnv_matricula TEXT,
                 logo_data TEXT,                  -- data-URI (raster, ≤ ~300KB) del logo
                 brief_open INTEGER DEFAULT 1,    -- brief al abrir el mercado (~11:00 ART)
-                brief_close INTEGER DEFAULT 1,   -- brief al cierre (~17:15 ART)
+                brief_close INTEGER DEFAULT 1,   -- brief al cierre (18:30 ART; hasta 2026-12, 17:15)
                 updated_at TEXT DEFAULT (datetime('now'))
             );
 
@@ -6520,6 +6547,10 @@ _RESET_PORTFOLIO_TABLES = (
     # ESTA cartera. Sin borrarlo, la cuenta vaciada mostraba «la semana pasada
     # era 61 %» de la cartera de antes.
     "tendencia_semanal",
+    # Agregada 2026-12-02 (resumen de la cartera): lo que ganó o perdió ESTA
+    # cartera cada día que se le mandó el resumen. De la cartera de antes, no
+    # de la vaciada.
+    "resumen_cartera_envios",
     # Agregada 2026-11 («Mover a otro broker»): los pases entre brokers y su receta.
     # Sus dos import_batches se van por el paso de import del reset; sin borrar
     # esto, la cuenta vaciada guardaba pases que apuntan a lotes que ya no existen.
@@ -6548,6 +6579,8 @@ _RESET_ADMIN_EXTRA_TABLES = (
     "user_broker_credentials", "import_mappings",
     # Cómo le llega el resumen de los sábados (pieza 15): lo configuró.
     "resumen_semanal_prefs",
+    # Cómo le llega el resumen de su cartera al cierre (2026-12-02): lo configuró.
+    "resumen_cartera_prefs",
     # Las tesis van con sus recordatorios (que son alertas): el reset del
     # usuario no las toca, como a las alertas.
     "tesis",
@@ -8695,6 +8728,11 @@ def _get_dolar_data():
     mep = _fetch_dolar("bolsa")
     ccl = _fetch_dolar("contadoconliqui")
     cripto = _fetch_dolar("cripto")
+    # Qué casas llegaron de la red en ESTA bajada (las que fallaron siguen con el
+    # valor anterior, abajo). Lo lee `_dolar_del_cierre`: un caché recién
+    # «refrescado» con todo fallado se ve igual de fresco que uno bueno.
+    _dolar_cache["al_dia"] = {"blue": bool(blue), "mep": bool(mep),
+                              "ccl": bool(ccl), "cripto": bool(cripto)}
     # Resiliencia per-casa: si un fetch puntual falla (dolarapi tira timeout/500
     # para UNA casa puntual), conservamos el último valor conocido en vez de
     # devolver esa casa en null. Sin esto, un /dolar con ccl=null (pero mep ok)
@@ -8846,6 +8884,30 @@ def _current_cedear_rate():
     except (TypeError, ValueError, AttributeError):
         pass
     return None
+
+
+def _dolar_del_cierre() -> Optional[float]:
+    """El dólar-MEP de AHORA para la vuelta de cierre (`_vuelta_de_cierre`), o
+    None si no se pudo bajar.
+
+    Los dos mails del cierre valúan las carteras con el dólar del caché
+    (`_current_cedear_rate`, `analysis_prep.user_fx`). Ese caché lo refresca la
+    pantalla cuando alguien abre la app; el cron no lo tocaba. Con el caché frío
+    (un deploy o un reinicio sin visitas) las acciones en pesos y los CEDEARs se
+    valuaban al `tc_mep` de la configuración, el del día del registro: medido en
+    la auditoría del 2026-12-03, una cartera de GGAL quieta salía −29,3 % en el
+    resumen. Con el caché viejo, la variación del MEP desde la última visita
+    aparecía como resultado del día. Es el mismo arreglo que la foto nocturna ya
+    tenía para sí (`_get_mep_for_scheduler`, audit M-7): se baja el dólar antes
+    de valuar.
+
+    None si el MEP no llegó EN ESTA bajada (dolarapi caído): el llamador no
+    publica un resultado del día con un dólar que no es el de hoy."""
+    _dolar_cache["ts"] = 0          # fuerza la bajada, aunque el caché sea reciente
+    _get_dolar_data()
+    if not (_dolar_cache.get("al_dia") or {}).get("mep"):
+        return None
+    return _current_cedear_rate()
 
 
 def _current_cripto_rate():
@@ -53704,9 +53766,14 @@ def _latest_snapshot_value(conn, uid: int) -> Optional[float]:
     la cadena contable y el mes publica "Mes sólido — +96,6%" con `basis_incomparable`
     en false, cero operaciones cerradas y cero flujos.
 
-    `INDETERMINADO` entra por el mismo motivo que en el chip de variación: son las
-    filas legacy sin `source`, y excluirlas le borraría el número a los usuarios
-    viejos cuyo snapshot es perfectamente válido. En producción son 4 de 40.717.
+    `INDETERMINADO` entra porque son las filas legacy sin `source`, y excluirlas le
+    borraría el número a los usuarios viejos cuyo snapshot es perfectamente válido.
+    En producción son 4 de 40.717.
+
+    ⚠️ Desde el 2026-12-03 los Δ de 1/7/30 días ya NO aceptan INDETERMINADO: usan
+    la regla de la curva (`_acepta_de_cierre`, decisión de Nico). Éste es otro
+    número (el mes en curso) y no se movió con esa decisión; si se quiere la misma
+    regla acá, es un cambio aparte.
     """
     from reporting.builder import fetch_latest_measured_snapshot
     from twr import MEDICION as _MED, INDETERMINADO as _IND
@@ -53754,8 +53821,7 @@ def _portfolio_snapshot_summary(conn, uid: int, broker_filter: str = "global",
     # prompt lo marca `_note: "Retornos REALES precalculados — citalos, NO hagas
     # aritmética nueva"`, así que el modelo le afirma al usuario que le ganó al S&P.
     from reporting.builder import fetch_latest_measured_snapshot
-    from twr import MEDICION as _MED, INDETERMINADO as _IND
-    latest_snap = fetch_latest_measured_snapshot(conn, uid, accept=(_MED, _IND))
+    latest_snap = fetch_latest_measured_snapshot(conn, uid, accept=_acepta_de_cierre())
     snap_value = float(latest_snap["total_value"]) if latest_snap and broker_filter == "global" else None
     # Si tenemos live override y es global, usamos eso como "ahora";
     # el snap_value se reserva como base para calcular delta_1d (vs cierre).
@@ -53844,12 +53910,20 @@ def _portfolio_snapshot_summary(conn, uid: int, broker_filter: str = "global",
         # misma regla que el motor del frontend (`netDepositedOf(desc[0])` cuando
         # no hay valor vivo).
         if _con_vivo:
-            _latest_netdep = float(compute_net_deposited_db(
-                conn, uid, broker_filter="global", include_baseline=True) or 0)
+            _latest_netdep = _aportado_ahora(conn, uid)
         elif latest_snap is not None:
-            _nd = float(latest_snap.get("net_deposited") or 0)
-            _latest_netdep = _nd if _nd != 0 else float(latest_snap.get("total_invested") or 0)
-    delta_1d = _snapshot_delta(conn, uid, latest_value, latest_date, days=1, latest_netdep=_latest_netdep) if broker_filter == "global" else None
+            # La MISMA regla que la base (`aportado_de_la_foto`): si una punta lee
+            # el 0 como "el costo" y la otra no, la resta inventa un flujo.
+            from reporting.builder import aportado_de_la_foto
+            _latest_netdep = aportado_de_la_foto(latest_snap)
+    # El de un día con valor vivo es `movimiento_del_dia`: la MISMA función que el
+    # mail de cierre del asesor y su alerta de movimiento.
+    if broker_filter != "global":
+        delta_1d = None
+    elif _con_vivo:
+        delta_1d = movimiento_del_dia(conn, uid, latest_value)
+    else:
+        delta_1d = _snapshot_delta(conn, uid, latest_value, latest_date, days=1, latest_netdep=_latest_netdep)
     delta_7d = _snapshot_delta(conn, uid, latest_value, latest_date, days=7, latest_netdep=_latest_netdep) if broker_filter == "global" else None
     delta_30d = _snapshot_delta(conn, uid, latest_value, latest_date, days=30, latest_netdep=_latest_netdep) if broker_filter == "global" else None
 
@@ -53977,6 +54051,52 @@ def _portfolio_snapshot_summary(conn, uid: int, broker_filter: str = "global",
     }
 
 
+def _acepta_de_cierre() -> tuple:
+    """Qué fotos sirven de CIERRE para los Δ de `_portfolio_snapshot_summary`
+    (último cierre, 7 y 30 días; el YTD toma de acá su punta sin valor vivo): las
+    mismas que la curva y la tarjeta «Hoy» del Dashboard (`twr.BORDE_PERIODO`, con
+    el control de base de `_primer_cierre_aceptado` = `twr.es_apto`). Decisión de
+    Nico del 2026-12-03; ver `_snapshot_delta`. Las dos puntas usan ESTA función:
+    si cada una eligiera con su lista, una foto podría cerrar un período sin
+    poder abrirlo."""
+    from twr import BORDE_PERIODO
+    return BORDE_PERIODO
+
+
+def _aportado_ahora(conn, uid: int) -> float:
+    """Lo aportado neto de la cuenta AHORA (con el capital de arranque), para
+    restarlo contra un valor vivo. Es la misma cuenta que escribe el cron en cada
+    foto (`compute_net_deposited`), así las dos puntas del Δ hablan de lo mismo."""
+    from snapshots_job import compute_net_deposited_db
+    return float(compute_net_deposited_db(conn, uid, broker_filter="global",
+                                          include_baseline=True) or 0)
+
+
+def movimiento_del_dia(conn, uid: int, valor_vivo: Optional[float]) -> Optional[dict]:
+    """Cuánto se movió HOY la cartera de `uid`: `valor_vivo` contra su último
+    cierre, descontando la plata que entró o salió. `None` = no hay un número
+    publicable (sin valor vivo, sin un cierre con qué comparar, o el número no
+    pasó la cota de cordura).
+
+    ⚠️ ES LA ÚNICA CUENTA DEL SERVIDOR PARA "CUÁNTO SE MOVIÓ HOY". La leen
+    Reportes («Δ último cierre», vía `_portfolio_snapshot_summary`), el chat y el
+    ✦ del inicio, el resumen de la cartera del inversor (`resumen_cartera`), el
+    mail de cierre del asesor (`advisor_brief.build_brief`) y su alerta de
+    movimiento (`advisor_alerts.evaluate`). Hasta el 2026-12-03 los dos del asesor
+    tenían su propia copia: sin la cota de cordura en la alerta (un precio roto
+    disparaba un aviso), y con otra regla para elegir el cierre de comparación.
+
+    Devuelve lo de `_snapshot_delta` de un día: {usd, pct, prev_date, dias,
+    desde, flows, valor_base}. Qué valor vivo usar lo decide quien llama, con
+    `_valor_vivo_mercado` (la valuación de Reportes); lo que decide cada lector
+    es su política encima de esto (la alerta descarta bases de más de 4 días,
+    el mail las separa con su rótulo)."""
+    if valor_vivo is None or not valor_vivo > 0:
+        return None
+    return _snapshot_delta(conn, uid, valor_vivo, _iso_today(), days=1,
+                           latest_netdep=_aportado_ahora(conn, uid))
+
+
 def _snapshot_delta(conn, uid: int, latest_value: Optional[float],
                     latest_date: Optional[str], days: int,
                     latest_netdep: Optional[float] = None) -> Optional[dict]:
@@ -54015,13 +54135,23 @@ def _snapshot_delta(conn, uid: int, latest_value: Optional[float],
         return None
     # AUDIT D-1: una fila que el import fabricó al costo no es un cierre, y
     # restarle el valor de mercado de hoy da la brecha costo-vs-mercado, no la
-    # variación de N días. Acá aceptamos también las filas legacy sin `source`
-    # (INDETERMINADO): este chip no define el número principal de la pantalla, y
-    # descartarlas se lo borraría a usuarios con snapshots válidos pero viejos.
+    # variación de N días.
     from reporting.builder import (fetch_snapshot_at_or_before, _border_is_fresh,
                                    fetch_first_snapshot_between)
-    from twr import MEDICION, INDETERMINADO
-    _acepta = (MEDICION, INDETERMINADO)
+    # ⚠️ QUÉ FOTO SIRVE DE CIERRE: LA MISMA QUE PARA LA CURVA (decisión de Nico,
+    # 2026-12-03). `_acepta_de_cierre()`: los cierres del cron y las
+    # RECONSTRUCCIONES a mercado, nunca una foto INDETERMINADO. Es lo que ya hacía
+    # la tarjeta «Hoy» del Dashboard (`esApto`) y lo que hacían el mail de cierre
+    # del asesor y su alerta antes de leer esta función. Hasta esa fecha acá era al
+    # revés (INDETERMINADO sí, reconstrucción no), para no borrarle el chip a las
+    # filas legacy sin `source`; pero ésas ya las asciende a MEDICIÓN la cadencia
+    # diaria (`twr.clasificar_serie`), y lo que queda INDETERMINADO es sobre todo
+    # la medición que dejó de describir la cuenta (`medicion_vieja`: se borró una
+    # operación anterior y no se pudo corregir) — justo la que no puede ser base.
+    # Medido sobre la copia del 21/09 (344 días de clientes de asesor): sólo cambia
+    # el primer día después de importar historia, que ahora se mide contra la
+    # reconstrucción y dice cuántos días mide.
+    _acepta = _acepta_de_cierre()
     prev = fetch_snapshot_at_or_before(conn, uid, target, accept=_acepta)
     # ⚠️ LA BASE DE UNA VENTANA DE N DÍAS ES LA DEL CHIP (`rendimientoDelRango`).
     # `fetch_snapshot_at_or_before` da el último cierre ANTERIOR al arranque por
@@ -54069,9 +54199,18 @@ def _snapshot_delta(conn, uid: int, latest_value: Optional[float],
     # Es el MISMO arreglo que `netDepositedOf` en `frontend/src/utils/evolution.js`,
     # y el comentario viejo de acá decía textual "mismo criterio que netDepositedOf
     # del frontend": arreglar uno solo volvía a partir la regla en dos.
-    prev_netdep = float(prev["net_deposited"] or 0)
-    if prev_netdep == 0:
-        prev_netdep = float(prev["total_invested"] or 0)
+    #
+    # ⚠️ Y EL 0 ES HUECO SÓLO EN UNA FOTO DE ANTES DE QUE SE GUARDARA
+    # (`aportado_de_la_foto`, 2026-12-03). Una cartera sin NINGÚN depósito
+    # registrado —lo común en un cliente que el asesor carga a mano— tiene aportado
+    # 0 en todas las fotos del cron y 0 ahora: ese 0 es el dato, y cambiarlo por el
+    # costo inventaba un retiro del tamaño de la cartera ("+81 %" con la cartera en
+    # +1 %). El mail de cierre del asesor y su alerta no tenían el reemplazo y daban
+    # bien; pasarlos a esta cuenta sin esto les traía el error. La pantalla tiene la
+    # misma regla (`aportadoDeLaFoto`) y la tabla de casos que comparten lo fija:
+    # `sin_aportes_registrados` en tests/fixtures/rendimiento_pantalla.json.
+    from reporting.builder import aportado_de_la_foto
+    prev_netdep = aportado_de_la_foto(prev)
     # Cashflow-adjusted: Δ(value − netDeposited). Si el caller no pasa
     # latest_netdep, ambos lados usan 0 (equivalent al raw diff legacy).
     cur_netdep = float(latest_netdep or 0)
@@ -54118,6 +54257,9 @@ def _snapshot_delta(conn, uid: int, latest_value: Optional[float],
         "usd": round(delta_usd, 2),
         "pct": round((delta_usd / _denom) * 100, 2),
         "prev_date": prev["date"],
+        # El valor del cierre de comparación: el mail del asesor suma los de
+        # todo el libro para el % del total.
+        "valor_base": round(prev_v, 2),
         "dias": _dias,
         # La fecha a rotular cuando la base NO es el cierre pegado al arranque
         # (None = la ventana nominal es exacta). Misma semántica que el chip.
@@ -54256,7 +54398,8 @@ def _live_valuation_rate(conn, uid: int) -> float:
         return _user_tc_blue(conn, uid)
 
 
-def _valor_vivo_mercado(conn, uid: int) -> Optional[float]:
+def _valor_vivo_mercado(conn, uid: int, precios: Optional[dict] = None,
+                        frescos_desde: Optional[str] = None) -> Optional[float]:
     """El valor de la cartera AHORA, para medir un rendimiento contra las fotos
     guardadas. `None` si no se puede afirmar (sin posiciones, precios caídos o
     cobertura < 95 %): el llamador cae al último cierre.
@@ -54274,6 +54417,14 @@ def _valor_vivo_mercado(conn, uid: int) -> Optional[float]:
     Lo que SÍ reusa de la valuación del chat son las COTIZACIONES (`_CHAT_PRECIOS`,
     60 s): son las mismas y se acaban de bajar. Sin eso, el primer mensaje de
     cada minuto bajaba precios dos veces antes de que Rendi empezara a hablar.
+
+    `precios` + `frescos_desde`: para quien publica el valor como el de HOY (el
+    resumen de la cartera de las 18:30). `precios` son los que esa corrida bajó
+    para todas las carteras (`snapshots_job.completar_precios`, con su
+    reintento); no se pide nada más por esta, y el último precio conocido sólo
+    rellena con lo guardado desde `frescos_desde` (el comienzo de la corrida).
+    Si con eso no llega al piso de cobertura, None: un precio de ayer haría
+    decir «hoy +0 %» (ver `compute_live_portfolio_value`).
     """
     try:
         # Sin posiciones no hay nada que valuar, y el dólar del día puede salir a
@@ -54282,9 +54433,13 @@ def _valor_vivo_mercado(conn, uid: int) -> Optional[float]:
                         (uid,)).fetchone() is None:
             return None
         import time as _time
-        _ya = _CHAT_PRECIOS.get(uid)
-        _precios = (_ya[1] if _ya and (_time.time() - _ya[0]) < _CHAT_VAL_TTL_SEC
-                    else None)
+        if frescos_desde is not None:
+            _precios = precios or {}
+        else:
+            _ya = _CHAT_PRECIOS.get(uid)
+            _precios = (precios if precios else
+                        _ya[1] if _ya and (_time.time() - _ya[0]) < _CHAT_VAL_TTL_SEC
+                        else None)
         # ⚠️ EN UNA CONEXIÓN PROPIA, QUE GUARDA Y SE CIERRA ACÁ. El cálculo ESCRIBE
         # (`apply_last_known_prices` guarda los "últimos precios conocidos") y no
         # hace commit: sobre la conexión del llamador, esa escritura dejaba la base
@@ -54294,7 +54449,9 @@ def _valor_vivo_mercado(conn, uid: int) -> Optional[float]:
         _c = get_db()
         try:
             lv = compute_live_portfolio_value(_c, uid, _live_valuation_rate(_c, uid),
-                                              CRYPTO_YF, precios=_precios)
+                                              CRYPTO_YF, precios=_precios,
+                                              pedir_faltantes=frescos_desde is None,
+                                              fresh_since=frescos_desde)
             _c.commit()
         finally:
             _c.close()
@@ -56402,8 +56559,11 @@ def advisor_alerts_set(data: AdvisorAlertIn, uid: int = Depends(get_current_user
 @app.api_route("/api/advisor/brief/run-cron", methods=["GET", "POST"])
 def advisor_brief_run_cron(request: Request):
     """Arma y manda el brief del libro a los asesores. `kind=open` (apertura de
-    BYMA, ~11:00 ART: el plan del día) o `kind=close` (cierre, ~17:15 ART: el
-    resultado del día). Lo pega un cron externo días hábiles. Idempotente por
+    BYMA, ~11:00 ART: el plan del día) o `kind=close` (cierre, 18:30 ART desde
+    el 2026-12: el resultado del día, con BYMA y Wall Street ya cerrados; antes
+    corría a las 17:15, con Wall Street abierta de noviembre a marzo). El de
+    cierre manda también el resumen de la cartera de los inversores
+    (`_vuelta_de_cierre`). Lo pega un cron externo días hábiles. Idempotente por
     (asesor, kind, día) → re-correr no duplica. Corre en background (el fetch de
     precios del cierre tarda más que el timeout del gateway).
 
@@ -56415,6 +56575,9 @@ def advisor_brief_run_cron(request: Request):
         raise HTTPException(400, "kind debe ser 'open' o 'close'.")
 
     def _bg():
+        if kind == "close":
+            _vuelta_de_cierre()
+            return
         try:
             import advisor_brief
             res = advisor_brief.run_briefs(kind, get_db)
@@ -56425,6 +56588,57 @@ def advisor_brief_run_cron(request: Request):
     # Guarda anti-doble-corrida, una por tipo: dos pings solapados mandaban el
     # mail dos veces (el log es check-then-act).
     return {**_correr_en_fondo(f"brief_{kind}", _bg), "kind": kind}
+
+
+def _vuelta_de_cierre(now=None) -> dict:
+    """La vuelta de cierre de cada día hábil (decisión de Nico, 2026-12-02): el
+    mail de cierre del asesor y, en la misma pasada, el resumen de la cartera de
+    cada inversor que lo prendió (`resumen_cartera`). Comparten las
+    cotizaciones: lo que bajó el asesor no se vuelve a pedir.
+
+    Corre a las 18:30 de Argentina, cuando ya cerraron BYMA y Wall Street. El
+    resumen del inversor se fija solo si es la hora (`resumen_cartera.toca`): si
+    el cron sigue pegando a las 17:15, el del asesor sale como siempre y el del
+    inversor no, y el parte al admin lo dice.
+
+    Cada parte con su guarda: si el del asesor revienta, el de los inversores
+    sale igual. El parte va SIEMPRE al admin (`emails.send_cierre_run_admin`):
+    la ausencia de ese mail un día hábil es la señal de que el cron no corrió —
+    hasta acá el cierre del asesor no avisaba nada si dejaba de salir."""
+    from billing import emails
+    precios: dict = {}
+    res_asesor = res_cartera = None
+    errores = []
+    # El dólar de HOY, bajado antes de valuar nada (ver `_dolar_del_cierre`).
+    # Sin él, los dos mails salen sin el resultado del día: nunca con el dólar
+    # del día del registro.
+    try:
+        dolar_de_hoy = _dolar_del_cierre() is not None
+    except Exception as ex:
+        log.error("cierre: no se pudo bajar el dólar: %s", ex, exc_info=True)
+        dolar_de_hoy = False
+    if not dolar_de_hoy:
+        errores.append("no se pudo bajar el dólar MEP de hoy (dolarapi): salieron sin el "
+                       "resultado del día")
+    try:
+        import advisor_brief
+        res_asesor = advisor_brief.run_briefs("close", get_db, price_cache=precios,
+                                              dolar_de_hoy=dolar_de_hoy)
+        log.info("advisor brief close: %s", res_asesor)
+    except Exception as ex:
+        log.error("advisor brief close falló: %s", ex, exc_info=True)
+        errores.append(f"mail de cierre del asesor: {type(ex).__name__}: {ex}")
+    try:
+        import resumen_cartera
+        res_cartera = resumen_cartera.correr(get_db, now, precios=precios,
+                                             dolar_de_hoy=dolar_de_hoy)
+        log.info("resumen de la cartera: %s", res_cartera)
+    except Exception as ex:
+        log.error("resumen de la cartera falló: %s", ex, exc_info=True)
+        errores.append(f"resumen de la cartera: {type(ex).__name__}: {ex}")
+    _avisar_admin(emails.send_cierre_run_admin, asesor=res_asesor,
+                  cartera=res_cartera, errores=errores)
+    return {"asesor": res_asesor, "cartera": res_cartera, "errores": errores}
 
 
 @app.get("/api/advisor/brief/preview")
@@ -56589,6 +56803,36 @@ def market_brief_prefs_set(data: MarketBriefPrefsIn,
         return {"ok": True, "enabled": bool(data.enabled)}
     finally:
         conn.close()
+
+# ─── Resumen de la cartera al cierre (una alerta más, opt-in) ───────────────
+# Cada día hábil a las 18:30 ART, cuánto ganó o perdió la cartera; los viernes,
+# también la semana. Motor: backend/resumen_cartera.py. Lo manda la vuelta de
+# cierre (`_vuelta_de_cierre`), el mismo cron que el mail de cierre del asesor.
+
+class ResumenCarteraIn(BaseModel):
+    canal: str = Field(..., pattern="^(mail|push|ambos|no)$")
+
+
+@app.get("/api/resumen-cartera/canal")
+def resumen_cartera_canal_get(uid: int = Depends(get_effective_user)):
+    """Cómo le llega el resumen: 'mail' | 'push' | 'ambos' | 'no'. Sin fila es
+    'no' (opt-in)."""
+    import resumen_cartera
+    with db_abierta() as conn:
+        return {"canal": resumen_cartera.canal(conn, uid)}
+
+
+@app.put("/api/resumen-cartera/canal")
+def resumen_cartera_canal_put(data: ResumenCarteraIn, uid: int = Depends(get_effective_user)):
+    """Mail / Notificación / Las dos / No quiero. Una cuenta que administra un
+    asesor lo recibe el asesor, con el nombre del cliente (`alerts_engine.entrega`),
+    como el resumen de los sábados."""
+    import resumen_cartera
+    with db_abierta() as conn:
+        resumen_cartera.guardar_canal(conn, uid, data.canal)
+        conn.commit()
+    return {"ok": True, "canal": data.canal}
+
 
 # ─── Push notifications (Sprint M4) ──────────────────────────────────────────
 # Web Push (VAPID). Funciona en Chrome/Firefox/Edge desktop + Android. iOS Safari
@@ -57281,18 +57525,36 @@ def advisor_patch_client(
     data: AdvisorClientPatchIn,
     uid: int = Depends(get_current_user),
 ):
-    """Edita label y/o notas PRIVADAS del vínculo (el cliente nunca las ve)."""
+    """Edita label, celular y/o notas PRIVADAS del vínculo (el cliente nunca
+    las ve). Lo usa el modal «Editar cliente» del roster.
+
+    `phone`: None = no tocar; '' = borrar (queda NULL)."""
     if data.label is None and data.notes is None and data.phone is None:
         raise HTTPException(400, "Nada para actualizar")
+    if data.label is not None and not data.label.strip():
+        # min_length=1 deja pasar "   ", que después del strip quedaba vacío.
+        raise HTTPException(400, "El nombre no puede quedar vacío")
     conn = get_db()
     try:
         _require_advisor(conn, uid)
-        _advisor_own_link(conn, uid, client_uid)
+        link = _advisor_own_link(conn, uid, client_uid)
         with conn:
             if data.label is not None:
+                nuevo = data.label.strip()
                 conn.execute(
                     "UPDATE advisor_clients SET label=? WHERE advisor_uid=? AND client_uid=?",
-                    (data.label.strip(), uid, client_uid))
+                    (nuevo, uid, client_uid))
+                # Si al crearlo no puso «Nombre real», el alta copió el label a
+                # users.name, y de ahí sale el «Hola X!» del WhatsApp. Renombrar
+                # sin esto dejaba saludando con el nombre viejo («Hola Cliente!»).
+                # Sólo en la ficha que el asesor todavía administra (sin
+                # reclamar) y cuyo nombre ES el label viejo: un nombre real que
+                # puso a propósito, o la cuenta de un cliente que ya entró, no se
+                # tocan.
+                conn.execute(
+                    """UPDATE users SET name=?
+                       WHERE id=? AND managed_by=? AND approved=0 AND name=?""",
+                    (nuevo, client_uid, uid, (link["label"] or "").strip()))
             if data.notes is not None:
                 conn.execute(
                     "UPDATE advisor_clients SET notes=? WHERE advisor_uid=? AND client_uid=?",

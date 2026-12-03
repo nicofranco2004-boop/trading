@@ -377,6 +377,36 @@ function netDepositedOf(s) {
 }
 
 /**
+ * APORTADO_EN_LA_FOTO_DESDE / aportadoDeLaFoto — lo aportado de una foto, para
+ * restarlo en un Δ(valor − aportado): "Hoy", "Este mes", el chip de la curva.
+ *
+ * ⚠️ EL 0 ES HUECO SÓLO EN UNA FOTO ANTERIOR A QUE SE GUARDARA (2026-12-03).
+ * `netDepositedOf` cambia TODO 0 por el costo. Pero una cartera sin ningún
+ * depósito registrado —lo común en un cliente que el asesor carga a mano— tiene
+ * aportado 0 en cada foto del cron y 0 hoy: ese 0 es el dato. Restado contra el
+ * costo de un solo lado inventaba un retiro del tamaño de la cartera: 10.000 →
+ * 10.100 con costo 8.000 decía "Hoy +81 %". Las fotos guardan lo aportado desde
+ * el 2026-05-11 (la foto nocturna del servidor); antes, el 0 sí es "no lo tengo".
+ *
+ * Espejo exacto de `aportado_de_la_foto` / `APORTADO_EN_LA_FOTO_DESDE` en
+ * backend/reporting/builder.py (`evolution.test.js` compara la fecha leyendo ese
+ * archivo), y la tabla compartida lo fija: `sin_aportes_registrados` en
+ * backend/tests/fixtures/rendimiento_pantalla.json.
+ *
+ * `netDepositedOf` sigue para la curva del retorno total (`buildEvolutionFromSnapshots`):
+ * ahí no se resta contra otra punta, y el costo es la base razonable.
+ */
+export const APORTADO_EN_LA_FOTO_DESDE = '2026-05-11'
+
+function aportadoDeLaFoto(s) {
+  const nd = +(s?.net_deposited ?? 0)
+  if (nd === 0 && String(s?.date || '').slice(0, 10) < APORTADO_EN_LA_FOTO_DESDE) {
+    return +(s?.total_invested || 0)
+  }
+  return nd
+}
+
+/**
  * capitalMaximoAportado — el denominador estable del retorno total.
  *
  * EL PROBLEMA. El "+X %" del hero se calcula sobre `netDeposited`, que es
@@ -566,10 +596,12 @@ export function computeReturnDelta(snapshots, { liveValue = null, liveNetDeposit
   let todayValue, todayNetDep
   if (liveValue != null) {
     todayValue = +liveValue
-    todayNetDep = liveNetDeposited != null ? +liveNetDeposited : netDepositedOf(desc[0])
+    todayNetDep = liveNetDeposited != null ? +liveNetDeposited : aportadoDeLaFoto(desc[0])
   } else {
     todayValue = +(desc[0].total_value || 0)
-    todayNetDep = netDepositedOf(desc[0])
+    // La MISMA regla que la base (`aportadoDeLaFoto`): si una punta lee el 0 como
+    // "el costo" y la otra no, la resta inventa un flujo.
+    todayNetDep = aportadoDeLaFoto(desc[0])
   }
 
   // Referencia (cierre del período anterior).
@@ -652,7 +684,7 @@ export function computeReturnDelta(snapshots, { liveValue = null, liveNetDeposit
 function deltaDesde(base, todayValue, todayNetDep, today, { dietz = true } = {}) {
   if (!base || !(base.total_value > 0)) return null
   const valorInicio = +base.total_value
-  const aportadoBase = netDepositedOf(base)
+  const aportadoBase = aportadoDeLaFoto(base)
   const aportes = todayNetDep - aportadoBase
   const usd = (todayValue - todayNetDep) - (valorInicio - aportadoBase)
   const denominador = dietz ? valorInicio + 0.5 * aportes : valorInicio
@@ -759,7 +791,7 @@ export function rendimientoDelRango(snapshots, { dias = null, liveValue = null, 
     base = [antes, adentro].filter(Boolean).sort((a, b) => distancia(a) - distancia(b))[0]
     desde = base.date
   }
-  const aportadoHoy = liveNetDeposited != null ? +liveNetDeposited : netDepositedOf(cierres[cierres.length - 1])
+  const aportadoHoy = liveNetDeposited != null ? +liveNetDeposited : aportadoDeLaFoto(cierres[cierres.length - 1])
   const r = deltaDesde(base, +liveValue, aportadoHoy, hoy)
   return r && { ...r, desde }
 }

@@ -1077,17 +1077,21 @@ class VariacionesF4Test(unittest.TestCase):
         self.assertIsNotNone(d1)
         self.assertAlmostEqual(d1["usd"], 500.0, delta=1)          # NO 50.500
 
-    def test_h7_chip_acepta_la_fila_vieja_sin_marca_salvo_a_fin_de_mes(self):
-        """El chip acepta a propósito las filas legacy SIN `source` (anteriores a
-        la columna): descartarlas le borraría el Δ1d a usuarios con fotos válidas
-        (`main._snapshot_delta`, `accept=(MEDICION, INDETERMINADO)`). Pero sin marca
-        y a fin de mes es la firma del import, y ésa no es un cierre. h7 y b1 cubrían
-        la primera mitad de rebote, sólo del 2 al 31; ahora llevan la marca del cron
-        y esto las prueba a las dos con el reloj FIJO."""
+    def test_h7_chip_no_toma_de_cierre_una_fila_suelta_sin_marca(self):
+        """Una fila SIN `source`, sin composición y sin dólar estampado, sola (sin
+        la cadencia diaria que la asciende a medición), es INDETERMINADO.
+
+        Hasta el 2026-12-03 el chip la aceptaba a mitad de mes
+        (`accept=(MEDICION, INDETERMINADO)`, para no borrarle el Δ1d a usuarios
+        legacy). Desde la decisión de Nico de ese día (opción B) sirve de cierre lo
+        mismo que para la curva y la tarjeta «Hoy» (`main._acepta_de_cierre`), y
+        ésta no: ni a mitad de mes ni —como antes— a fin de mes, donde además es la
+        firma de lo que fabrica el import. Con la marca del cron sí es cierre (h7 y
+        b1, arriba). Reloj FIJO: estos casos fallaban sólo el día 1."""
         import fechas
         self.addCleanup(setattr, fechas, "ahora_art", fechas.ahora_art)
         casos = {
-            "mitad de mes": (datetime(2026, 10, 15, 12), 500.0),
+            "mitad de mes": (datetime(2026, 10, 15, 12), None),
             "día 1 (ayer = fin de mes)": (datetime(2026, 10, 1, 12), None),
         }
         for caso, (ahora, esperado) in casos.items():

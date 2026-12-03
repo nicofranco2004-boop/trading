@@ -8,6 +8,7 @@
 import { useState } from 'react'
 import { X, Check, ExternalLink } from 'lucide-react'
 import { whatsappUrl } from '../../utils/support'
+import { TEXTO_EDITAR_CLIENTE } from './textos'
 
 const firstName = (c) => String(c.name || c.label || '').trim().split(/\s+/)[0] || ''
 
@@ -87,7 +88,7 @@ export default function GroupWhatsAppModal({ group, clients, onClose }) {
             {withPhone.length === 0 && (
               <p className="text-xs text-ink-3 px-3 py-4 text-center">
                 Ninguno de estos clientes tiene el celular cargado. Podés agregarlo
-                desde “Notas privadas” en cada uno.
+                desde el menú ⋮ de cada uno → «{TEXTO_EDITAR_CLIENTE}».
               </p>
             )}
           </div>

@@ -1552,7 +1552,7 @@ Edge-trigger + tope de 1 aviso/día, **por (asesor, cliente)**.
 
 ### `advisor_brief_log` (`backend/main.py:1769-1775`)
 
-Idempotencia del brief 2×/día (apertura ~11:00 ART, cierre ~17:15 ART).
+Idempotencia del brief 2×/día (apertura ~11:00 ART, cierre ~18:30 ART (17:15 hasta 2026-12)).
 
 | campo | tipo | significado | quién escribe | quién lee | notas |
 |---|---|---|---|---|---|
@@ -1643,7 +1643,7 @@ Marca del asesor en los informes + preferencias del brief. **Una fila por asesor
 | `cnv_matricula` | TEXT | matrícula CNV | ídem | ídem | Aparece en la pantalla pública del link-request para que el cliente sepa quién le pide (`backend/main.py:35197-35199`) |
 | `logo_data` | TEXT | **data-URI raster del logo, ≤ ~300KB** | `:35929` / `:35936` | branding | ⚠️ Columna agregada por migración (`backend/main.py:2219`). ⚠️ Además hay un **ALTER en caliente dentro del endpoint**: si el UPDATE falla, se hace `ALTER TABLE advisor_profile ADD COLUMN logo_data TEXT` y se reintenta (`backend/main.py:35931-35937`) — DDL en el camino de un request. ⚠️ Y `backend/scripts/copiar_a_postgres.py:366` la señala como la candidata a fila gigante en la migración |
 | `brief_open` | INTEGER DEFAULT 1 | brief de apertura (~11:00 ART) | `:34019` | `brief_enabled` (`backend/advisor_brief.py:55-62`) | ⚠️ Migración (`backend/main.py:2221`) |
-| `brief_close` | INTEGER DEFAULT 1 | brief de cierre (~17:15 ART) | `:34022` | ídem | ⚠️ Migración (`backend/main.py:2223`) |
+| `brief_close` | INTEGER DEFAULT 1 | brief de cierre (~18:30 ART; 17:15 hasta 2026-12) | `:34022` | ídem | ⚠️ Migración (`backend/main.py:2223`) |
 | `updated_at` | TEXT DEFAULT `datetime('now')` | — | `:35917,:35929` | 💀 nadie | 💀 |
 
 Sin índices más allá de la PK. [V]
@@ -8827,7 +8827,7 @@ Ocho `@app.on_event("startup")` y un `@app.on_event("shutdown")`. Todos menos `_
 
 ### `GET|POST /api/advisor/brief/run-cron` — `backend/main.py:33936`
 
-- **Qué hace**: arma y **manda por mail** el brief del libro a todos los asesores. `kind=open` (apertura de BYMA, ~11:00 ART: el plan del día) o `kind=close` (~17:15 ART: el resultado).
+- **Qué hace**: arma y **manda por mail** el brief del libro a todos los asesores. `kind=open` (apertura de BYMA, ~11:00 ART: el plan del día) o `kind=close` (~18:30 ART desde 2026-12, antes ~17:15: el resultado).
 - **Quién puede llamarlo**: **SIN AUTENTICACIÓN de usuario.** `[V]` Token contra `ADVISOR_BRIEF_TOKEN` **o, como fallback, `SNAPSHOT_CRON_TOKEN`** (`backend/main.py:33946-33947`). Sin ninguna de las dos → 503.
 - **Params**: query `token`, query `kind` (`open|close`, default `open`). `[V]` `kind` se lee de `request.query_params` a mano (`backend/main.py:33954`), no como parámetro de FastAPI → **no aparece en el OpenAPI/`/docs`**.
 - **Tablas**: `[V]` vía `advisor_brief.run_briefs` (`backend/advisor_brief.py:371`): `users` (tier advisor), `advisor_profile` (prefs), `advisor_brief_log` (idempotencia), `advisor_clients`, `positions`, `brokers`, `snapshots`, `fx_rates_daily`, `financial_events`, `advisor_claim_tokens`.
@@ -12717,7 +12717,7 @@ El docstring del módulo dice **"6 emails"** (`emails.py:6`). Hay **28** [V].
 | 20 | `send_new_login_alert` | `Nuevo inicio de sesión · Rendi` | login desde un `ua_hash` nunca visto | `backend/main.py:3021` | `emails.py:1260` | support |
 | 21 | `send_user_recommendation` | `[Recomendación] {asunto}` | el usuario manda feedback | `backend/main.py:29236` | `emails.py:1314` | noreply + `reply_to` del usuario |
 | 22 | `send_recommendation_acknowledgment` | `Recibimos tu recomendación — Rendi` | acuse al usuario tras el anterior | `backend/main.py:29261` | `emails.py:1394` | (default) |
-| 23 | `send_advisor_brief` | `{title} · {headline}` (≤120 chars) | brief del asesor (apertura ~11:00 / cierre ~17:15 ART) | `backend/advisor_brief.py:396` | `emails.py:1447` | noreply |
+| 23 | `send_advisor_brief` | `{title} · {headline}` (≤120 chars) | brief del asesor (apertura ~11:00 / cierre ~18:30 ART (17:15 hasta 2026-12)) | `backend/advisor_brief.py:396` | `emails.py:1447` | noreply |
 | 24 | **`send_trial_started`** | `Ya tenés Rendi Pro por 7 días` | día 1 — al activar el trial, **en el momento**, no por cron | `backend/billing/trial.py:411` | `emails.py:1522` | noreply |
 | 25 | **`send_trial_pro_ending`** | `Mañana termina tu semana de Pro` | día 7 — cron | `backend/billing/trial.py:705` | `emails.py:1560` | noreply |
 | 26 | **`send_trial_ending_soon`** | `Te quedan N días de prueba en Rendi` | día 14 — cron | `backend/billing/trial.py:733` | `emails.py:1590` | noreply |
@@ -13650,10 +13650,10 @@ Frontend: `frontend/src/components/advisor/AdvisorAlerts.jsx` (card por tipo + h
 | Kind | Hora | Contenido |
 |---|---|---|
 | `open` | ~11:00 ART (abre BYMA) | **El plan del día**: a quién llamar (las colas del libro, top 5), eventos de HOY de activos del libro con atribución, invitaciones por vencer (≤2 días) |
-| `close` | ~17:15 ART (cerró BYMA) | **El resultado del día**: Δ del día valuando EN VIVO vs el último snapshot apto, mejor y peor cliente, los activos que mandan (motor estrella), flujos del mes |
+| `close` | ~18:30 ART (cerraron BYMA y Wall Street; 17:15 hasta 2026-12) | **El resultado del día**: Δ del día valuando EN VIVO vs el último snapshot apto, mejor y peor cliente, los activos que mandan (motor estrella), flujos del mes |
 
 **Por qué el Δ del cierre no sale de snapshots** `[V]`: el cron nocturno corre 23:59, así que a las
-17:15 el último snapshot es el de ayer. Se valúa en vivo con `live_book_values`
+18:30 el último snapshot es el de ayer. Se valúa en vivo con `live_book_values`
 (`advisor_brief.py:83-157`), que además **persiste** los precios traídos en `asset_last_price`
 ("beneficia al resto de la app", `advisor_brief.py:127`) y comparte el `price_cache` entre
 asesores dentro de la misma corrida.
@@ -15747,7 +15747,7 @@ No hay `numReplicas`, ni volumen declarado, ni healthcheck.
 |---|---|---|---|---|---|
 | `GET/POST /api/snapshots/run-cron` | `backend/main.py:33647` | `SNAPSHOT_CRON_TOKEN` | 1×/día ~03:00 UTC | **Thread** (`backend/main.py:33677`), devuelve `{"status":"started"}` | Sí — `_snapshot_cron_lock` + flag global (`backend/main.py:33670-33676`) |
 | `GET/POST /api/alerts/evaluate` | `backend/main.py:33590` | `ALERTS_CRON_TOKEN` | cada ~10 min | **Sincrónico** | **No** |
-| `GET/POST /api/advisor/brief/run-cron` | `backend/main.py:33936` | `ADVISOR_BRIEF_TOKEN` (fallback: `SNAPSHOT_CRON_TOKEN`) | 2×/día hábil (`kind=open` ~11:00 ART, `kind=close` ~17:15 ART) | **Thread** (`backend/main.py:33975`) | Sí — `_brief_cron_lock` por `kind` (`backend/main.py:33959-33963`) |
+| `GET/POST /api/advisor/brief/run-cron` | `backend/main.py:33936` | `ADVISOR_BRIEF_TOKEN` (fallback: `SNAPSHOT_CRON_TOKEN`) | 2×/día hábil (`kind=open` ~11:00 ART, `kind=close` ~18:30 ART (17:15 hasta 2026-12)) | **Thread** (`backend/main.py:33975`) | Sí — `_brief_cron_lock` por `kind` (`backend/main.py:33959-33963`) |
 | `GET/POST /api/iol/lab/run-cron` | `backend/main.py:31559` | `IOL_LAB_CRON_TOKEN` | cada hora | **Sincrónico** («son 1-3 cuentas») | **No** |
 
 `[V]` Detalle relevante del token por query param: el docstring de `backend/mantenimiento.py` explica que para el bypass de mantenimiento se eligió header y NO query param «porque un token en la URL queda en los logs del proxy, en el historial del navegador y en el `Referer`». `[V]` Los cuatro crons **aceptan igual el `?token=`** (`backend/main.py:33600-33601`, `:33668-33669`, `:33951-33952`, `:31567`). `[I]` O sea: el criterio de seguridad que se aplicó al bypass de mantenimiento no se aplicó a los tokens de cron, que valen lo mismo (disparan trabajo global sobre todos los usuarios). Además la comparación es `!=` de strings, no `hmac.compare_digest` como en `bypass_valido` (`backend/mantenimiento.py:112`).
