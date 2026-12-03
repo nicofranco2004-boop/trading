@@ -181,5 +181,56 @@ class CuentaViejaQueSeMigraAlImportar(CobroEnPesosDolarDelDia):
 
 
 
+class PuestaAlDiaDeLoGuardado(CobroEnPesosDolarDelDia):
+    """Lo importado ANTES del arreglo quedó con la ganancia al dólar de la config. La
+    puesta al día del arranque (`main._poner_al_dia_cobros_en_pesos`, OK de Nico del
+    03/12) lo deja igual que importado hoy, sin tocar el aportado ni lo dudoso."""
+
+    def setUp(self):
+        super().setUp()
+        # Lo que escribía el persister de antes: monto ÷ el dólar de la config.
+        with self.conn:
+            self.conn.execute(
+                "UPDATE operations SET pnl_usd = ROUND(quantity / ?, 2) "
+                "WHERE user_id=? AND op_type IN ('Dividendo','Interés')",
+                (TC_CONFIG, self.uid))
+            main._recalc_pnl_realized_from_ops(self.conn, self.uid)
+        self.assertAlmostEqual(float(self._mensual()[(2023, 5)]["pnl_realized"]), 33.22, places=2)
+
+    def _aportado(self):
+        return sum(float(r["deposits"] or 0) - float(r["withdrawals"] or 0)
+                   for r in self._mensual().values())
+
+    def test_pone_al_dia_la_ganancia_realizada(self):
+        aportado = self._aportado()
+        r = main._poner_al_dia_cobros_en_pesos()
+        self.assertEqual((r["cuentas"], r["cambiadas"], r["fallidas"]), (1, 2, 0), r)
+        m = self._mensual()
+        self.assertAlmostEqual(float(m[(2023, 5)]["pnl_realized"]), DIVIDENDO_USD, places=2)
+        self.assertAlmostEqual(float(m[(2026, 8)]["pnl_realized"]), INTERES_USD, places=2)
+        for op_type, pnl, estampado in self._cobros():
+            self.assertAlmostEqual(pnl, round(estampado, 2), places=6, msg=op_type)
+        self.assertAlmostEqual(self._aportado(), aportado, places=4)
+
+    def test_una_segunda_corrida_no_hace_nada(self):
+        main._poner_al_dia_cobros_en_pesos()
+        from importing import persister as ps
+        self.assertEqual(ps.cuentas_con_cobros_desfasados(self.conn), [])
+        self.assertEqual(main._poner_al_dia_cobros_en_pesos()["cuentas"], 0)
+
+    def test_una_fila_que_no_dice_pesos_no_se_toca(self):
+        # Sin moneda en una cuenta en pesos no se sabe si son pesos o dólares
+        # (medido el 02/12: ~540 filas así en 6 cuentas). Se deja como está.
+        with self.conn:
+            self.conn.execute(
+                "UPDATE import_normalized_tx SET currency=NULL "
+                "WHERE batch_id=? AND operation_type='DIVIDEND'", (self.batch_id,))
+        r = main._poner_al_dia_cobros_en_pesos()
+        self.assertEqual(r["cambiadas"], 1, r)
+        m = self._mensual()
+        self.assertAlmostEqual(float(m[(2023, 5)]["pnl_realized"]), 33.22, places=2)
+        self.assertAlmostEqual(float(m[(2026, 8)]["pnl_realized"]), INTERES_USD, places=2)
+
+
 if __name__ == "__main__":
     unittest.main()

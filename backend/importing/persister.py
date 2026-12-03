@@ -262,6 +262,40 @@ def dolares_de_un_cobro(conn, uid: int, tx: NormalizedTx, moneda_cuenta: str) ->
         conn=conn if hist else None, date=tx.date if hist else None))
 
 
+def _cobros_en_pesos_sql() -> str:
+    """FROM + WHERE de los cobros que `reanotar_ganancia_de_cobros` revisa: los
+    dividendos e intereses importados, vivos, EN PESOS en una cuenta en pesos, con su
+    operación y su dólar estampado. Uno solo para la función y para quien busca las
+    cuentas que la necesitan (`cuentas_con_cobros_desfasados`)."""
+    from .schema import tx_vivas
+    return f"""
+              FROM {tx_vivas('n', 'ib')}
+              JOIN operations o ON o.id = n.created_operation_id AND o.user_id = ib.user_id
+              JOIN brokers b ON b.user_id = o.user_id AND b.name = o.broker
+             WHERE n.operation_type IN ('DIVIDEND', 'INTEREST')
+               AND o.op_type IN ('Dividendo', 'Interés')
+               AND UPPER(COALESCE(b.currency, '')) = 'ARS'
+               AND UPPER(COALESCE(n.currency, '')) = 'ARS'
+               AND n.gross_amount IS NOT NULL AND n.gross_amount > 0
+               AND n.gross_amount_usd IS NOT NULL"""
+
+
+def cuentas_con_cobros_desfasados(conn) -> List[int]:
+    """Las cuentas con algún cobro en pesos cuya ganancia anotada no es la de
+    `dolares_de_un_cobro`. Para una fila en pesos con su dólar estampado esa regla
+    ES el dólar estampado (redondeado al centavo), así que la búsqueda compara con él
+    — en una sola consulta, sin recorrer cuenta por cuenta. Quien decide qué se
+    escribe sigue siendo `reanotar_ganancia_de_cobros`: si la regla cambiara y esto
+    trajera una cuenta de más, la función no tocaría nada en ella.
+
+    `ABS(...) > 0.0051` y no `ROUND(x, 2) <>`: Postgres no tiene ROUND de un número
+    con decimales a 2 lugares sin pasarlo a `numeric`, y esto corre en los dos motores."""
+    return [int(r[0]) for r in conn.execute(
+        f"""SELECT DISTINCT ib.user_id {_cobros_en_pesos_sql()}
+               AND ABS(COALESCE(o.pnl_usd, 0) - n.gross_amount_usd) > 0.0051
+             ORDER BY ib.user_id""").fetchall()]
+
+
 def reanotar_ganancia_de_cobros(conn, uid: int, *, aplicar: bool = True) -> Dict[str, Any]:
     """Vuelve a pasar a dólares, con `dolares_de_un_cobro`, la ganancia de cada
     dividendo e interés importado EN PESOS que sigue vivo en la cuenta. Toca sólo
@@ -274,7 +308,10 @@ def reanotar_ganancia_de_cobros(conn, uid: int, *, aplicar: bool = True) -> Dict
         su día y los cobros se quedaban con el viejo — el mismo desfasaje que esta
         regla vino a cerrar, abierto de nuevo en cada migración;
       · la puesta al día de lo ya importado con la regla vieja (el dólar de la
-        config), con el OK de Nico.
+        config): `main._poner_al_dia_cobros_en_pesos`, al arrancar el servidor
+        (OK de Nico, 03/12/2026);
+      · la prueba de la reparación de cauciones, para la cuenta reparada el 02/12
+        con el código de antes (sus intereses quedaron al dólar de la config).
 
     Sólo filas cuya moneda dice PESOS en una cuenta en pesos: ahí no hay duda de
     qué son. Las que no traen moneda, o traen otra, en una cuenta en pesos (medido
@@ -284,20 +321,10 @@ def reanotar_ganancia_de_cobros(conn, uid: int, *, aplicar: bool = True) -> Dict
 
     `aplicar=False` sólo cuenta (para el informe en sólo lectura)."""
     from types import SimpleNamespace
-    from .schema import tx_vivas
     filas = conn.execute(
         f"""SELECT o.id AS op_id, o.pnl_usd, n.date, n.gross_amount, n.gross_amount_usd,
-                   n.currency
-              FROM {tx_vivas('n', 'ib')}
-              JOIN operations o ON o.id = n.created_operation_id AND o.user_id = ib.user_id
-              JOIN brokers b ON b.user_id = o.user_id AND b.name = o.broker
-             WHERE ib.user_id = ?
-               AND n.operation_type IN ('DIVIDEND', 'INTEREST')
-               AND o.op_type IN ('Dividendo', 'Interés')
-               AND UPPER(COALESCE(b.currency, '')) = 'ARS'
-               AND UPPER(COALESCE(n.currency, '')) = 'ARS'
-               AND n.gross_amount IS NOT NULL AND n.gross_amount > 0
-               AND n.gross_amount_usd IS NOT NULL""",
+                   n.currency {_cobros_en_pesos_sql()}
+               AND ib.user_id = ?""",
         (uid,)).fetchall()
     out = {"revisadas": len(filas), "cambiadas": 0, "antes_usd": 0.0, "despues_usd": 0.0}
     for f in filas:

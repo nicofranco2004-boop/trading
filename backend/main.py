@@ -53134,6 +53134,80 @@ def _migrate_estampar_base():
     threading.Thread(target=worker, daemon=True).start()
 
 
+def _poner_al_dia_cobros_en_pesos() -> dict:
+    """Pone al día la ganancia de los dividendos e intereses importados EN PESOS que
+    se anotaron con la regla vieja: monto ÷ el `tc_blue` de la config (1.300–1.500 en
+    todas las cuentas), en vez del dólar de su día con que entran los aportes. La
+    regla nueva y por qué: `persister.dolares_de_un_cobro`.
+
+    Medido en producción el 02/12 (sólo lectura, totales): 9.588 cobros en 444
+    cuentas, 383 con algún cambio — casi todas de menos de US$ 100 — y una con
+    US$ 5,74 M de ganancia realizada que no existe (pesos guardados como dólares,
+    imports de junio y julio de 2026). La ganancia total y el rendimiento del
+    Dashboard no se mueven (salen de valor − aportado); cambia la ganancia
+    REALIZADA y su reparto mes a mes. OK de Nico: 03/12/2026.
+
+    Cuenta por cuenta, cada una en su transacción y con su turno (el mismo que un
+    import): re-anota con `reanotar_ganancia_de_cobros` y rearma los meses con
+    `_recalc_pnl_realized_from_ops`. Una cuenta que falla no frena a las demás y
+    queda para el próximo arranque. Idempotente: con todo al día, la búsqueda de una
+    sola consulta (`cuentas_con_cobros_desfasados`) no trae ninguna cuenta.
+
+    Devuelve los totales; el hook de arranque los deja en el log."""
+    out = {"cuentas": 0, "cambiadas": 0, "antes_usd": 0.0, "despues_usd": 0.0, "fallidas": 0}
+    with db_abierta() as conn:
+        uids = _import_persister.cuentas_con_cobros_desfasados(conn)
+    for uid in uids:
+        def _una(uid=uid):
+            conn = get_db()
+            try:
+                with conn:
+                    _tomar_turno_de_la_puerta(conn, uid)
+                    r = _import_persister.reanotar_ganancia_de_cobros(conn, uid)
+                    if r["cambiadas"]:
+                        _recalc_pnl_realized_from_ops(conn, uid)
+                return r
+            finally:
+                conn.close()
+        try:
+            r = _run_with_lock_retry(_una, attempts=5, base_delay=2.0)
+        except Exception:
+            log.exception("cobros en pesos: no se pudo poner al día la cuenta %s", uid)
+            out["fallidas"] += 1
+            continue
+        if r["cambiadas"]:
+            out["cuentas"] += 1
+            out["cambiadas"] += r["cambiadas"]
+            out["antes_usd"] += r["antes_usd"]
+            out["despues_usd"] += r["despues_usd"]
+    out["antes_usd"] = round(out["antes_usd"], 2)
+    out["despues_usd"] = round(out["despues_usd"], 2)
+    return out
+
+
+@app.on_event("startup")
+def _arranque_cobros_en_pesos():
+    """Corre `_poner_al_dia_cobros_en_pesos` en cada arranque, de fondo y con unos
+    segundos de gracia, como los demás hooks: no demora el arranque ni el primer
+    pedido. Después de la primera vez no encuentra nada. En WARNING y siempre, con
+    los números: «0 cuentas» es la confirmación de que ya estaba hecho."""
+    import threading
+
+    def worker():
+        try:
+            import time as _time
+            _time.sleep(20)
+            r = _poner_al_dia_cobros_en_pesos()
+            logging.getLogger(__name__).warning(
+                "cobros en pesos al dólar del día: %s cuentas puestas al día (%s cobros, "
+                "ganancia realizada de esos cobros US$ %s → US$ %s), %s fallidas",
+                r["cuentas"], r["cambiadas"], r["antes_usd"], r["despues_usd"], r["fallidas"])
+        except Exception as ex:
+            logging.getLogger(__name__).error("cobros en pesos: la puesta al día falló: %s", ex)
+
+    threading.Thread(target=worker, daemon=True, name="cobros-en-pesos").start()
+
+
 @app.on_event("startup")
 def _migrate_snapshots_netdep():
     """Migración automática al deploy: backfill `snapshots.net_deposited`
