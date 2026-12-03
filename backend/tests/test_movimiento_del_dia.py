@@ -303,10 +303,10 @@ class ElMailDeCierreEsLaCuentaDeReportesTest(_Libro):
         self.assertNotIn("day", b)
         self.assertIsNone(self._seccion(b, "Cómo cerraron tus clientes"))
 
-    def test_la_base_es_la_misma_que_la_de_reportes(self):
-        """Con una reconstrucción como foto más nueva, el mail elige el mismo
-        cierre que Reportes —sea cual sea la regla que se decida—: se mueven
-        juntos porque es la misma función."""
+    def test_la_reconstruccion_a_mercado_es_cierre_como_en_la_tarjeta_hoy(self):
+        """Decisión de Nico (2026-12-03, opción B): sirve de cierre lo mismo que
+        para la curva y la tarjeta «Hoy» — una reconstrucción a mercado sí. El mail
+        y Reportes eligen el mismo cierre porque es la misma función."""
         ana = self._cliente("Ana")
         self._aportado(ana, 9000, JUEVES - timedelta(days=40))
         self._foto(ana, 3, 9800.0, 9000.0)
@@ -316,8 +316,29 @@ class ElMailDeCierreEsLaCuentaDeReportesTest(_Libro):
         b = self._cierre()
         r = self._reportes(ana)
 
+        self.assertEqual(b["day"]["as_of_base"], (JUEVES - timedelta(days=1)).isoformat())
+        self.assertEqual(b["day"]["delta_usd"], 100.0)
         self.assertEqual(b["day"]["as_of_base"], str(r["prev_date"])[:10])
         self.assertEqual(b["day"]["delta_usd"], r["usd"])
+
+    def test_una_medicion_que_dejo_de_describir_la_cuenta_no_es_cierre(self):
+        """La otra mitad de la opción B: una foto del cron que quedó vieja porque
+        se borró una operación anterior (`medicion_vieja`, clase INDETERMINADO) no
+        sirve de cierre. Se compara contra la anterior, y lo dice."""
+        ana = self._cliente("Ana")
+        self._aportado(ana, 9000, JUEVES - timedelta(days=40))
+        self._foto(ana, 3, 9800.0, 9000.0)
+        self._foto(ana, 1, 50000.0, 9000.0, source="medicion_vieja")
+        self.precios = {"AAPL": 1010.0}
+
+        b = self._cierre()
+
+        self.assertEqual(b["day"]["as_of_base"], (JUEVES - timedelta(days=3)).isoformat())
+        self.assertEqual(b["day"]["delta_usd"], 300.0)
+        self.assertEqual(b["day"]["rotulo"], "en los últimos 3 días")
+        r = self._reportes(ana)
+        self.assertEqual(str(r["prev_date"])[:10], b["day"]["as_of_base"])
+        self.assertEqual(r["usd"], b["day"]["delta_usd"])
 
 
 class LaAlertaEsLaMismaCuentaTest(_Libro):

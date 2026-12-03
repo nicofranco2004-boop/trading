@@ -53692,9 +53692,14 @@ def _latest_snapshot_value(conn, uid: int) -> Optional[float]:
     la cadena contable y el mes publica "Mes sólido — +96,6%" con `basis_incomparable`
     en false, cero operaciones cerradas y cero flujos.
 
-    `INDETERMINADO` entra por el mismo motivo que en el chip de variación: son las
-    filas legacy sin `source`, y excluirlas le borraría el número a los usuarios
-    viejos cuyo snapshot es perfectamente válido. En producción son 4 de 40.717.
+    `INDETERMINADO` entra porque son las filas legacy sin `source`, y excluirlas le
+    borraría el número a los usuarios viejos cuyo snapshot es perfectamente válido.
+    En producción son 4 de 40.717.
+
+    ⚠️ Desde el 2026-12-03 los Δ de 1/7/30 días ya NO aceptan INDETERMINADO: usan
+    la regla de la curva (`_acepta_de_cierre`, decisión de Nico). Éste es otro
+    número (el mes en curso) y no se movió con esa decisión; si se quiere la misma
+    regla acá, es un cambio aparte.
     """
     from reporting.builder import fetch_latest_measured_snapshot
     from twr import MEDICION as _MED, INDETERMINADO as _IND
@@ -53742,8 +53747,7 @@ def _portfolio_snapshot_summary(conn, uid: int, broker_filter: str = "global",
     # prompt lo marca `_note: "Retornos REALES precalculados — citalos, NO hagas
     # aritmética nueva"`, así que el modelo le afirma al usuario que le ganó al S&P.
     from reporting.builder import fetch_latest_measured_snapshot
-    from twr import MEDICION as _MED, INDETERMINADO as _IND
-    latest_snap = fetch_latest_measured_snapshot(conn, uid, accept=(_MED, _IND))
+    latest_snap = fetch_latest_measured_snapshot(conn, uid, accept=_acepta_de_cierre())
     snap_value = float(latest_snap["total_value"]) if latest_snap and broker_filter == "global" else None
     # Si tenemos live override y es global, usamos eso como "ahora";
     # el snap_value se reserva como base para calcular delta_1d (vs cierre).
@@ -53973,6 +53977,18 @@ def _portfolio_snapshot_summary(conn, uid: int, broker_filter: str = "global",
     }
 
 
+def _acepta_de_cierre() -> tuple:
+    """Qué fotos sirven de CIERRE para los Δ de `_portfolio_snapshot_summary`
+    (último cierre, 7 y 30 días; el YTD toma de acá su punta sin valor vivo): las
+    mismas que la curva y la tarjeta «Hoy» del Dashboard (`twr.BORDE_PERIODO`, con
+    el control de base de `_primer_cierre_aceptado` = `twr.es_apto`). Decisión de
+    Nico del 2026-12-03; ver `_snapshot_delta`. Las dos puntas usan ESTA función:
+    si cada una eligiera con su lista, una foto podría cerrar un período sin
+    poder abrirlo."""
+    from twr import BORDE_PERIODO
+    return BORDE_PERIODO
+
+
 def _aportado_ahora(conn, uid: int) -> float:
     """Lo aportado neto de la cuenta AHORA (con el capital de arranque), para
     restarlo contra un valor vivo. Es la misma cuenta que escribe el cron en cada
@@ -54045,21 +54061,23 @@ def _snapshot_delta(conn, uid: int, latest_value: Optional[float],
         return None
     # AUDIT D-1: una fila que el import fabricó al costo no es un cierre, y
     # restarle el valor de mercado de hoy da la brecha costo-vs-mercado, no la
-    # variación de N días. Acá aceptamos también las filas legacy sin `source`
-    # (INDETERMINADO): este chip no define el número principal de la pantalla, y
-    # descartarlas se lo borraría a usuarios con snapshots válidos pero viejos.
+    # variación de N días.
     from reporting.builder import (fetch_snapshot_at_or_before, _border_is_fresh,
                                    fetch_first_snapshot_between)
-    #
-    # ⚠️ DECISIÓN PENDIENTE DE NICO (2026-12-03): la pantalla elige distinto. La
-    # tarjeta «Hoy» del Dashboard acepta lo que acepta la curva (`esApto`: cierres
-    # del cron y RECONSTRUCCIONES a mercado) y rechaza las INDETERMINADO; acá es al
-    # revés. Hasta el 2026-12-03 el mail del asesor y su alerta elegían como la
-    # pantalla; desde que leen esta función (`movimiento_del_dia`) eligen como acá.
-    # La medición y las dos opciones están en el informe de esa fecha. Cuando se
-    # decida, se cambia ACÁ y se mueven todos los lectores juntos.
-    from twr import MEDICION, INDETERMINADO
-    _acepta = (MEDICION, INDETERMINADO)
+    # ⚠️ QUÉ FOTO SIRVE DE CIERRE: LA MISMA QUE PARA LA CURVA (decisión de Nico,
+    # 2026-12-03). `_acepta_de_cierre()`: los cierres del cron y las
+    # RECONSTRUCCIONES a mercado, nunca una foto INDETERMINADO. Es lo que ya hacía
+    # la tarjeta «Hoy» del Dashboard (`esApto`) y lo que hacían el mail de cierre
+    # del asesor y su alerta antes de leer esta función. Hasta esa fecha acá era al
+    # revés (INDETERMINADO sí, reconstrucción no), para no borrarle el chip a las
+    # filas legacy sin `source`; pero ésas ya las asciende a MEDICIÓN la cadencia
+    # diaria (`twr.clasificar_serie`), y lo que queda INDETERMINADO es sobre todo
+    # la medición que dejó de describir la cuenta (`medicion_vieja`: se borró una
+    # operación anterior y no se pudo corregir) — justo la que no puede ser base.
+    # Medido sobre la copia del 21/09 (344 días de clientes de asesor): sólo cambia
+    # el primer día después de importar historia, que ahora se mide contra la
+    # reconstrucción y dice cuántos días mide.
+    _acepta = _acepta_de_cierre()
     prev = fetch_snapshot_at_or_before(conn, uid, target, accept=_acepta)
     # ⚠️ LA BASE DE UNA VENTANA DE N DÍAS ES LA DEL CHIP (`rendimientoDelRango`).
     # `fetch_snapshot_at_or_before` da el último cierre ANTERIOR al arranque por

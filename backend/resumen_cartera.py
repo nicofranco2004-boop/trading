@@ -23,11 +23,10 @@ que tiene que ser un cierre medido, la cota de cordura para un número roto y el
 
 ⚠️ «LA MISMA CUENTA» NO ES «EL MISMO NÚMERO EN TODA PANTALLA», y el mail no lo
 promete (auditoría del 2026-12-03). El valor vivo es el de las 18:30, no el de
-cuando la persona abre la app; el Dashboard suma los plazos fijos y valúa al
-dólar que eligió la persona (CCL, por ejemplo); y para elegir el cierre de
-comparación, el servidor y el Dashboard todavía aceptan filas distintas (una
-reconstrucción es base para el Dashboard y no para el servidor: ver el docstring
-de `_snapshot_delta`, «difieren en dos puntos con una decisión pendiente»).
+cuando la persona abre la app; y el Dashboard suma los plazos fijos y valúa al
+dólar que eligió la persona (CCL, por ejemplo). El cierre de comparación sí es el
+mismo desde el 2026-12-03: el servidor acepta lo que acepta la tarjeta «Hoy»
+(`main._acepta_de_cierre`, decisión de Nico).
 
 Lo que decide este módulo es CUÁNDO mandar y CÓMO decirlo:
   · cuándo: días hábiles, con las dos ruedas cerradas y antes de la foto de la

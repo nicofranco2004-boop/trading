@@ -2438,8 +2438,13 @@ class AdvisorClientAlertsTest(AdvisorBase):
         ayer = (_d.utcnow() - _t(hours=3) - _t(days=1)).date().isoformat()
         conn = main.get_db()
         try:
-            conn.execute("INSERT OR IGNORE INTO snapshots (user_id,date,total_value,total_invested,net_deposited) "
-                         "VALUES (?,?,10000,9000,9000)", (self.client_uid, ayer))
+            # El cierre de ayer como lo escribe el cron, CON su marca. Sin `source`
+            # (y sin composición ni dólar) la foto es INDETERMINADO, y desde la
+            # decisión del 2026-12-03 eso no sirve de cierre ni acá ni en la
+            # tarjeta «Hoy» (`main._acepta_de_cierre`). Lo que prueba este test es
+            # el disparo por cruce y el tope de uno por día, no qué foto es cierre.
+            conn.execute("INSERT OR IGNORE INTO snapshots (user_id,date,total_value,total_invested,net_deposited,source) "
+                         "VALUES (?,?,10000,9000,9000,'cron')", (self.client_uid, ayer))
             conn.commit()
             aa.set_config(conn, self.advisor, up_pct=5, down_pct=5, active=True)
             conn.commit()

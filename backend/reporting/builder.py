@@ -366,13 +366,13 @@ def fetch_snapshot_at_or_before(conn, uid: int, when: str,
     `twr.clasificar_fila` a propósito: si dos módulos deciden distinto qué fila es
     un cierre, uno de los dos está mal.
 
-    `accept` afloja ese filtro para los callers que no definen el número principal
+    `accept` cambia ese filtro para los callers que no definen el número principal
     de la pantalla. Un borde de PERÍODO se compara contra el valor de mercado de
-    hoy y decide el "P&L del mes", así que exige `MEDICION`. Un chip de variación
-    a 1/7/30 días sólo necesita descartar lo que se sabe FABRICADO
-    (`SINTETICO_COSTO`) o de media rueda (`INTRADIA`): rechazar además las filas
-    legacy `INDETERMINADO` (sin `source`, anteriores a la columna) le borraría el
-    chip a usuarios cuyo snapshot es perfectamente válido.
+    hoy y decide el "P&L del mes", así que exige `MEDICION`. Los Δ de 1/7/30 días
+    (`main._snapshot_delta`) aceptan lo mismo que la curva y la tarjeta «Hoy»
+    (`main._acepta_de_cierre`: medición o reconstrucción a mercado, decisión de
+    Nico del 2026-12-03). Hasta esa fecha aceptaban INDETERMINADO en vez de la
+    reconstrucción, para no borrarle el chip a las filas legacy sin `source`.
     """
     if not mtm_only and accept is None:
         row = conn.execute(
@@ -454,10 +454,10 @@ def _primer_cierre_aceptado(conn, uid: int, rows, allowed: tuple,
     # ⚠️ EL GUARD ES ESTRECHO A PROPÓSITO, NO ES `es_apto`. Lo que se rechaza es la
     # fila cuya CLASE dice mercado y cuya BASE es costo — contabilidad con etiqueta
     # de mercado. Las clases que el caller aceptó EXPLÍCITAMENTE sabiendo que no son
-    # mercado (INDETERMINADO en el chip de variación a 1/7/30 días, main.py:31707)
-    # siguen bajo su criterio: para eso existe `accept`, y endurecerlas acá le
-    # borraría el chip a los usuarios legacy — que es el error que este mismo
-    # docstring advierte cuatro párrafos más arriba.
+    # mercado (INDETERMINADO en `main._latest_snapshot_value`, el borde de cierre del
+    # mes en curso) siguen bajo su criterio: para eso existe `accept`. Con
+    # `accept=BORDE_PERIODO` este control es exactamente `twr.es_apto`, el `apto` de
+    # la curva y de la tarjeta «Hoy».
     bases = bases_de_serie(rows, clases)
     for r, c, b in zip(rows, clases, bases):
         if c in allowed and not (c in BASE_MERCADO and b != VALUADO_A_MERCADO):
