@@ -316,6 +316,37 @@ _BORDER_SCAN_LIMIT = 90
 # ajeno al período adentro del delta. Mismo criterio que el guard de día/semana.
 _BORDER_MAX_LAG_DAYS = 5
 
+# Desde qué día las fotos guardan lo aportado. La columna `net_deposited` nació
+# con Phase 6 (`NOT NULL DEFAULT 0`) y la foto nocturna del servidor la escribe
+# desde el 2026-05-11 (d5d7b8b2). Antes de eso, un 0 es "no lo tengo"; desde ahí
+# es el dato. Espejo exacto en `frontend/src/utils/evolution.js`
+# (`APORTADO_EN_LA_FOTO_DESDE`), y `evolution.test.js` lo compara leyendo ESTE
+# archivo.
+APORTADO_EN_LA_FOTO_DESDE = "2026-05-11"
+
+
+def aportado_de_la_foto(row) -> float:
+    """Lo aportado neto que dice una foto, para restarlo en un Δ(valor − aportado).
+
+    ⚠️ EL 0 ES HUECO SÓLO EN UNA FOTO ANTERIOR A QUE SE GUARDARA (2026-12-03). La
+    regla vieja era "0 = no lo tengo → el costo" para TODA foto. Pero una cartera
+    sin ningún depósito registrado —lo común en un cliente que el asesor carga a
+    mano con sus posiciones— tiene aportado 0 en cada foto del cron y 0 hoy: ese 0
+    es el dato. Cambiarlo por el costo inventaba un retiro del tamaño de la cartera.
+    Medido por el camino de Reportes: 10.000 ayer, 10.100 hoy, costo 8.000, sin
+    aportes → "Δ último cierre +US$ 8.100 · +81 %" en vez de +US$ 100 · +1 %. Y un
+    depósito cargado hoy sobre esa cartera se volvía invisible (la base subía al
+    costo y el depósito salía como ganancia).
+
+    El reemplazo por el costo sigue para lo que sí es hueco: una foto de antes de
+    `APORTADO_EN_LA_FOTO_DESDE`. Un aportado NEGATIVO (se retiró más de lo que se
+    puso) es un dato y no se toca."""
+    _get = row.get if hasattr(row, "get") else (lambda k: row[k] if k in row.keys() else None)
+    nd = float(_get("net_deposited") or 0)
+    if nd == 0 and str(_get("date") or "")[:10] < APORTADO_EN_LA_FOTO_DESDE:
+        return float(_get("total_invested") or 0)
+    return nd
+
 
 def fetch_snapshot_at_or_before(conn, uid: int, when: str,
                                 mtm_only: bool = False,

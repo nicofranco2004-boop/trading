@@ -53832,12 +53832,20 @@ def _portfolio_snapshot_summary(conn, uid: int, broker_filter: str = "global",
         # misma regla que el motor del frontend (`netDepositedOf(desc[0])` cuando
         # no hay valor vivo).
         if _con_vivo:
-            _latest_netdep = float(compute_net_deposited_db(
-                conn, uid, broker_filter="global", include_baseline=True) or 0)
+            _latest_netdep = _aportado_ahora(conn, uid)
         elif latest_snap is not None:
-            _nd = float(latest_snap.get("net_deposited") or 0)
-            _latest_netdep = _nd if _nd != 0 else float(latest_snap.get("total_invested") or 0)
-    delta_1d = _snapshot_delta(conn, uid, latest_value, latest_date, days=1, latest_netdep=_latest_netdep) if broker_filter == "global" else None
+            # La MISMA regla que la base (`aportado_de_la_foto`): si una punta lee
+            # el 0 como "el costo" y la otra no, la resta inventa un flujo.
+            from reporting.builder import aportado_de_la_foto
+            _latest_netdep = aportado_de_la_foto(latest_snap)
+    # El de un día con valor vivo es `movimiento_del_dia`: la MISMA función que el
+    # mail de cierre del asesor y su alerta de movimiento.
+    if broker_filter != "global":
+        delta_1d = None
+    elif _con_vivo:
+        delta_1d = movimiento_del_dia(conn, uid, latest_value)
+    else:
+        delta_1d = _snapshot_delta(conn, uid, latest_value, latest_date, days=1, latest_netdep=_latest_netdep)
     delta_7d = _snapshot_delta(conn, uid, latest_value, latest_date, days=7, latest_netdep=_latest_netdep) if broker_filter == "global" else None
     delta_30d = _snapshot_delta(conn, uid, latest_value, latest_date, days=30, latest_netdep=_latest_netdep) if broker_filter == "global" else None
 
@@ -53965,6 +53973,40 @@ def _portfolio_snapshot_summary(conn, uid: int, broker_filter: str = "global",
     }
 
 
+def _aportado_ahora(conn, uid: int) -> float:
+    """Lo aportado neto de la cuenta AHORA (con el capital de arranque), para
+    restarlo contra un valor vivo. Es la misma cuenta que escribe el cron en cada
+    foto (`compute_net_deposited`), así las dos puntas del Δ hablan de lo mismo."""
+    from snapshots_job import compute_net_deposited_db
+    return float(compute_net_deposited_db(conn, uid, broker_filter="global",
+                                          include_baseline=True) or 0)
+
+
+def movimiento_del_dia(conn, uid: int, valor_vivo: Optional[float]) -> Optional[dict]:
+    """Cuánto se movió HOY la cartera de `uid`: `valor_vivo` contra su último
+    cierre, descontando la plata que entró o salió. `None` = no hay un número
+    publicable (sin valor vivo, sin un cierre con qué comparar, o el número no
+    pasó la cota de cordura).
+
+    ⚠️ ES LA ÚNICA CUENTA DEL SERVIDOR PARA "CUÁNTO SE MOVIÓ HOY". La leen
+    Reportes («Δ último cierre», vía `_portfolio_snapshot_summary`), el chat y el
+    ✦ del inicio, el resumen de la cartera del inversor (`resumen_cartera`), el
+    mail de cierre del asesor (`advisor_brief.build_brief`) y su alerta de
+    movimiento (`advisor_alerts.evaluate`). Hasta el 2026-12-03 los dos del asesor
+    tenían su propia copia: sin la cota de cordura en la alerta (un precio roto
+    disparaba un aviso), y con otra regla para elegir el cierre de comparación.
+
+    Devuelve lo de `_snapshot_delta` de un día: {usd, pct, prev_date, dias,
+    desde, flows, valor_base}. Qué valor vivo usar lo decide quien llama, con
+    `_valor_vivo_mercado` (la valuación de Reportes); lo que decide cada lector
+    es su política encima de esto (la alerta descarta bases de más de 4 días,
+    el mail las separa con su rótulo)."""
+    if valor_vivo is None or not valor_vivo > 0:
+        return None
+    return _snapshot_delta(conn, uid, valor_vivo, _iso_today(), days=1,
+                           latest_netdep=_aportado_ahora(conn, uid))
+
+
 def _snapshot_delta(conn, uid: int, latest_value: Optional[float],
                     latest_date: Optional[str], days: int,
                     latest_netdep: Optional[float] = None) -> Optional[dict]:
@@ -54008,6 +54050,14 @@ def _snapshot_delta(conn, uid: int, latest_value: Optional[float],
     # descartarlas se lo borraría a usuarios con snapshots válidos pero viejos.
     from reporting.builder import (fetch_snapshot_at_or_before, _border_is_fresh,
                                    fetch_first_snapshot_between)
+    #
+    # ⚠️ DECISIÓN PENDIENTE DE NICO (2026-12-03): la pantalla elige distinto. La
+    # tarjeta «Hoy» del Dashboard acepta lo que acepta la curva (`esApto`: cierres
+    # del cron y RECONSTRUCCIONES a mercado) y rechaza las INDETERMINADO; acá es al
+    # revés. Hasta el 2026-12-03 el mail del asesor y su alerta elegían como la
+    # pantalla; desde que leen esta función (`movimiento_del_dia`) eligen como acá.
+    # La medición y las dos opciones están en el informe de esa fecha. Cuando se
+    # decida, se cambia ACÁ y se mueven todos los lectores juntos.
     from twr import MEDICION, INDETERMINADO
     _acepta = (MEDICION, INDETERMINADO)
     prev = fetch_snapshot_at_or_before(conn, uid, target, accept=_acepta)
@@ -54057,9 +54107,18 @@ def _snapshot_delta(conn, uid: int, latest_value: Optional[float],
     # Es el MISMO arreglo que `netDepositedOf` en `frontend/src/utils/evolution.js`,
     # y el comentario viejo de acá decía textual "mismo criterio que netDepositedOf
     # del frontend": arreglar uno solo volvía a partir la regla en dos.
-    prev_netdep = float(prev["net_deposited"] or 0)
-    if prev_netdep == 0:
-        prev_netdep = float(prev["total_invested"] or 0)
+    #
+    # ⚠️ Y EL 0 ES HUECO SÓLO EN UNA FOTO DE ANTES DE QUE SE GUARDARA
+    # (`aportado_de_la_foto`, 2026-12-03). Una cartera sin NINGÚN depósito
+    # registrado —lo común en un cliente que el asesor carga a mano— tiene aportado
+    # 0 en todas las fotos del cron y 0 ahora: ese 0 es el dato, y cambiarlo por el
+    # costo inventaba un retiro del tamaño de la cartera ("+81 %" con la cartera en
+    # +1 %). El mail de cierre del asesor y su alerta no tenían el reemplazo y daban
+    # bien; pasarlos a esta cuenta sin esto les traía el error. La pantalla tiene la
+    # misma regla (`aportadoDeLaFoto`) y la tabla de casos que comparten lo fija:
+    # `sin_aportes_registrados` en tests/fixtures/rendimiento_pantalla.json.
+    from reporting.builder import aportado_de_la_foto
+    prev_netdep = aportado_de_la_foto(prev)
     # Cashflow-adjusted: Δ(value − netDeposited). Si el caller no pasa
     # latest_netdep, ambos lados usan 0 (equivalent al raw diff legacy).
     cur_netdep = float(latest_netdep or 0)
@@ -54106,6 +54165,9 @@ def _snapshot_delta(conn, uid: int, latest_value: Optional[float],
         "usd": round(delta_usd, 2),
         "pct": round((delta_usd / _denom) * 100, 2),
         "prev_date": prev["date"],
+        # El valor del cierre de comparación: el mail del asesor suma los de
+        # todo el libro para el % del total.
+        "valor_base": round(prev_v, 2),
         "dias": _dias,
         # La fecha a rotular cuando la base NO es el cierre pegado al arranque
         # (None = la ventana nominal es exacta). Misma semántica que el chip.

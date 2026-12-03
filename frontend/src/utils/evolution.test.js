@@ -1,5 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { fechaISO } from './fecha.js'
 import {
+  APORTADO_EN_LA_FOTO_DESDE,
   buildEvolutionFromSnapshots,
   buildPortfolioValueSeries,
   convertSeriesToArs,
@@ -10,6 +15,7 @@ import {
 } from './evolution.js'
 
 const TCB = 1500
+const AQUI = dirname(fileURLToPath(import.meta.url))
 
 // El dólar elegido al cierre de cada mes (`dolarMes` de useDolarMensual).
 const BENCH = {
@@ -278,11 +284,53 @@ describe('computeDailyPnl', () => {
     expect(r.prevDate).toBe('2026-05-27')
   })
 
-  it('legacy snapshots (net_deposited=0) fall back to total_invested', () => {
-    const snaps = [{ date: '2026-05-28', total_value: 10000, total_invested: 8000, net_deposited: 0 }]
-    // prevTR = 10000 − 8000 (fallback); todayTR = 10100 − 8000 → +100
-    const r = computeDailyPnl(snaps, { liveValue: 10100, liveNetDeposited: 8000 })
-    expect(r.usd).toBeCloseTo(100, 6)
+  it('legacy snapshots (net_deposited=0, antes de que se guardara) fall back to total_invested', () => {
+    // Una foto de antes del 2026-05-11 (`APORTADO_EN_LA_FOTO_DESDE`): ahí el 0 es
+    // "no lo tengo" y el costo es la mejor aproximación.
+    vi.setSystemTime(new Date('2026-05-08T12:00:00Z'))
+    try {
+      const snaps = [{ date: '2026-05-07', total_value: 10000, total_invested: 8000, net_deposited: 0 }]
+      // prevTR = 10000 − 8000 (fallback); todayTR = 10100 − 8000 → +100
+      const r = computeDailyPnl(snaps, { liveValue: 10100, liveNetDeposited: 8000 })
+      expect(r.usd).toBeCloseTo(100, 6)
+    } finally {
+      vi.setSystemTime(new Date('2026-05-29T12:00:00Z'))
+    }
+  })
+
+  describe('sin aportes registrados: el 0 de la foto es el dato (tabla compartida con el servidor)', () => {
+    // El MISMO caso que lee el servidor (backend/tests/test_movimiento_del_dia.py).
+    const caso = JSON.parse(readFileSync(
+      resolve(AQUI, '../../../backend/tests/fixtures/rendimiento_pantalla.json'), 'utf8'))
+      .sin_aportes_registrados
+    const fotos = () => caso.cierres.map(c => ({
+      date: fechaISO(new Date(Date.parse('2026-05-29T12:00:00Z') - c.dias_atras * 86_400_000)),
+      total_value: c.total_value, total_invested: c.total_invested, net_deposited: c.net_deposited,
+    }))
+
+    it('sin flujos: lo que se movió el mercado, no +81 %', () => {
+      const r = computeDailyPnl(fotos(), { liveValue: caso.vivo.valor, liveNetDeposited: caso.vivo.aportado })
+      expect(r.usd).toBeCloseTo(caso.hoy.usd, 6)
+      expect(r.pct).toBeCloseTo(caso.hoy.pct, 6)
+      expect(r.dayDiff).toBe(caso.hoy.dias)
+      expect(r.aportes).toBeCloseTo(caso.hoy.aportes, 6)
+      expect(r.usd).not.toBeCloseTo(caso.con_el_reemplazo_por_el_costo.usd, 0)
+    })
+
+    it('un depósito de hoy es un depósito, no ganancia', () => {
+      const d = caso.con_un_deposito_hoy
+      const r = computeDailyPnl(fotos(), { liveValue: d.vivo.valor, liveNetDeposited: d.vivo.aportado })
+      expect(r.usd).toBeCloseTo(d.hoy.usd, 6)
+      expect(r.pct).toBeCloseTo(d.hoy.pct, 6)
+      expect(r.aportes).toBeCloseTo(d.hoy.aportes, 6)
+    })
+
+    it('APORTADO_EN_LA_FOTO_DESDE coincide con el del servidor', () => {
+      const py = readFileSync(resolve(AQUI, '../../../backend/reporting/builder.py'), 'utf-8')
+      const m = py.match(/^APORTADO_EN_LA_FOTO_DESDE\s*=\s*"([\d-]+)"/m)
+      expect(m, 'no encontré APORTADO_EN_LA_FOTO_DESDE en reporting/builder.py').not.toBeNull()
+      expect(APORTADO_EN_LA_FOTO_DESDE).toBe(m[1])
+    })
   })
 
   it('reports dayDiff > 1 across a snapshot gap', () => {
