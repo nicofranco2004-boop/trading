@@ -1905,6 +1905,56 @@ ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS created_at text DEFAULT 
 
 ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS last_used_at text;
 
+CREATE TABLE IF NOT EXISTS resumen_cartera_envios (
+  user_id bigint NOT NULL,
+  fecha text NOT NULL,
+  canal text,
+  hoy_usd double precision,
+  hoy_pct double precision,
+  semana_usd double precision,
+  semana_pct double precision,
+  push_ok bigint,
+  mail_ok bigint,
+  created_at text DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
+  PRIMARY KEY (user_id, fecha)
+);
+
+ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS user_id bigint;
+
+ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS fecha text;
+
+ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS canal text;
+
+ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS hoy_usd double precision;
+
+ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS hoy_pct double precision;
+
+ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS semana_usd double precision;
+
+ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS semana_pct double precision;
+
+ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS push_ok bigint;
+
+ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS mail_ok bigint;
+
+ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS created_at text DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS');
+
+CREATE TABLE IF NOT EXISTS resumen_cartera_prefs (
+  user_id bigint,
+  canal text NOT NULL DEFAULT 'no',
+  created_at text DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
+  updated_at text DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
+  PRIMARY KEY (user_id)
+);
+
+ALTER TABLE resumen_cartera_prefs ADD COLUMN IF NOT EXISTS user_id bigint;
+
+ALTER TABLE resumen_cartera_prefs ADD COLUMN IF NOT EXISTS canal text DEFAULT 'no';
+
+ALTER TABLE resumen_cartera_prefs ADD COLUMN IF NOT EXISTS created_at text DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS');
+
+ALTER TABLE resumen_cartera_prefs ADD COLUMN IF NOT EXISTS updated_at text DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS');
+
 CREATE TABLE IF NOT EXISTS resumen_semanal_prefs (
   user_id bigint,
   canal text NOT NULL DEFAULT 'no',

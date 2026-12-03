@@ -7,12 +7,15 @@ AYER, que el asesor ya vio. Por eso son dos, atados a la rueda argentina:
     a quién llamar hoy, quién tiene plata parada, qué eventos hay hoy de los
     activos del libro, invitaciones por vencer.
 
-  • CIERRE (~17:15 ART, cerró BYMA) → EL RESULTADO DEL DÍA, mira atrás:
-    cuánto se movió el libro hoy, mejores y peores del día, qué activo lo
-    explica, y los flujos registrados.
+  • CIERRE (18:30 ART, cerraron BYMA y Wall Street) → EL RESULTADO DEL DÍA,
+    mira atrás: cuánto se movió el libro hoy, mejores y peores del día, qué
+    activo lo explica, y los flujos registrados. Hasta el 2026-12 corría a las
+    17:15: cerrado BYMA, pero con Wall Street abierta de noviembre a marzo. En
+    la misma vuelta sale el resumen de la cartera de los inversores
+    (`main._vuelta_de_cierre`, `resumen_cartera`).
 
 El Δ del día del cierre NO puede salir de snapshots (el cron nocturno corre
-23:59 → a las 17:15 el último snapshot es el de ayer). Se calcula valuando EN
+23:59 → a las 18:30 el último snapshot es el de ayer). Se calcula valuando EN
 VIVO con precios frescos y comparando contra ese último snapshot: exactamente
 "cómo cerró hoy vs el cierre anterior". El fetch de precios se hace UNA vez por
 corrida y se comparte entre todos los asesores (y de paso refresca
@@ -137,8 +140,7 @@ def live_book_values(conn, client_ids: list, price_cache: dict) -> dict:
     try:
         import main
         from snapshots_job import (build_price_symbols, compute_broker_value_usd,
-                                   fetch_prices_for_symbols, persist_last_prices,
-                                   read_last_prices)
+                                   completar_precios, read_last_prices)
     except Exception as ex:
         log.warning("brief: import de motores falló: %s", ex)
         return {}
@@ -163,18 +165,11 @@ def live_book_values(conn, client_ids: list, price_cache: dict) -> dict:
     sym_by_client = {cid: build_price_symbols(pl, brk_by_client.get(cid, []))
                      for cid, pl in pos_by_client.items()}
     symbols = sorted({s for syms in sym_by_client.values() for s in syms})
-    missing = [s for s in symbols if s not in price_cache]
-    if missing:
-        try:
-            fresh = fetch_prices_for_symbols(missing, getattr(main, "CRYPTO_YF", {})) or {}
-            got = {k: v for k, v in fresh.items() if v is not None}
-            if got:
-                persist_last_prices(conn, got)   # beneficia al resto de la app
-            # Solo los precios REALES entran al cache compartido: cachear un
-            # None propagaba el hueco a los demás asesores de la corrida.
-            price_cache.update(got)
-        except Exception as ex:
-            log.warning("brief: fetch de precios falló: %s", ex)
+    # Lo que falta del cache compartido, de una vez (y sólo precios REALES:
+    # cachear un None propagaba el hueco a los demás asesores de la corrida).
+    # La misma pieza la usa el resumen de la cartera del inversor, en la misma
+    # vuelta de cierre.
+    completar_precios(conn, symbols, price_cache, getattr(main, "CRYPTO_YF", {}))
     prices = {s: price_cache.get(s) for s in symbols}
     # Huecos → último precio conocido (mismo criterio que el snapshot).
     try:
@@ -265,9 +260,13 @@ def _event_label(t: str) -> str:
 
 
 def build_brief(conn, uid: int, kind: str, price_cache: dict = None,
-                market_ctx: list = None) -> dict:
+                market_ctx: list = None, dolar_de_hoy: bool = True) -> dict:
     """Contenido del brief. Devuelve {} si el asesor no tiene nada que contar
-    (sin clientes) — el caller no manda email vacío."""
+    (sin clientes) — el caller no manda email vacío.
+
+    `dolar_de_hoy=False` (la vuelta de cierre no pudo bajar el MEP de hoy:
+    `main._dolar_del_cierre`): el de cierre sale sin el Δ del día. Valuar con el
+    dólar de otro día publica la diferencia de dólar como resultado del libro."""
     import main
     if kind not in KINDS:
         raise ValueError("kind inválido")
@@ -382,8 +381,10 @@ def build_brief(conn, uid: int, kind: str, price_cache: dict = None,
 
     else:  # close
         # Δ del día: valuación EN VIVO vs el último snapshot de cada cliente.
+        # Sin el dólar de hoy, sin Δ (como cuando faltan los precios: el brief
+        # sale igual, nunca con números inventados).
         cache = price_cache if price_cache is not None else {}
-        live = live_book_values(conn, ids, cache)
+        live = live_book_values(conn, ids, cache) if dolar_de_hoy else {}
         if live:
             ph = ",".join("?" * len(ids))
             # Se excluye HOY: el snapshot intradiario que escribe el browser
@@ -539,13 +540,18 @@ def build_brief(conn, uid: int, kind: str, price_cache: dict = None,
 
 # ─── Corrida (la dispara el cron externo) ────────────────────────────────────
 
-def run_briefs(kind: str, get_db, only_uid: int = None) -> dict:
+def run_briefs(kind: str, get_db, only_uid: int = None, price_cache: dict = None,
+               dolar_de_hoy: bool = True) -> dict:
     """Arma y manda el brief a todos los asesores que lo tengan activo.
-    Idempotente por (asesor, tipo, día): re-correr el cron no duplica emails."""
+    Idempotente por (asesor, tipo, día): re-correr el cron no duplica emails.
+
+    `price_cache`: las cotizaciones de la vuelta. La de cierre lo comparte con el
+    resumen de la cartera de los inversores (`resumen_cartera`), que corre justo
+    después en el mismo cron: un precio que ya bajó el asesor no se pide dos veces."""
     if kind not in KINDS:
         raise ValueError("kind inválido")
     day = _today_art()
-    price_cache: dict = {}
+    price_cache = {} if price_cache is None else price_cache
     sent = skipped = failed = 0
     conn = get_db()
     try:
@@ -581,7 +587,8 @@ def run_briefs(kind: str, get_db, only_uid: int = None) -> dict:
                 if not brief_enabled(conn, uid, kind) or already_sent(conn, uid, kind, day):
                     skipped += 1
                     continue
-                data = build_brief(conn, uid, kind, price_cache, market_ctx)
+                data = build_brief(conn, uid, kind, price_cache, market_ctx,
+                                   dolar_de_hoy=dolar_de_hoy)
                 # Armar el brief PERSISTE los precios que trajo (live_book_values)
                 # y deja abierta una transacción de escritura. Se cierra acá, en
                 # todos los caminos (también cuando este asesor se saltea): lo

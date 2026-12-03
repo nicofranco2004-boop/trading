@@ -3372,6 +3372,33 @@ def init_db():
         if _ts_cols and 'hasta_vela' not in _ts_cols:
             conn.executescript("ALTER TABLE tendencia_semanal ADD COLUMN hasta_vela TEXT;")
 
+        # El resumen de la cartera (resumen_cartera.py): cuánto ganó o perdió al
+        # cierre de cada día hábil, y los viernes también la semana. Cómo le llega
+        # a cada uno (sin fila, 'no': opt-in, como el de los sábados) y lo que ya
+        # se le mandó cada día. La fila del día se escribe ANTES de mandar:
+        # re-correr el cron no manda dos veces.
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS resumen_cartera_prefs (
+                user_id INTEGER PRIMARY KEY,
+                canal TEXT NOT NULL DEFAULT 'no',   -- 'mail' | 'push' | 'ambos' | 'no'
+                created_at TEXT DEFAULT (datetime('now')),
+                updated_at TEXT DEFAULT (datetime('now'))
+            );
+            CREATE TABLE IF NOT EXISTS resumen_cartera_envios (
+                user_id INTEGER NOT NULL,
+                fecha TEXT NOT NULL,                 -- el día ARGENTINO del cierre
+                canal TEXT,                          -- por dónde se mandó
+                hoy_usd REAL,
+                hoy_pct REAL,
+                semana_usd REAL,                     -- sólo los viernes
+                semana_pct REAL,
+                push_ok INTEGER,
+                mail_ok INTEGER,
+                created_at TEXT DEFAULT (datetime('now')),
+                PRIMARY KEY (user_id, fecha)
+            );
+        """)
+
         # Grupos de clientes del asesor: filtros GUARDADOS y dinámicos (se
         # recalculan solos). `rules` es JSON con las condiciones; `excluded` la
         # lista de client_uid sacados a mano del resultado.
@@ -4073,7 +4100,7 @@ def init_db():
                 cnv_matricula TEXT,
                 logo_data TEXT,                  -- data-URI (raster, ≤ ~300KB) del logo
                 brief_open INTEGER DEFAULT 1,    -- brief al abrir el mercado (~11:00 ART)
-                brief_close INTEGER DEFAULT 1,   -- brief al cierre (~17:15 ART)
+                brief_close INTEGER DEFAULT 1,   -- brief al cierre (18:30 ART; hasta 2026-12, 17:15)
                 updated_at TEXT DEFAULT (datetime('now'))
             );
 
@@ -6520,6 +6547,10 @@ _RESET_PORTFOLIO_TABLES = (
     # ESTA cartera. Sin borrarlo, la cuenta vaciada mostraba «la semana pasada
     # era 61 %» de la cartera de antes.
     "tendencia_semanal",
+    # Agregada 2026-12-02 (resumen de la cartera): lo que ganó o perdió ESTA
+    # cartera cada día que se le mandó el resumen. De la cartera de antes, no
+    # de la vaciada.
+    "resumen_cartera_envios",
     # Agregada 2026-11 («Mover a otro broker»): los pases entre brokers y su receta.
     # Sus dos import_batches se van por el paso de import del reset; sin borrar
     # esto, la cuenta vaciada guardaba pases que apuntan a lotes que ya no existen.
@@ -6548,6 +6579,8 @@ _RESET_ADMIN_EXTRA_TABLES = (
     "user_broker_credentials", "import_mappings",
     # Cómo le llega el resumen de los sábados (pieza 15): lo configuró.
     "resumen_semanal_prefs",
+    # Cómo le llega el resumen de su cartera al cierre (2026-12-02): lo configuró.
+    "resumen_cartera_prefs",
     # Las tesis van con sus recordatorios (que son alertas): el reset del
     # usuario no las toca, como a las alertas.
     "tesis",
@@ -8695,6 +8728,11 @@ def _get_dolar_data():
     mep = _fetch_dolar("bolsa")
     ccl = _fetch_dolar("contadoconliqui")
     cripto = _fetch_dolar("cripto")
+    # Qué casas llegaron de la red en ESTA bajada (las que fallaron siguen con el
+    # valor anterior, abajo). Lo lee `_dolar_del_cierre`: un caché recién
+    # «refrescado» con todo fallado se ve igual de fresco que uno bueno.
+    _dolar_cache["al_dia"] = {"blue": bool(blue), "mep": bool(mep),
+                              "ccl": bool(ccl), "cripto": bool(cripto)}
     # Resiliencia per-casa: si un fetch puntual falla (dolarapi tira timeout/500
     # para UNA casa puntual), conservamos el último valor conocido en vez de
     # devolver esa casa en null. Sin esto, un /dolar con ccl=null (pero mep ok)
@@ -8846,6 +8884,30 @@ def _current_cedear_rate():
     except (TypeError, ValueError, AttributeError):
         pass
     return None
+
+
+def _dolar_del_cierre() -> Optional[float]:
+    """El dólar-MEP de AHORA para la vuelta de cierre (`_vuelta_de_cierre`), o
+    None si no se pudo bajar.
+
+    Los dos mails del cierre valúan las carteras con el dólar del caché
+    (`_current_cedear_rate`, `analysis_prep.user_fx`). Ese caché lo refresca la
+    pantalla cuando alguien abre la app; el cron no lo tocaba. Con el caché frío
+    (un deploy o un reinicio sin visitas) las acciones en pesos y los CEDEARs se
+    valuaban al `tc_mep` de la configuración, el del día del registro: medido en
+    la auditoría del 2026-12-03, una cartera de GGAL quieta salía −29,3 % en el
+    resumen. Con el caché viejo, la variación del MEP desde la última visita
+    aparecía como resultado del día. Es el mismo arreglo que la foto nocturna ya
+    tenía para sí (`_get_mep_for_scheduler`, audit M-7): se baja el dólar antes
+    de valuar.
+
+    None si el MEP no llegó EN ESTA bajada (dolarapi caído): el llamador no
+    publica un resultado del día con un dólar que no es el de hoy."""
+    _dolar_cache["ts"] = 0          # fuerza la bajada, aunque el caché sea reciente
+    _get_dolar_data()
+    if not (_dolar_cache.get("al_dia") or {}).get("mep"):
+        return None
+    return _current_cedear_rate()
 
 
 def _current_cripto_rate():
@@ -54182,7 +54244,8 @@ def _live_valuation_rate(conn, uid: int) -> float:
         return _user_tc_blue(conn, uid)
 
 
-def _valor_vivo_mercado(conn, uid: int) -> Optional[float]:
+def _valor_vivo_mercado(conn, uid: int, precios: Optional[dict] = None,
+                        frescos_desde: Optional[str] = None) -> Optional[float]:
     """El valor de la cartera AHORA, para medir un rendimiento contra las fotos
     guardadas. `None` si no se puede afirmar (sin posiciones, precios caídos o
     cobertura < 95 %): el llamador cae al último cierre.
@@ -54200,6 +54263,14 @@ def _valor_vivo_mercado(conn, uid: int) -> Optional[float]:
     Lo que SÍ reusa de la valuación del chat son las COTIZACIONES (`_CHAT_PRECIOS`,
     60 s): son las mismas y se acaban de bajar. Sin eso, el primer mensaje de
     cada minuto bajaba precios dos veces antes de que Rendi empezara a hablar.
+
+    `precios` + `frescos_desde`: para quien publica el valor como el de HOY (el
+    resumen de la cartera de las 18:30). `precios` son los que esa corrida bajó
+    para todas las carteras (`snapshots_job.completar_precios`, con su
+    reintento); no se pide nada más por esta, y el último precio conocido sólo
+    rellena con lo guardado desde `frescos_desde` (el comienzo de la corrida).
+    Si con eso no llega al piso de cobertura, None: un precio de ayer haría
+    decir «hoy +0 %» (ver `compute_live_portfolio_value`).
     """
     try:
         # Sin posiciones no hay nada que valuar, y el dólar del día puede salir a
@@ -54208,9 +54279,13 @@ def _valor_vivo_mercado(conn, uid: int) -> Optional[float]:
                         (uid,)).fetchone() is None:
             return None
         import time as _time
-        _ya = _CHAT_PRECIOS.get(uid)
-        _precios = (_ya[1] if _ya and (_time.time() - _ya[0]) < _CHAT_VAL_TTL_SEC
-                    else None)
+        if frescos_desde is not None:
+            _precios = precios or {}
+        else:
+            _ya = _CHAT_PRECIOS.get(uid)
+            _precios = (precios if precios else
+                        _ya[1] if _ya and (_time.time() - _ya[0]) < _CHAT_VAL_TTL_SEC
+                        else None)
         # ⚠️ EN UNA CONEXIÓN PROPIA, QUE GUARDA Y SE CIERRA ACÁ. El cálculo ESCRIBE
         # (`apply_last_known_prices` guarda los "últimos precios conocidos") y no
         # hace commit: sobre la conexión del llamador, esa escritura dejaba la base
@@ -54220,7 +54295,9 @@ def _valor_vivo_mercado(conn, uid: int) -> Optional[float]:
         _c = get_db()
         try:
             lv = compute_live_portfolio_value(_c, uid, _live_valuation_rate(_c, uid),
-                                              CRYPTO_YF, precios=_precios)
+                                              CRYPTO_YF, precios=_precios,
+                                              pedir_faltantes=frescos_desde is None,
+                                              fresh_since=frescos_desde)
             _c.commit()
         finally:
             _c.close()
@@ -56328,8 +56405,11 @@ def advisor_alerts_set(data: AdvisorAlertIn, uid: int = Depends(get_current_user
 @app.api_route("/api/advisor/brief/run-cron", methods=["GET", "POST"])
 def advisor_brief_run_cron(request: Request):
     """Arma y manda el brief del libro a los asesores. `kind=open` (apertura de
-    BYMA, ~11:00 ART: el plan del día) o `kind=close` (cierre, ~17:15 ART: el
-    resultado del día). Lo pega un cron externo días hábiles. Idempotente por
+    BYMA, ~11:00 ART: el plan del día) o `kind=close` (cierre, 18:30 ART desde
+    el 2026-12: el resultado del día, con BYMA y Wall Street ya cerrados; antes
+    corría a las 17:15, con Wall Street abierta de noviembre a marzo). El de
+    cierre manda también el resumen de la cartera de los inversores
+    (`_vuelta_de_cierre`). Lo pega un cron externo días hábiles. Idempotente por
     (asesor, kind, día) → re-correr no duplica. Corre en background (el fetch de
     precios del cierre tarda más que el timeout del gateway).
 
@@ -56341,6 +56421,9 @@ def advisor_brief_run_cron(request: Request):
         raise HTTPException(400, "kind debe ser 'open' o 'close'.")
 
     def _bg():
+        if kind == "close":
+            _vuelta_de_cierre()
+            return
         try:
             import advisor_brief
             res = advisor_brief.run_briefs(kind, get_db)
@@ -56351,6 +56434,57 @@ def advisor_brief_run_cron(request: Request):
     # Guarda anti-doble-corrida, una por tipo: dos pings solapados mandaban el
     # mail dos veces (el log es check-then-act).
     return {**_correr_en_fondo(f"brief_{kind}", _bg), "kind": kind}
+
+
+def _vuelta_de_cierre(now=None) -> dict:
+    """La vuelta de cierre de cada día hábil (decisión de Nico, 2026-12-02): el
+    mail de cierre del asesor y, en la misma pasada, el resumen de la cartera de
+    cada inversor que lo prendió (`resumen_cartera`). Comparten las
+    cotizaciones: lo que bajó el asesor no se vuelve a pedir.
+
+    Corre a las 18:30 de Argentina, cuando ya cerraron BYMA y Wall Street. El
+    resumen del inversor se fija solo si es la hora (`resumen_cartera.toca`): si
+    el cron sigue pegando a las 17:15, el del asesor sale como siempre y el del
+    inversor no, y el parte al admin lo dice.
+
+    Cada parte con su guarda: si el del asesor revienta, el de los inversores
+    sale igual. El parte va SIEMPRE al admin (`emails.send_cierre_run_admin`):
+    la ausencia de ese mail un día hábil es la señal de que el cron no corrió —
+    hasta acá el cierre del asesor no avisaba nada si dejaba de salir."""
+    from billing import emails
+    precios: dict = {}
+    res_asesor = res_cartera = None
+    errores = []
+    # El dólar de HOY, bajado antes de valuar nada (ver `_dolar_del_cierre`).
+    # Sin él, los dos mails salen sin el resultado del día: nunca con el dólar
+    # del día del registro.
+    try:
+        dolar_de_hoy = _dolar_del_cierre() is not None
+    except Exception as ex:
+        log.error("cierre: no se pudo bajar el dólar: %s", ex, exc_info=True)
+        dolar_de_hoy = False
+    if not dolar_de_hoy:
+        errores.append("no se pudo bajar el dólar MEP de hoy (dolarapi): salieron sin el "
+                       "resultado del día")
+    try:
+        import advisor_brief
+        res_asesor = advisor_brief.run_briefs("close", get_db, price_cache=precios,
+                                              dolar_de_hoy=dolar_de_hoy)
+        log.info("advisor brief close: %s", res_asesor)
+    except Exception as ex:
+        log.error("advisor brief close falló: %s", ex, exc_info=True)
+        errores.append(f"mail de cierre del asesor: {type(ex).__name__}: {ex}")
+    try:
+        import resumen_cartera
+        res_cartera = resumen_cartera.correr(get_db, now, precios=precios,
+                                             dolar_de_hoy=dolar_de_hoy)
+        log.info("resumen de la cartera: %s", res_cartera)
+    except Exception as ex:
+        log.error("resumen de la cartera falló: %s", ex, exc_info=True)
+        errores.append(f"resumen de la cartera: {type(ex).__name__}: {ex}")
+    _avisar_admin(emails.send_cierre_run_admin, asesor=res_asesor,
+                  cartera=res_cartera, errores=errores)
+    return {"asesor": res_asesor, "cartera": res_cartera, "errores": errores}
 
 
 @app.get("/api/advisor/brief/preview")
@@ -56515,6 +56649,36 @@ def market_brief_prefs_set(data: MarketBriefPrefsIn,
         return {"ok": True, "enabled": bool(data.enabled)}
     finally:
         conn.close()
+
+# ─── Resumen de la cartera al cierre (una alerta más, opt-in) ───────────────
+# Cada día hábil a las 18:30 ART, cuánto ganó o perdió la cartera; los viernes,
+# también la semana. Motor: backend/resumen_cartera.py. Lo manda la vuelta de
+# cierre (`_vuelta_de_cierre`), el mismo cron que el mail de cierre del asesor.
+
+class ResumenCarteraIn(BaseModel):
+    canal: str = Field(..., pattern="^(mail|push|ambos|no)$")
+
+
+@app.get("/api/resumen-cartera/canal")
+def resumen_cartera_canal_get(uid: int = Depends(get_effective_user)):
+    """Cómo le llega el resumen: 'mail' | 'push' | 'ambos' | 'no'. Sin fila es
+    'no' (opt-in)."""
+    import resumen_cartera
+    with db_abierta() as conn:
+        return {"canal": resumen_cartera.canal(conn, uid)}
+
+
+@app.put("/api/resumen-cartera/canal")
+def resumen_cartera_canal_put(data: ResumenCarteraIn, uid: int = Depends(get_effective_user)):
+    """Mail / Notificación / Las dos / No quiero. Una cuenta que administra un
+    asesor lo recibe el asesor, con el nombre del cliente (`alerts_engine.entrega`),
+    como el resumen de los sábados."""
+    import resumen_cartera
+    with db_abierta() as conn:
+        resumen_cartera.guardar_canal(conn, uid, data.canal)
+        conn.commit()
+    return {"ok": True, "canal": data.canal}
+
 
 # ─── Push notifications (Sprint M4) ──────────────────────────────────────────
 # Web Push (VAPID). Funciona en Chrome/Firefox/Edge desktop + Android. iOS Safari

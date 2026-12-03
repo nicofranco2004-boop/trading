@@ -659,10 +659,10 @@ Frontend: `frontend/src/components/advisor/AdvisorAlerts.jsx` (card por tipo + h
 | Kind | Hora | Contenido |
 |---|---|---|
 | `open` | ~11:00 ART (abre BYMA) | **El plan del día**: a quién llamar (las colas del libro, top 5), eventos de HOY de activos del libro con atribución, invitaciones por vencer (≤2 días) |
-| `close` | ~17:15 ART (cerró BYMA) | **El resultado del día**: Δ del día valuando EN VIVO vs el último snapshot apto, mejor y peor cliente, los activos que mandan (motor estrella), flujos del mes |
+| `close` | ~18:30 ART (cerraron BYMA y Wall Street; 17:15 hasta 2026-12) | **El resultado del día**: Δ del día valuando EN VIVO vs el último snapshot apto, mejor y peor cliente, los activos que mandan (motor estrella), flujos del mes |
 
 **Por qué el Δ del cierre no sale de snapshots** `[V]`: el cron nocturno corre 23:59, así que a las
-17:15 el último snapshot es el de ayer. Se valúa en vivo con `live_book_values`
+18:30 el último snapshot es el de ayer. Se valúa en vivo con `live_book_values`
 (`advisor_brief.py:83-157`), que además **persiste** los precios traídos en `asset_last_price`
 ("beneficia al resto de la app", `advisor_brief.py:127`) y comparte el `price_cache` entre
 asesores dentro de la misma corrida.

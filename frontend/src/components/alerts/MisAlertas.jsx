@@ -1,7 +1,7 @@
 // MisAlertas — la pestaña «Mis alertas» de /alertas.
 // ═══════════════════════════════════════════════════════════════════════════
-// Todo lo que ya armaste, una fila por cosa: el resumen del mercado (si está
-// prendido) y cada aviso de precio. Cada fila dice UNA frase («GGAL sube a
+// Todo lo que ya armaste, una fila por cosa: el resumen del mercado y el de tu
+// cartera (si están prendidos) y cada aviso de precio. Cada fila dice UNA frase («GGAL sube a
 // $ 8.000») y UNA línea de estado («Está en $ 7.350 · le falta 8,8 %»), con el
 // interruptor para pausarla. Tocar la fila abre el formulario para cambiarla o
 // borrarla. Las frases salen de alertasTexto.js, las mismas que la
@@ -19,9 +19,10 @@
 // sentence-case, números con `tabular`.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Sunrise, Briefcase, Bell, Trash2 } from 'lucide-react'
+import { Sunrise, Briefcase, Bell, Trash2, Wallet } from 'lucide-react'
 import AssetLogo from '../AssetLogo'
 import MiniLinea from './MiniLinea'
+import { porDonde } from '../../hooks/useResumenCartera'
 import { frase, estado, fechaCorta, horaArgentina, diaArgentina, claveDePrecio, idDeLinea, assetDeLinea, tipoDeLinea } from './alertasTexto'
 
 /** La ficha con tu línea elegida (LecturaTecnica lee `linea` y `moneda`). */
@@ -35,12 +36,12 @@ export function caminoALaLinea(a) {
 
 const NOMBRE = { horizontal: 'Tu línea horizontal', tendencia: 'Tu línea de tendencia', canal: 'Tu canal' }
 
-export default function MisAlertas({ items, events, precios, resumen, hoy, onEditar, onPausar, onIrACrear, cargando, lineas = {}, onQuitar }) {
+export default function MisAlertas({ items, events, precios, resumen, cartera = null, hoy, onEditar, onPausar, onIrACrear, cargando, lineas = {}, onQuitar }) {
   const [verHistorial, setVerHistorial] = useState(false)
   // Activas primero, después pausadas y cumplidas; dentro, como vinieron (las
   // más nuevas arriba).
   const ordenadas = [...items].sort((a, b) => Number(b.active) - Number(a.active))
-  const vacio = !cargando && ordenadas.length === 0 && !resumen.prendido
+  const vacio = !cargando && ordenadas.length === 0 && !resumen.prendido && !cartera?.prendido
 
   if (cargando && ordenadas.length === 0) {
     return <p className="py-10 text-center text-sm text-ink-2">Cargando…</p>
@@ -69,6 +70,16 @@ export default function MisAlertas({ items, events, precios, resumen, hoy, onEdi
             prendida
             etiquetaInterruptor="Apagar el resumen del mercado"
             onInterruptor={() => resumen.cambiar(false)}
+          />
+        )}
+        {cartera?.prendido && (
+          <Fila
+            icono={<Circulo><Wallet size={18} strokeWidth={1.75} className="text-rendi-pos" /></Circulo>}
+            titulo={<span className="font-semibold">Resumen de tu cartera</span>}
+            detalle={<>Cada día hábil a las 18:30 {porDonde(cartera.canal)}; los viernes, también la semana</>}
+            prendida
+            etiquetaInterruptor="Apagar el resumen de tu cartera"
+            onInterruptor={() => cartera.cambiar('no')}
           />
         )}
         {ordenadas.map(a => {

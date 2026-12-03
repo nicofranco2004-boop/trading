@@ -14,8 +14,9 @@
 // /alertas?new=BTC&down=10 (desde un botón de Mervall-E AI) abren el formulario
 // ya cargado.
 //
-// Un solo dueño de datos: esta página trae las alertas, los precios y el
-// interruptor del resumen, y los baja a las dos pestañas.
+// Un solo dueño de datos: esta página trae las alertas, los precios y los
+// interruptores de los dos resúmenes (el del mercado y el de tu cartera), y los
+// baja a las dos pestañas.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
@@ -26,6 +27,7 @@ import AdvisorAlerts from '../components/advisor/AdvisorAlerts'
 import { usePlanFeatures } from '../hooks/usePlanFeatures'
 import { useAlerts } from '../hooks/useAlerts'
 import { useResumenMercado } from '../hooks/useResumenMercado'
+import { useResumenCartera } from '../hooks/useResumenCartera'
 import { useAlertsContext } from '../contexts/AlertsContext'
 import { cargarCedears, dolaresPorSimbolo } from '../utils/opcionesCedear'
 import { useAdvisorContext } from '../contexts/AdvisorContext'
@@ -84,6 +86,7 @@ function AlertasPropias({ plan }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const { items, events, loading, create, update, remove } = useAlerts()
   const resumen = useResumenMercado()
+  const cartera = useResumenCartera()
   const push = usePushNotifications()
   // El aviso quedó creado pero las notificaciones no se activaron.
   const [notaPush, setNotaPush] = useState(null)
@@ -152,7 +155,28 @@ function AlertasPropias({ plan }) {
     return () => { vivo = false }
   }, [idsDeLineas])
 
-  const cuantas = items.length + (resumen.prendido ? 1 : 0)
+  const cuantas = items.length + (resumen.prendido ? 1 : 0) + (cartera.prendido ? 1 : 0)
+
+  // El resumen de tu cartera por notificación: el permiso se pide en el mismo
+  // toque (el navegador sólo lo deja pedir en respuesta a un toque), como al
+  // crear un aviso que llega al celular.
+  function elegirCanalCartera(canal) {
+    // Un toque mientras se guarda el anterior se ignora (ver useResumenCartera):
+    // tampoco pide el permiso de notificaciones.
+    if (cartera.guardando || canal === cartera.canal) return
+    cartera.cambiar(canal)
+    if (canal !== 'push' && canal !== 'ambos') return
+    if (!push || push.subscribed || push.motivo) return
+    push.subscribe().catch((ex) => {
+      // 'bloqueadas' ya lo explica el cartel de AvisoNotificaciones; 'demo', el
+      // aviso de «creá una cuenta» del guardado (un segundo cartel lo contradecía).
+      if (ex?.motivo === 'bloqueadas' || ex?.motivo === 'demo') return
+      toast.push(canal === 'ambos'
+        ? 'Las notificaciones no se activaron: por ahora el resumen te llega por mail. Las podés activar desde Más → Notificaciones.'
+        : 'Las notificaciones no se activaron, así que el resumen todavía no te va a llegar. Activalas desde Más → Notificaciones, o elegí Mail.',
+        { type: 'error' })
+    })
+  }
 
   async function pausar(a) {
     try { await update(a.id, { active: !a.active }) }
@@ -197,7 +221,7 @@ function AlertasPropias({ plan }) {
       </div>
 
       {tab === 'crear' && (
-        <CrearAlerta resumen={resumen} alTope={alTope} alertsMax={alertsMax} puedeMovimiento={puedeMovimiento}
+        <CrearAlerta resumen={resumen} cartera={cartera} onElegirCanalCartera={elegirCanalCartera} push={push} alTope={alTope} alertsMax={alertsMax} puedeMovimiento={puedeMovimiento}
           onCrearAviso={() => setFormulario({})}
           onCrearTecnica={() => setFormulario({ prefill: { kind: 'tecnica' } })} />
       )}
@@ -209,11 +233,12 @@ function AlertasPropias({ plan }) {
       )}
       {/* Las notificaciones no se pueden activar en este dispositivo y alguno
           de tus avisos llega por ahí: se explica por qué y qué hacer. */}
-      {tab === 'mis' && push.motivo && items.some(a => a.active && a.channel !== 'email') && (
+      {tab === 'mis' && push.motivo && (items.some(a => a.active && a.channel !== 'email')
+        || cartera.canal === 'push' || cartera.canal === 'ambos') && (
         <AvisoNotificaciones motivo={push.motivo} plataforma={push.plataforma} origen="alertas" />
       )}
       {tab === 'mis' && (
-        <MisAlertas items={items} events={events} precios={precios} resumen={resumen} hoy={hoy} lineas={lineas}
+        <MisAlertas items={items} events={events} precios={precios} resumen={resumen} cartera={cartera} hoy={hoy} lineas={lineas}
           cargando={loading} onEditar={a => setFormulario({ alerta: a })} onPausar={pausar} onQuitar={quitar}
           onIrACrear={() => irA('crear')} />
       )}

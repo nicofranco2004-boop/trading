@@ -2274,6 +2274,67 @@ def send_market_brief_run_admin(*, res: Optional[dict] = None,
                  from_addr=_from_noreply())
 
 
+# ─── Email interno: cómo salió la vuelta de cierre (asesor + inversores) ────
+
+def send_cierre_run_admin(*, asesor: Optional[dict] = None, cartera: Optional[dict] = None,
+                          errores: Optional[list] = None) -> bool:
+    """Aviso INTERNO, uno por vuelta de cierre (`main._vuelta_de_cierre`): cómo
+    salieron el mail de cierre del asesor y el resumen de la cartera de los
+    inversores.
+
+    Llega TODOS los días hábiles, salga bien o mal, por lo mismo que el del
+    resumen del mercado (`send_market_brief_run_admin`): si sólo llegara cuando
+    algo falla, un cron que no corre no mandaría ninguna señal. Llegando
+    siempre, la ausencia del mail ES la alarma.
+
+    El caso que más importa decir en el asunto: el resumen del inversor que no
+    salió porque el cron corrió antes de que cerrara Wall Street — es la señal
+    de que el cron quedó en el horario viejo (17:15) y hay que pasarlo a las
+    18:30 de Argentina."""
+    to = (os.environ.get("ADMIN_NOTIFY_EMAIL") or "soporte@rendi.finance").strip()
+    if not to:
+        return False
+    from resumen_cartera import MOTIVOS
+    asesor, cartera, errores = asesor or {}, cartera or {}, list(errores or [])
+
+    no_corrio = cartera.get("no_corrio")
+    prendidos = int(cartera.get("prendidos") or 0)
+    mandados = int(cartera.get("mandados") or 0)
+    if errores:
+        subject = "Rendi · cierre del día: algo falló"
+    elif no_corrio:
+        subject = f"Rendi · cierre del día: el resumen de la cartera NO salió ({no_corrio})"
+    else:
+        subject = (f"Rendi · cierre del día: {mandados} de {prendidos} resúmenes, "
+                   f"{int(asesor.get('sent') or 0)} del asesor")
+
+    renglones = [
+        f"Hora de la vuelta: {cartera.get('hora') or '—'} (Argentina), {cartera.get('fecha') or ''}.",
+        f"Mail de cierre del asesor: {int(asesor.get('sent') or 0)} enviados, "
+        f"{int(asesor.get('skipped') or 0)} salteados, {int(asesor.get('failed') or 0)} fallados.",
+        f"Resumen de la cartera: lo tienen prendido {prendidos}; salieron {mandados}"
+        + (" (con la semana: hoy es viernes)." if cartera.get("semana") else "."),
+    ]
+    if no_corrio:
+        renglones.append(
+            f"No salió ningún resumen de la cartera: {no_corrio}. Si el cron de cierre "
+            "todavía corre a las 17:15, pasalo a las 18:30 de Argentina (21:30 UTC): a las "
+            "17:15 Wall Street sigue abierta de noviembre a marzo.")
+    for k, v in (cartera.get("motivos") or {}).items():
+        if v:
+            renglones.append(f"No le salió a {int(v)}: {MOTIVOS.get(k, k)}.")
+    renglones += [f"Error — {e}" for e in errores]
+
+    body_html = (
+        f'<h1 style="font-size:22px;font-weight:700;margin:0 0 16px;">{html.escape(subject[len("Rendi · "):])}</h1>'
+        + "".join(f'<p style="font-size:14px;line-height:1.6;color:#374151;margin:0 0 8px;">'
+                  f'{html.escape(r)}</p>' for r in renglones)
+        + '<p style="font-size:13px;line-height:1.6;color:#6b7280;margin:16px 0 0;">'
+          'Este mail llega TODOS los días hábiles. Si un día no llega, el cron de cierre no corrió.</p>')
+    text = "\n".join(renglones) + "\n\nEste mail llega todos los días hábiles. Si no llega, el cron no corrió.\n"
+    return _send(to, subject, _wrap_html(body_html), text, from_addr=_from_noreply())
+
+
 # ─── Email interno: quedó una suscripción cobrando a una cuenta BORRADA ──────
 
 def send_orphan_subscription_admin(*, sub_id: str, user_email: str, error: str) -> bool:

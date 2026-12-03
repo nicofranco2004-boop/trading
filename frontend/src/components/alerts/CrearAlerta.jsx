@@ -1,7 +1,10 @@
 // CrearAlerta — la pestaña «Crear alerta» de /alertas.
 // ═══════════════════════════════════════════════════════════════════════════
-// Las tres cosas que Rendi te puede avisar, una al lado de la otra, para elegir:
+// Las cuatro cosas que Rendi te puede avisar, una al lado de la otra, para elegir:
 //   • Resumen del mercado: un mail por día hábil. Se PRENDE, no se arma.
+//   • Resumen de tu cartera: cuánto ganó o perdió al cierre de cada día hábil
+//     (18:30), y los viernes también la semana. Se prende eligiendo por dónde
+//     llega: mail, notificación, las dos, o no recibirlo (useResumenCartera).
 //   • Aviso de precio: abre el formulario (AlertaForm), que adentro elige entre
 //     «llega a un precio» y «se mueve un %».
 //   • Señal técnica: el mismo formulario, en «Señal técnica» (cruza su
@@ -19,10 +22,12 @@
 // rótulos sans sentence-case, números con `tabular`.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Sunrise, Target, Check, LineChart } from 'lucide-react'
+import { Sunrise, Target, Check, LineChart, Wallet } from 'lucide-react'
 import Panel from '../Panel'
 import Pill from '../Pill'
 import ResumenMercadoCuerpo from './ResumenMercadoCuerpo'
+import AvisoNotificaciones from '../AvisoNotificaciones'
+import { CANALES_RESUMEN_CARTERA, porDonde } from '../../hooks/useResumenCartera'
 
 // El ejemplo es FIJO y el mismo para todos, a propósito (decisión de Nico, sep
 // 2026): el mail real ya llega a la casilla, ocupaba media pantalla y gastaba una
@@ -48,8 +53,64 @@ const EJEMPLO = {
 }
 
 const BOTON = 'inline-flex items-center justify-center h-11 px-5 rounded-lg bg-data-violet text-white text-sm font-semibold hover:bg-rendi-violet-hover disabled:opacity-50 transition-colors'
+/** La tarjeta del resumen de tu cartera. `cartera` = useResumenCartera();
+ *  `onElegir(canal)` lo guarda (y pide permiso de notificaciones si hace falta);
+ *  `push` = usePushNotifications() de la página, para avisar AHÍ MISMO si en
+ *  este dispositivo las notificaciones no se pueden activar.
+ *
+ *  Las opciones son las del resumen de los sábados («Tus señales»: las mismas
+ *  palabras y la misma forma, con «No recibirlo» como una opción más). Mientras
+ *  se guarda NO se apagan (perderían el foco del teclado): el toque se ignora. */
+function TarjetaResumenCartera({ cartera, onElegir, push }) {
+  const conPush = cartera.canal === 'push' || cartera.canal === 'ambos'
+  return (
+    <Panel padding="lg" className="flex flex-col gap-4">
+      <div className="w-12 h-12 rounded-xl bg-bg-2 flex items-center justify-center text-rendi-pos" aria-hidden="true">
+        <Wallet size={24} strokeWidth={1.75} />
+      </div>
+      <div className="flex-1 space-y-1.5">
+        <h2 id="resumen-cartera-titulo" className="text-lg font-semibold text-ink-0">Resumen de tu cartera</h2>
+        <p className="text-sm text-ink-2 leading-relaxed">
+          Cada día hábil a las 18:30, cuando ya cerraron la Bolsa argentina y Wall Street: cuánto ganó o perdió tu cartera en el día, en dólares. Los viernes, también la semana.
+        </p>
+      </div>
+      {cartera.error ? (
+        <p className="text-sm text-ink-2">
+          No pudimos leer tu configuración.{' '}
+          <button type="button" onClick={cartera.cargar} className="text-data-violet hover:underline">Reintentar</button>
+        </p>
+      ) : (
+        <div className="flex flex-col gap-1.5" role="group" aria-labelledby="resumen-cartera-titulo"
+          aria-busy={cartera.guardando || undefined}>
+          {CANALES_RESUMEN_CARTERA.map(c => {
+            const on = cartera.cargado && cartera.canal === c.id
+            return (
+              <button key={c.id} type="button" aria-pressed={on} disabled={!cartera.cargado}
+                onClick={() => { if (!on && !cartera.guardando) onElegir(c.id) }}
+                className={`flex items-center gap-2.5 text-left text-[13.5px] px-3 py-2.5 min-h-[40px] rounded-lg border transition disabled:opacity-50 ${cartera.guardando ? 'opacity-60' : ''} ${
+                  on ? 'border-data-violet bg-data-violet/10 text-ink-0' : 'border-line bg-bg-1 text-ink-1 hover:text-ink-0'}`}>
+                <span aria-hidden="true" className={`w-3.5 h-3.5 rounded-full flex-none box-border ${on ? 'border-4 border-data-violet' : 'border border-ink-3'}`} />
+                {c.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {cartera.prendido && (
+        <p className="inline-flex items-center gap-1.5 text-sm text-rendi-pos">
+          <Check size={16} strokeWidth={2.25} aria-hidden="true" /> Te llega {porDonde(cartera.canal)}
+        </p>
+      )}
+      {/* Pidió notificación y en este dispositivo no se pueden activar: se dice
+          acá, donde lo eligió (antes sólo en «Mis alertas», y acá decía «Listo»). */}
+      {conPush && push?.motivo && (
+        <AvisoNotificaciones motivo={push.motivo} plataforma={push.plataforma} origen="alertas" />
+      )}
+    </Panel>
+  )
+}
 
-export default function CrearAlerta({ resumen, onCrearAviso, onCrearTecnica, alTope, alertsMax, puedeMovimiento }) {
+export default function CrearAlerta({ resumen, cartera, onElegirCanalCartera, push, onCrearAviso, onCrearTecnica, alTope, alertsMax, puedeMovimiento }) {
   const [verEjemplo, setVerEjemplo] = useState(false)
 
   return (
@@ -103,6 +164,9 @@ export default function CrearAlerta({ resumen, onCrearAviso, onCrearTecnica, alT
             </div>
           )}
         </Panel>
+
+        {/* Resumen de tu cartera */}
+        {cartera && <TarjetaResumenCartera cartera={cartera} onElegir={onElegirCanalCartera} push={push} />}
 
         {/* Aviso de precio */}
         <Panel padding="lg" className="flex flex-col gap-4" data-tour="nueva-alerta">

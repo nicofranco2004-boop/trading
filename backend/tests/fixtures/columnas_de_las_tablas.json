@@ -624,6 +624,24 @@
   "user_agent",
   "user_id"
  ],
+ "resumen_cartera_envios": [
+  "canal",
+  "created_at",
+  "fecha",
+  "hoy_pct",
+  "hoy_usd",
+  "mail_ok",
+  "push_ok",
+  "semana_pct",
+  "semana_usd",
+  "user_id"
+ ],
+ "resumen_cartera_prefs": [
+  "canal",
+  "created_at",
+  "updated_at",
+  "user_id"
+ ],
  "resumen_semanal_prefs": [
   "canal",
   "created_at",

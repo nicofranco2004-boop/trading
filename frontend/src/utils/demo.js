@@ -3385,6 +3385,9 @@ export function handleDemoRequest(method, path, body) {
     if (basePath === '/sections/archived')      return { archived: [] }
     if (basePath === '/market-brief/prefs')     return { enabled: false }
     if (basePath === '/market-brief/ultimo')    return { resumen: null }
+    // El resumen de la cartera al cierre: en el demo, apagado (como el del
+    // mercado); prenderlo es guardar algo, y eso pide crear una cuenta.
+    if (basePath === '/resumen-cartera/canal')  return { canal: 'no' }
     if (basePath === '/me/advisor')             return { advisors: [], requests: [] }
     // El bot de WhatsApp (Configuración → WhatsApp): en el demo no hay cuenta a la
     // que vincular un número; la pantalla muestra «todavía no está disponible».
@@ -4286,6 +4289,9 @@ const _BASES_DEL_VISITANTE = [
   // Cómo te llega el resumen de los sábados: el demo lo muestra con «Mail»
   // elegido (backend/main.py DEMO_CANAL); cambiarlo es de una cuenta.
   '/tus-senales',
+  // Por dónde te llega el resumen de tu cartera al cierre: en el demo, apagado;
+  // prenderlo es de una cuenta.
+  '/resumen-cartera',
   // Confirmar un dividendo o «No lo cobré» (la bandeja de dividendos), y
   // escribir una tesis: desde que el demo contesta sus lecturas (19/11/2026)
   // se pueden apretar, y sin esto el demo decía «listo» sin guardar nada.

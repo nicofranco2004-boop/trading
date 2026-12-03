@@ -347,7 +347,7 @@ Edge-trigger + tope de 1 aviso/día, **por (asesor, cliente)**.
 
 ### `advisor_brief_log` (`backend/main.py:1769-1775`)
 
-Idempotencia del brief 2×/día (apertura ~11:00 ART, cierre ~17:15 ART).
+Idempotencia del brief 2×/día (apertura ~11:00 ART, cierre ~18:30 ART (17:15 hasta 2026-12)).
 
 | campo | tipo | significado | quién escribe | quién lee | notas |
 |---|---|---|---|---|---|
@@ -438,7 +438,7 @@ Marca del asesor en los informes + preferencias del brief. **Una fila por asesor
 | `cnv_matricula` | TEXT | matrícula CNV | ídem | ídem | Aparece en la pantalla pública del link-request para que el cliente sepa quién le pide (`backend/main.py:35197-35199`) |
 | `logo_data` | TEXT | **data-URI raster del logo, ≤ ~300KB** | `:35929` / `:35936` | branding | ⚠️ Columna agregada por migración (`backend/main.py:2219`). ⚠️ Además hay un **ALTER en caliente dentro del endpoint**: si el UPDATE falla, se hace `ALTER TABLE advisor_profile ADD COLUMN logo_data TEXT` y se reintenta (`backend/main.py:35931-35937`) — DDL en el camino de un request. ⚠️ Y `backend/scripts/copiar_a_postgres.py:366` la señala como la candidata a fila gigante en la migración |
 | `brief_open` | INTEGER DEFAULT 1 | brief de apertura (~11:00 ART) | `:34019` | `brief_enabled` (`backend/advisor_brief.py:55-62`) | ⚠️ Migración (`backend/main.py:2221`) |
-| `brief_close` | INTEGER DEFAULT 1 | brief de cierre (~17:15 ART) | `:34022` | ídem | ⚠️ Migración (`backend/main.py:2223`) |
+| `brief_close` | INTEGER DEFAULT 1 | brief de cierre (~18:30 ART; 17:15 hasta 2026-12) | `:34022` | ídem | ⚠️ Migración (`backend/main.py:2223`) |
 | `updated_at` | TEXT DEFAULT `datetime('now')` | — | `:35917,:35929` | 💀 nadie | 💀 |
 
 Sin índices más allá de la PK. [V]

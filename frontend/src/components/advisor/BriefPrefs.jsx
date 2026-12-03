@@ -15,7 +15,7 @@ const ROWS = [
     when: '~11:00', desc: 'Qué pasó en el mercado —tasas, dólar, inflación, petróleo— y a cuántos '
       + 'de tus clientes les toca. Después, a quién llamar y qué eventos hay hoy.' },
   { key: 'brief_close', icon: Sunset, title: 'Cómo cerró el día',
-    when: '~17:15', desc: 'El resultado: cuánto se movió tu libro, quién subió y quién bajó.' },
+    when: '~18:30', desc: 'El resultado, con la Bolsa argentina y Wall Street ya cerradas: cuánto se movió tu libro, quién subió y quién bajó.' },
 ]
 
 export default function BriefPrefs() {

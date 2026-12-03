@@ -550,6 +550,9 @@ const NO_TOCAN_LA_CARTERA = [
   // «Abrí Rendi desde el ícono» (utils/instalarApp.js): sin esto, cada apertura
   // desde el inicio del celular hacía releer la cartera.
   '/primeros-pasos',
+  // Por dónde te llega el resumen de tu cartera (como '/market-brief'): elegir
+  // el canal no cambia nada de la cartera (auditoría del 2026-12-03).
+  '/resumen-cartera',
 ]
 export function escrituraTocaLaCartera(path) {
   const p = String(path || '').split('?')[0]

@@ -633,18 +633,24 @@ def _armar_envio(conn, uid: int, semana: dict) -> dict:
     return entrega(conn, uid, lambda cuenta: contenido_del_mail(semana, cuenta))
 
 
-def _entregar(conn, via: str, envio: dict) -> tuple:
+def _entregar(conn, via: str, envio: dict, uid: int = None) -> tuple:
     """(push_ok, mail_ok), por `alerts_engine.enviar` con lo que armó `entrega`
     — la misma puerta que todos los avisos. Un mail que no sale NO se reintenta
     (la semana ya quedó marcada antes de mandar: nunca puede salir dos veces),
     pero deja un renglón en el registro con la persona y el motivo (decisión de
-    Nico, 29/10): eso lo hace `enviar` para todos."""
+    Nico, 29/10): eso lo hace `enviar` para todos.
+
+    El tag del push lleva la cuenta (`uid`): el celular reemplaza una
+    notificación por otra con el mismo tag, y un asesor con dos clientes que lo
+    pidieron veía sólo el resumen del último (revisión del resumen de la
+    cartera, 2026-12-02, que tenía el mismo tag fijo)."""
     from alerts_engine import enviar
     return enviar(
         conn, envio["destino"], "resumen del sábado",
         push=({"title": "Rendi · Tu semana",
                "body": f"{envio['push']['titulo']}. {NO_ES_RECOMENDACION}",
-               "url": envio["push"]["url"], "tag": "resumen-semanal"}
+               "url": envio["push"]["url"],
+               "tag": f"resumen-semanal-{uid}" if uid else "resumen-semanal"}
               if via in ("push", "ambos") else None),
         mail=envio["mail"] if via in ("mail", "ambos") else None)
 
@@ -742,7 +748,12 @@ def correr(conn, hoy: date, *, solo: int = None) -> dict:
                 sem = armar_semana(conn, uid, hoy, series=series,
                                    desde=desde, desde_de=desde_de)
                 via = canal(conn, uid)
-                mandar = via != "no" and bool(sem["senales"])
+                # Una cuenta en pausa no puede entrar a apagarlo: no se le manda
+                # (el % de la semana se guarda igual). Auditoría del resumen de
+                # la cartera, 2026-12-03: el mismo hueco en los tres resúmenes.
+                import main as _main
+                mandar = (via != "no" and bool(sem["senales"])
+                          and not _main.cuenta_en_pausa(conn, uid))
                 envio = _armar_envio(conn, uid, sem) if mandar else None
         except Exception as ex:
             log.error("semana: no pude armar el resumen de uid=%s: %s: %s", uid,
@@ -759,7 +770,7 @@ def correr(conn, hoy: date, *, solo: int = None) -> dict:
         if not mandar:
             res["sin_cambios"] += via != "no"
             continue
-        push_ok, mail_ok = _entregar(conn, via, envio)
+        push_ok, mail_ok = _entregar(conn, via, envio, uid)
         conn.execute("UPDATE tendencia_semanal SET push_ok=?, mail_ok=? WHERE user_id=? AND semana=?",
                      (int(push_ok), int(mail_ok), uid, semana_iso))
         conn.commit()

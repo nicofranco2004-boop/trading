@@ -294,6 +294,41 @@ def rueda_en_horario(mercado: str, now) -> bool:
         return (13 * 60 + 30) <= minutos < (21 * 60)
 
 
+def ya_cerro(mercado: str, now, margen_min: int = 0) -> bool:
+    """¿La rueda de HOY de `mercado` ('us' o 'byma') ya cerró, con `margen_min`
+    minutos de más? Con los MISMOS horarios que `rueda_en_horario`
+    (`_SESION_US`, `_SESION_BYMA`): la hora del cierre vive en un solo lugar.
+
+    La pregunta la hace quien manda algo «al cierre» (`resumen_cartera.toca`):
+    a las 17:15 de Argentina cerró BYMA, pero de noviembre a marzo Wall Street
+    sigue abierta hasta las 18:00, y una acción de EE.UU. comprada directo
+    todavía se mueve. El margen es para que el proveedor ya publique el precio
+    de cierre y no el de las 15:59.
+
+    Sábado y domingo no hay rueda que haya cerrado: False. Sin feriados, como
+    `rueda_en_horario`. Cripto no cierra nunca: False."""
+    if mercado not in ("us", "byma"):
+        return False
+    from datetime import timezone
+    ahora = now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now
+    _h1, _m1, h2, m2 = _SESION_BYMA if mercado == "byma" else _SESION_US
+    try:
+        from zoneinfo import ZoneInfo
+        zona = "America/Argentina/Buenos_Aires" if mercado == "byma" else "America/New_York"
+        local = ahora.astimezone(ZoneInfo(zona))
+    except Exception:
+        # Sin base de zonas horarias: BYMA es exacta en UTC (la Argentina no
+        # cambia de hora); para Nueva York se toma su cierre MÁS TARDÍO en UTC
+        # (21:00, en invierno), así nunca se da por cerrada antes de tiempo.
+        if ahora.weekday() >= 5:
+            return False
+        cierre_utc = (20 * 60) if mercado == "byma" else (21 * 60)
+        return ahora.hour * 60 + ahora.minute >= cierre_utc + margen_min
+    if local.weekday() >= 5:
+        return False
+    return local.hour * 60 + local.minute >= h2 * 60 + m2 + margen_min
+
+
 def _market_open_now(now) -> bool:
     """¿Hay alguna rueda abierta ahora? Es la unión de las dos que nos importan:
     NYSE/Nasdaq y BYMA. Las alertas de acciones/CEDEARs/bonos SOLO disparan acá

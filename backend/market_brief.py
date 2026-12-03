@@ -105,14 +105,20 @@ def _news_window_start(day_iso: str) -> str:
 # ─── Preferencia y anti-duplicado ────────────────────────────────────────────
 
 def subscriber_uids(conn) -> list:
-    """Usuarios que prendieron el resumen y tienen a dónde mandárselo."""
+    """Usuarios que prendieron el resumen y tienen a dónde mandárselo.
+
+    Sin las cuentas en pausa (`main.cuenta_en_pausa`): el muro no las deja
+    entrar a /alertas a apagarlo y el mail no trae cómo darse de baja, así que
+    les llegaba todos los días sin salida (auditoría del resumen de la cartera,
+    2026-12-03; el mismo hueco tenían ése y el de los sábados)."""
     try:
         rows = conn.execute(
             """SELECT p.user_id FROM market_brief_prefs p
                JOIN users u ON u.id = p.user_id
                WHERE p.enabled = 1 AND u.email IS NOT NULL AND u.email <> ''"""
         ).fetchall()
-        return [r["user_id"] for r in rows]
+        import main as _main
+        return [r["user_id"] for r in rows if not _main.cuenta_en_pausa(conn, r["user_id"])]
     except Exception as ex:
         log.warning("market_brief: no se pudo leer la lista de suscriptos: %s", ex)
         return []
