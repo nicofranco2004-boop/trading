@@ -81,6 +81,7 @@ const RendiAI = lazy(() => import('./pages/RendiAI'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Novedades = lazy(() => import('./pages/Novedades'))
 const ResumenMercado = lazy(() => import('./pages/ResumenMercado'))
+const ResumenCartera = lazy(() => import('./pages/ResumenCartera'))
 const FirstInsight = lazy(() => import('./pages/FirstInsight'))
 const Behavioral = lazy(() => import('./pages/Behavioral'))
 const Wrapped = lazy(() => import('./pages/Wrapped'))
@@ -311,6 +312,10 @@ function AppRoutes() {
       {/* Lo abre la notificación del resumen del mercado
           (market_brief.PUSH_URL). Si se mueve, mover también esa constante. */}
       <Route path="/resumen" element={<ResumenMercado />} />
+      {/* El último resumen de tu cartera: lo abren su notificación y «Leer el
+          último» de Alertas (resumen_cartera.URL_ULTIMO). Si se mueve, mover
+          también esa constante. */}
+      <Route path="/resumen-cartera" element={<ResumenCartera />} />
       {/* Redirects back-compat */}
       <Route path="/eventos"  element={<Navigate to="/novedades?tab=eventos"  replace />} />
       <Route path="/noticias" element={<Navigate to="/novedades?tab=noticias" replace />} />

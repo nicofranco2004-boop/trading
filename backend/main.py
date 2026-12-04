@@ -3395,9 +3395,15 @@ def init_db():
                 push_ok INTEGER,
                 mail_ok INTEGER,
                 created_at TEXT DEFAULT (datetime('now')),
+                contenido TEXT,                      -- JSON de lo que se mandó («Leer el último»)
                 PRIMARY KEY (user_id, fecha)
             );
         """)
+        # Migración: lo que se mandó, para leerlo en la app (2026-12-03, pedido
+        # de Nico). Una base donde la tabla ya existía no la recibe del CREATE.
+        _rc_cols = [r[1] for r in conn.execute("PRAGMA table_info(resumen_cartera_envios)").fetchall()]
+        if _rc_cols and 'contenido' not in _rc_cols:
+            conn.executescript("ALTER TABLE resumen_cartera_envios ADD COLUMN contenido TEXT;")
 
         # Grupos de clientes del asesor: filtros GUARDADOS y dinámicos (se
         # recalculan solos). `rules` es JSON con las condiciones; `excluded` la
@@ -56758,6 +56764,17 @@ def resumen_cartera_canal_put(data: ResumenCarteraIn, uid: int = Depends(get_eff
         resumen_cartera.guardar_canal(conn, uid, data.canal)
         conn.commit()
     return {"ok": True, "canal": data.canal}
+
+
+@app.get("/api/resumen-cartera/ultimo")
+def resumen_cartera_ultimo(uid: int = Depends(get_effective_user)):
+    """El último resumen de la cartera que se le mandó, con el mismo texto que
+    el mail: lo abren «Leer el último» de Alertas y la notificación
+    (frontend/src/pages/ResumenCartera.jsx). `{"resumen": null}` si nunca le
+    llegó uno."""
+    import resumen_cartera
+    with db_abierta() as conn:
+        return {"resumen": resumen_cartera.ultimo(conn, uid)}
 
 
 # ─── Push notifications (Sprint M4) ──────────────────────────────────────────

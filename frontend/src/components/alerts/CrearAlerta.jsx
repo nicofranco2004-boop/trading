@@ -20,7 +20,7 @@
 //
 // Sistema visual: generación nueva — Panel como superficie (rounded-xl),
 // rótulos sans sentence-case, números con `tabular`.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Sunrise, Target, Check, LineChart, Wallet } from 'lucide-react'
 import Panel from '../Panel'
@@ -54,15 +54,40 @@ const EJEMPLO = {
 
 const BOTON = 'inline-flex items-center justify-center h-11 px-5 rounded-lg bg-data-violet text-white text-sm font-semibold hover:bg-rendi-violet-hover disabled:opacity-50 transition-colors'
 /** La tarjeta del resumen de tu cartera. `cartera` = useResumenCartera();
- *  `onElegir(canal)` lo guarda (y pide permiso de notificaciones si hace falta);
- *  `push` = usePushNotifications() de la página, para avisar AHÍ MISMO si en
- *  este dispositivo las notificaciones no se pueden activar.
+ *  `onElegir(canal)` lo guarda (y pide permiso de notificaciones si hace falta)
+ *  y devuelve si se guardó; `push` = usePushNotifications() de la página, para
+ *  avisar AHÍ MISMO si en este dispositivo las notificaciones no se pueden
+ *  activar.
  *
- *  Las opciones son las del resumen de los sábados («Tus señales»: las mismas
- *  palabras y la misma forma, con «No recibirlo» como una opción más). Mientras
- *  se guarda NO se apagan (perderían el foco del teclado): el toque se ignora. */
+ *  Se ve como la del resumen del mercado (pedido de Nico, 2026-12-03: «una vez
+ *  que selecciono se cierra»): apagado, «Activar»; prendido, «Te llega por …»
+ *  con «Cambiar» y «Leer el último». Las opciones se abren sólo para elegir y se
+ *  cierran al guardar. Son las del resumen de los sábados («Tus señales»: las
+ *  mismas palabras, con «No recibirlo» para apagarlo). Mientras se guarda NO se
+ *  apagan (perderían el foco del teclado): el toque se ignora. Al cerrarse, el
+ *  foco vuelve al botón que las abrió. */
 function TarjetaResumenCartera({ cartera, onElegir, push }) {
+  const [eligiendo, setEligiendo] = useState(false)
+  const abridor = useRef(null)
+  const devolverFoco = useRef(false)
   const conPush = cartera.canal === 'push' || cartera.canal === 'ambos'
+
+  useEffect(() => {
+    if (!eligiendo && devolverFoco.current) {
+      devolverFoco.current = false
+      abridor.current?.focus()
+    }
+  }, [eligiendo])
+
+  const cerrar = () => { devolverFoco.current = true; setEligiendo(false) }
+  async function elegir(c) {
+    if (c === cartera.canal || cartera.guardando) return
+    const ok = await onElegir(c)
+    if (ok !== false) cerrar()
+  }
+
+  // Las opciones: para prenderlo, sin «No recibirlo»; para cambiarlo, con.
+  const opciones = CANALES_RESUMEN_CARTERA.filter(c => cartera.prendido || c.id !== 'no')
   return (
     <Panel padding="lg" className="flex flex-col gap-4">
       <div className="w-12 h-12 rounded-xl bg-bg-2 flex items-center justify-center text-rendi-pos" aria-hidden="true">
@@ -79,27 +104,48 @@ function TarjetaResumenCartera({ cartera, onElegir, push }) {
           No pudimos leer tu configuración.{' '}
           <button type="button" onClick={cartera.cargar} className="text-data-violet hover:underline">Reintentar</button>
         </p>
-      ) : (
-        <div className="flex flex-col gap-1.5" role="group" aria-labelledby="resumen-cartera-titulo"
-          aria-busy={cartera.guardando || undefined}>
-          {CANALES_RESUMEN_CARTERA.map(c => {
-            const on = cartera.cargado && cartera.canal === c.id
-            return (
-              <button key={c.id} type="button" aria-pressed={on} disabled={!cartera.cargado}
-                onClick={() => { if (!on && !cartera.guardando) onElegir(c.id) }}
-                className={`flex items-center gap-2.5 text-left text-[13.5px] px-3 py-2.5 min-h-[40px] rounded-lg border transition disabled:opacity-50 ${cartera.guardando ? 'opacity-60' : ''} ${
-                  on ? 'border-data-violet bg-data-violet/10 text-ink-0' : 'border-line bg-bg-1 text-ink-1 hover:text-ink-0'}`}>
-                <span aria-hidden="true" className={`w-3.5 h-3.5 rounded-full flex-none box-border ${on ? 'border-4 border-data-violet' : 'border border-ink-3'}`} />
-                {c.label}
-              </button>
-            )
-          })}
+      ) : eligiendo ? (
+        <div className="space-y-2">
+          <p id="resumen-cartera-por-donde" className="text-sm text-ink-1">¿Por dónde te llega?</p>
+          <div className="flex flex-col gap-1.5" role="group" aria-labelledby="resumen-cartera-por-donde"
+            aria-busy={cartera.guardando || undefined}>
+            {opciones.map(c => {
+              const on = cartera.cargado && cartera.canal === c.id
+              return (
+                <button key={c.id} type="button" aria-pressed={on} disabled={!cartera.cargado}
+                  onClick={() => elegir(c.id)}
+                  className={`flex items-center gap-2.5 text-left text-[13.5px] px-3 py-2.5 min-h-[40px] rounded-lg border transition disabled:opacity-50 ${cartera.guardando ? 'opacity-60' : ''} ${
+                    on ? 'border-data-violet bg-data-violet/10 text-ink-0' : 'border-line bg-bg-1 text-ink-1 hover:text-ink-0'}`}>
+                  <span aria-hidden="true" className={`w-3.5 h-3.5 rounded-full flex-none box-border ${on ? 'border-4 border-data-violet' : 'border border-ink-3'}`} />
+                  {c.label}
+                </button>
+              )
+            })}
+          </div>
+          <button type="button" onClick={cerrar} className="text-sm text-data-violet hover:underline">
+            Cancelar
+          </button>
         </div>
-      )}
-      {cartera.prendido && (
-        <p className="inline-flex items-center gap-1.5 text-sm text-rendi-pos">
-          <Check size={16} strokeWidth={2.25} aria-hidden="true" /> Te llega {porDonde(cartera.canal)}
-        </p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {cartera.prendido ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 h-11 text-sm text-rendi-pos">
+                <Check size={16} strokeWidth={2.25} aria-hidden="true" /> Te llega {porDonde(cartera.canal)}
+              </span>
+              <button type="button" ref={abridor} onClick={() => setEligiendo(true)}
+                className="text-sm text-data-violet hover:underline">
+                Cambiar
+              </button>
+              <Link to="/resumen-cartera" className="text-sm text-data-violet hover:underline">Leer el último</Link>
+            </>
+          ) : (
+            <button type="button" ref={abridor} className={BOTON} disabled={!cartera.cargado}
+              onClick={() => setEligiendo(true)}>
+              Activar
+            </button>
+          )}
+        </div>
       )}
       {/* Pidió notificación y en este dispositivo no se pueden activar: se dice
           acá, donde lo eligió (antes sólo en «Mis alertas», y acá decía «Listo»). */}

@@ -3388,6 +3388,7 @@ export function handleDemoRequest(method, path, body) {
     // El resumen de la cartera al cierre: en el demo, apagado (como el del
     // mercado); prenderlo es guardar algo, y eso pide crear una cuenta.
     if (basePath === '/resumen-cartera/canal')  return { canal: 'no' }
+    if (basePath === '/resumen-cartera/ultimo') return { resumen: null }
     if (basePath === '/me/advisor')             return { advisors: [], requests: [] }
     // El bot de WhatsApp (Configuración → WhatsApp): en el demo no hay cuenta a la
     // que vincular un número; la pantalla muestra «todavía no está disponible».
