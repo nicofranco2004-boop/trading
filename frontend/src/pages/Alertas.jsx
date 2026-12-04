@@ -160,13 +160,15 @@ function AlertasPropias({ plan }) {
   // El resumen de tu cartera por notificación: el permiso se pide en el mismo
   // toque (el navegador sólo lo deja pedir en respuesta a un toque), como al
   // crear un aviso que llega al celular.
+  // Devuelve la promesa de guardar (true si se guardó): la tarjeta se cierra
+  // sólo si quedó guardado.
   function elegirCanalCartera(canal) {
     // Un toque mientras se guarda el anterior se ignora (ver useResumenCartera):
     // tampoco pide el permiso de notificaciones.
-    if (cartera.guardando || canal === cartera.canal) return
-    cartera.cambiar(canal)
-    if (canal !== 'push' && canal !== 'ambos') return
-    if (!push || push.subscribed || push.motivo) return
+    if (cartera.guardando || canal === cartera.canal) return Promise.resolve(false)
+    const guardado = cartera.cambiar(canal)
+    if (canal !== 'push' && canal !== 'ambos') return guardado
+    if (!push || push.subscribed || push.motivo) return guardado
     push.subscribe().catch((ex) => {
       // 'bloqueadas' ya lo explica el cartel de AvisoNotificaciones; 'demo', el
       // aviso de «creá una cuenta» del guardado (un segundo cartel lo contradecía).
@@ -176,6 +178,7 @@ function AlertasPropias({ plan }) {
         : 'Las notificaciones no se activaron, así que el resumen todavía no te va a llegar. Activalas desde Más → Notificaciones, o elegí Mail.',
         { type: 'error' })
     })
+    return guardado
   }
 
   async function pausar(a) {

@@ -28,6 +28,13 @@ dólar que eligió la persona (CCL, por ejemplo). El cierre de comparación sí 
 mismo desde el 2026-12-03: el servidor acepta lo que acepta la tarjeta «Hoy»
 (`main._acepta_de_cierre`, decisión de Nico).
 
+⚠️ Y LA APP TIENE DOS «HOY». La tarjeta «Hoy» (la de arriba del mail) es en
+dólares desde la foto de anoche; «Var. día» de la Cartera y el «Hoy tu cartera»
+del mapa miden cada papel contra su cierre anterior, sin el dólar. Con la
+cartera en pesos dan distinto todos los días que se mueve el MEP: el primer
+reclamo fue ése (2026-12-03, mail −0,35 %, Cartera −0,67 %). Cuando difieren, el
+mail dice las dos con dónde verlas (`_linea_papel`).
+
 Lo que decide este módulo es CUÁNDO mandar y CÓMO decirlo:
   · cuándo: días hábiles, con las dos ruedas cerradas y antes de la foto de la
     noche (`toca`). Si el cron pega antes, no sale nada y el parte al admin lo
@@ -59,6 +66,7 @@ sale igual, con lo que se movió el cripto y el dólar.
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date, datetime
 
@@ -67,6 +75,12 @@ from money_fmt import fmt_money, fmt_num
 log = logging.getLogger("resumen_cartera")
 
 CANALES = ("mail", "push", "ambos", "no")
+
+# Cuántos activos se nombran entre los que más subieron y los que más bajaron.
+TOP_MOVIMIENTOS = 3
+# Dónde se lee el último resumen (lo abre la notificación y «Leer el último» de
+# Alertas): `frontend/src/pages/ResumenCartera.jsx`, con `ultimo`.
+URL_ULTIMO = "/resumen-cartera"
 
 # Minutos después del cierre de la última rueda: lo que tarda el proveedor en
 # publicar el precio de cierre y no el de un minuto antes.
@@ -191,7 +205,62 @@ def armar(conn, uid: int, hoy: date, precios: dict, frescos_desde: str) -> dict:
     d7 = s.get("delta_7d") if hoy.weekday() == VIERNES else None
     if not d1 and not d7:
         return {"motivo": "sin_cierre"}
-    return {"hoy": d1, "semana": d7, "fecha": hoy.isoformat()}
+    # Qué lo explica: los activos que más subieron y más bajaron hoy. Si falla,
+    # el resumen sale igual sin esa parte: el resultado es lo principal.
+    try:
+        movimientos = lo_que_mas_movio(uid)
+    except Exception as ex:
+        log.warning("resumen de la cartera: lo que más se movió falló uid=%s: %s: %s",
+                    uid, type(ex).__name__, ex)
+        movimientos = None
+    return {"hoy": d1, "semana": d7, "fecha": hoy.isoformat(), "movimientos": movimientos}
+
+
+def lo_que_mas_movio(uid: int, top: int = TOP_MOVIMIENTOS):
+    """{'suben': [...], 'bajan': [...]} — los activos que más subieron y los que
+    más bajaron HOY, en plata, o None si hoy no se midió ninguno.
+
+    Pedido de Nico al ver el primer resumen (2026-12-03): «no te dice qué cosas
+    se movieron más de tu cartera… para explicar a qué se debió ese movimiento».
+
+    ⚠️ NO ES UNA CUENTA NUEVA. Es LA de «qué se movió hoy» de la app:
+    `main._lotes_del_dia` + `cartera_hoy.armar` (`activos_que_mas_movieron`), la
+    misma del chat y del «Mapa de tu cartera», con los precios de la columna
+    «Var. día» de Posiciones. Ahí viven sus reglas: cada lote medido contra el
+    cierre anterior con la misma cantidad y el mismo dólar (es lo que se movió
+    el PRECIO, no el dólar), lo comprado hoy desde el precio de compra, y un
+    precio que no cuadra queda sin medir. Sólo entran los de la rueda de HOY
+    (`es_hoy`): lo de otro día no se llama «hoy». Ordenados por plata, no por %:
+    un +8 % en una posición de US$ 20 no explica el día de nadie.
+
+    `papel`: la suma de todos, «papel por papel» ({usd, pct} o None): el renglón
+    «Hoy tu cartera» del mapa (`cartera_hoy.la_cartera_hoy`). NO es el número de
+    arriba del resumen, y la diferencia es real: el de arriba es en dólares desde
+    la foto de anoche (la tarjeta «Hoy»), así que incluye lo que se movió el dólar
+    MEP y parte del último precio operado ayer; éste mide cada papel contra su
+    cierre anterior con el dólar quieto, como «Var. día». Lo reclamó un usuario
+    el 2026-12-03 («no concuerda con la app»): el mail decía −0,35 % y la Cartera
+    −0,67 % (medido: +US$ 24 del MEP, +US$ 30 de la base). Ver `_linea_papel`."""
+    import cartera_hoy as _ch
+    import main
+    hoy, lotes, mercados, _tc = main._lotes_del_dia(uid)
+    resumen = _ch.armar(lotes, hoy, mercados, top=max(len(lotes), 1))
+    filas = [f for f in (resumen.get("activos_que_mas_movieron") or [])
+             if f.get("es_hoy") and f.get("usd") is not None]
+    papel = _ch.la_cartera_hoy(resumen)
+
+    def _item(f):
+        return {"asset": f["asset"], "usd": f["usd"], "pct": f.get("pct"),
+                "comprado_hoy": bool(f.get("comprado_hoy"))}
+
+    suben = [_item(f) for f in sorted((f for f in filas if f["usd"] >= 0.01),
+                                      key=lambda f: -f["usd"])][:top]
+    bajan = [_item(f) for f in sorted((f for f in filas if f["usd"] <= -0.01),
+                                      key=lambda f: f["usd"])][:top]
+    if not (suben or bajan or papel):
+        return None
+    return {"suben": suben, "bajan": bajan,
+            "papel": {"usd": papel["usd"], "pct": papel["pct"]} if papel else None}
 
 
 def _monto(usd) -> str:
@@ -259,6 +328,50 @@ def _frase_de_flujos(flows, tu: dict) -> str:
     return f" {tu['salio']} {fmt_money(-f, 'USD')}, que no cuenta como pérdida."
 
 
+def _un_movimiento(m: dict) -> str:
+    """'NVDA +US$ 120,50 (+3,2%)'. Lo comprado hoy se mide desde el precio de
+    compra (`cartera_hoy`), y se dice."""
+    nombre = m["asset"] + (" (comprado hoy)" if m.get("comprado_hoy") else "")
+    pct = f" ({_pct(m['pct'])})" if m.get("pct") is not None else ""
+    return f"{nombre} {_monto(m['usd'])}{pct}"
+
+
+def _linea_papel(d1: dict, movs, hoy_iso: str):
+    """El renglón «papel por papel» cuando NO dice lo mismo que el de arriba, o None.
+
+    La app tiene dos respuestas a «¿cuánto se movió hoy?» y el mail no puede
+    elegir una sola sin contradecir a la otra: la tarjeta «Hoy» (en dólares desde
+    la foto de anoche, la del renglón de arriba) y «Var. día» de la Cartera con el
+    «Hoy tu cartera» del mapa (cada papel contra su cierre anterior, sin el
+    dólar). Con todo en pesos y el MEP moviéndose, dan distinto (ver
+    `lo_que_mas_movio`). Se dicen las dos, cada una con dónde verla.
+
+    Sólo si el de arriba es de HOY (si faltó una foto mide más días y no se
+    comparan) y si los dos, como se escriben, dan distinto: si coinciden, el
+    renglón no agrega nada."""
+    papel = (movs or {}).get("papel")
+    if not d1 or not papel or papel.get("pct") is None:
+        return None
+    if _rotulo_del_dia(d1, hoy_iso) != "Hoy" or _pct(papel["pct"]) == _pct(d1["pct"]):
+        return None
+    return (f"Papel por papel, cada uno contra su cierre de ayer: "
+            f"{_monto(papel['usd'])} ({_pct(papel['pct'])}). Es lo que ves en «Var. día» "
+            f"de la Cartera. Arriba da distinto porque se mide en dólares desde la foto "
+            f"de anoche, y eso incluye lo que se movió el dólar.")
+
+
+def _lineas_de_movimientos(movs) -> list:
+    """Los renglones de qué lo explica: lo que más subió y lo que más bajó hoy."""
+    if not movs:
+        return []
+    out = []
+    if movs.get("suben"):
+        out.append("Lo que más subió hoy: " + ", ".join(_un_movimiento(m) for m in movs["suben"]) + ".")
+    if movs.get("bajan"):
+        out.append("Lo que más bajó hoy: " + ", ".join(_un_movimiento(m) for m in movs["bajan"]) + ".")
+    return out
+
+
 def contenido_del_mail(r: dict, cuenta: str = None, hora: str = None) -> dict:
     """Los argumentos de `emails.send_alert_email`. `cuenta`: el nombre del
     cliente cuando la cuenta la administra un asesor (lo pasa
@@ -280,6 +393,12 @@ def contenido_del_mail(r: dict, cuenta: str = None, hora: str = None) -> dict:
         lineas.append(f"{_rotulo_del_dia(d1, hoy_iso)}: {_monto(d1['usd'])} ({_pct(d1['pct'])}), "
                       f"contra el cierre del {_dia_corto(d1['prev_date'])}."
                       + _frase_de_flujos(d1.get("flows"), tu))
+    # La otra respuesta de la app a «cuánto se movió hoy», si no coincide.
+    papel = _linea_papel(d1, r.get("movimientos"), hoy_iso)
+    if papel:
+        lineas.append(papel)
+    # Qué lo explica (pedido de Nico, 2026-12-03): lo que más subió y más bajó hoy.
+    lineas += _lineas_de_movimientos(r.get("movimientos"))
     if d7:
         if d7.get("desde"):
             # La base no es el cierre del viernes pasado (faltó esa foto): el
@@ -335,6 +454,34 @@ def titulo_del_push(r: dict, cuenta: str = None) -> str:
 
 
 # ─── La corrida ──────────────────────────────────────────────────────────────
+
+def ultimo(conn, uid: int):
+    """El ÚLTIMO resumen que se le mandó a `uid`, para leerlo en la app
+    («Leer el último» de Alertas y lo que abre la notificación), o None.
+
+    Con el MISMO texto que el mail: se vuelve a armar con `contenido_del_mail`
+    desde lo que se guardó al mandarlo (`resumen_cartera_envios.contenido`). Uno
+    solo, como el resumen del mercado (`market_brief.ultimo_resumen`): cuando
+    llega el de hoy, el de ayer deja de verse."""
+    try:
+        row = conn.execute(
+            "SELECT fecha, contenido FROM resumen_cartera_envios "
+            "WHERE user_id=? AND contenido IS NOT NULL ORDER BY fecha DESC LIMIT 1",
+            (uid,)).fetchone()
+    except Exception as ex:
+        log.warning("resumen de la cartera: no se pudo leer el último de uid=%s: %s", uid, ex)
+        return None
+    if not row:
+        return None
+    try:
+        guardado = json.loads(row["contenido"])
+        m = contenido_del_mail(guardado["r"], None, guardado.get("hora"))
+    except Exception as ex:
+        log.warning("resumen de la cartera: el último de uid=%s no se pudo leer: %s", uid, ex)
+        return None
+    return {"fecha": str(row["fecha"])[:10], "hora": guardado.get("hora"),
+            "titulo": m["heading"], "detalle": m["detail"], "lineas": m["lines"]}
+
 
 def _ya_salio(conn, uid: int, fecha: str) -> bool:
     return conn.execute("SELECT 1 FROM resumen_cartera_envios WHERE user_id=? AND fecha=?",
@@ -445,8 +592,9 @@ def _uno(conn, uid, hoy, fecha, hora, cache, inicio, tanda, res, contar,
     if r.get("motivo"):
         contar(r["motivo"])
         return
+    # La notificación abre el resumen entero (como la del resumen del mercado).
     envio = entrega(conn, uid, lambda cuenta: contenido_del_mail(r, cuenta, hora),
-                    push_titulo=titulo_del_push(r), push_url=URL_CARTERA)
+                    push_titulo=titulo_del_push(r), push_url=URL_ULTIMO)
     if envio["cliente"]:
         envio["push"]["titulo"] = titulo_del_push(r, envio["cliente"])
     d1, d7 = r.get("hoy") or {}, r.get("semana") or {}
@@ -454,12 +602,14 @@ def _uno(conn, uid, hoy, fecha, hora, cache, inicio, tanda, res, contar,
     def marcar():
         # Sólo una corrida gana la fila del día: dos a la vez (un deploy en
         # Postgres, con la bandera de «ya corre» en la memoria de cada proceso)
-        # no mandan dos veces.
+        # no mandan dos veces. La fila guarda lo que se mandó (`contenido`):
+        # «Leer el último» lo vuelve a armar con el mismo texto (`ultimo`).
         cur = conn.execute(
             "INSERT INTO resumen_cartera_envios (user_id, fecha, canal, hoy_usd, hoy_pct, "
-            "semana_usd, semana_pct) VALUES (?,?,?,?,?,?,?) "
+            "semana_usd, semana_pct, contenido) VALUES (?,?,?,?,?,?,?,?) "
             "ON CONFLICT (user_id, fecha) DO NOTHING",
-            (uid, fecha, via, d1.get("usd"), d1.get("pct"), d7.get("usd"), d7.get("pct")))
+            (uid, fecha, via, d1.get("usd"), d1.get("pct"), d7.get("usd"), d7.get("pct"),
+             json.dumps({"r": r, "hora": hora}, ensure_ascii=False, default=str)))
         conn.commit()
         return fecha if cur.rowcount and cur.rowcount > 0 else None
 

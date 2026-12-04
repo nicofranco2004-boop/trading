@@ -48,16 +48,16 @@ export const RUTAS = {
     'cartera',
     // «Una cartera» de Backtesting: «Mi cartera de hoy» son tus pesos (sin plata,
     // pero dicen qué tenés).
-    'backtest'],
+    'backtest',
+    // El resumen de tu cartera: el último que te llegó trae tus montos
+    // (/resumen-cartera/ultimo). El canal (/resumen-cartera/canal) no: va en SIN_OJITO.
+    'resumen-cartera'],
   // Precios, noticias, datos de empresas: lo mismo para todos.
   mercado: ['prices', 'dolar', 'fundamentals', 'market-brief', 'news', 'benchmarks', 'assets', 'tickers', 'fci',
     'fx-rates', 'cedears', 'bond-indices', 'liquidez', 'sections'],
   // Tu cuenta, tus preferencias, la IA, el panel del dueño de Rendi: no son saldos.
   cuenta: ['admin', 'me', 'auth', 'config', 'billing', 'plan', 'push', 'preferencias', 'feedback', 'alerts', 'watchlist',
-    'brokers', 'tesis', 'ai', 'whatsapp',
-    // Por dónde te llega el resumen de tu cartera (sólo el canal: los números
-    // viajan por mail o notificación, no a esta pantalla).
-    'resumen-cartera'],
+    'brokers', 'tesis', 'ai', 'whatsapp'],
   // Una ruta que no existe en el servidor: la usa una prueba del modo demo.
   prueba: ['algo-que-el-demo-no-conoce'],
 }
@@ -99,6 +99,7 @@ export const SIN_OJITO = {
   'utils/instalarApp.js': 'sólo marca un paso de «primeros pasos»',
   'components/mobile/InsightDelDiaHero.jsx': 'textos de comportamiento, sin montos',
   'components/advisor/BriefPrefs.jsx': 'preferencias del resumen del asesor',
+  'hooks/useResumenCartera.js': 'sólo por dónde te llega el resumen de tu cartera (mail, notificación), sin montos',
   'components/advisor/ClientMoveAlert.jsx': 'aviso de movimiento, sin montos',
   'contexts/AlertsContext.jsx': 'cuenta avisos sin leer',
   'pages/AdvisorNovedades.jsx': 'noticias de los activos de los clientes',

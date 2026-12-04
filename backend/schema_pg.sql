@@ -1916,6 +1916,7 @@ CREATE TABLE IF NOT EXISTS resumen_cartera_envios (
   push_ok bigint,
   mail_ok bigint,
   created_at text DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
+  contenido text,
   PRIMARY KEY (user_id, fecha)
 );
 
@@ -1938,6 +1939,8 @@ ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS push_ok bigint;
 ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS mail_ok bigint;
 
 ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS created_at text DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS');
+
+ALTER TABLE resumen_cartera_envios ADD COLUMN IF NOT EXISTS contenido text;
 
 CREATE TABLE IF NOT EXISTS resumen_cartera_prefs (
   user_id bigint,

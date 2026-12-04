@@ -626,6 +626,7 @@
  ],
  "resumen_cartera_envios": [
   "canal",
+  "contenido",
   "created_at",
   "fecha",
   "hoy_pct",

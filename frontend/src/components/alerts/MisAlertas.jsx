@@ -76,7 +76,7 @@ export default function MisAlertas({ items, events, precios, resumen, cartera = 
           <Fila
             icono={<Circulo><Wallet size={18} strokeWidth={1.75} className="text-rendi-pos" /></Circulo>}
             titulo={<span className="font-semibold">Resumen de tu cartera</span>}
-            detalle={<>Cada día hábil a las 18:30 {porDonde(cartera.canal)}; los viernes, también la semana</>}
+            detalle={<>Cada día hábil a las 18:30 {porDonde(cartera.canal)}; los viernes, también la semana · <Link to="/resumen-cartera" className="text-data-violet hover:underline">leer el último</Link></>}
             prendida
             etiquetaInterruptor="Apagar el resumen de tu cartera"
             onInterruptor={() => cartera.cambiar('no')}

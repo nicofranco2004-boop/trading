@@ -25,6 +25,7 @@ Corre con: cd backend && python3 -m pytest tests/test_resumen_cartera.py
 """
 import os
 import sys
+import threading
 import unittest
 import uuid
 from datetime import date, datetime, timedelta
@@ -54,16 +55,24 @@ def _utc(dia, hora_art, minuto=0):
     return datetime(dia.year, dia.month, dia.day, hora_art, minuto) + timedelta(hours=3)
 
 
-class _ThreadSincrono:
-    """Thread de mentira: corre el target en start(). El endpoint del cron
-    contesta «arrancó» y hace el trabajo en otro hilo; así el test lo espera."""
+_HILO_REAL = threading.Thread
 
-    def __init__(self, target=None, args=(), kwargs=None, daemon=None, **kw):
-        self._target, self._args, self._kwargs = target, args, kwargs or {}
 
-    def start(self):
-        if self._target:
-            self._target(*self._args, **self._kwargs)
+def _ThreadSincrono(*args, target=None, **kw):
+    """El hilo de LA CORRIDA del cron (`main._correr_en_fondo`, su `_bg`) corre
+    acá mismo: el endpoint contesta «arrancó» y hace el trabajo en otro hilo, y
+    así el test lo espera. Cualquier otro hilo es uno de verdad: «qué se movió
+    hoy» (`main._lotes_del_dia`) pide tres cosas en paralelo con un
+    ThreadPoolExecutor, y sus hilos esperan trabajo para siempre: corridos acá
+    mismo, la prueba se colgaba."""
+    if getattr(target, "__name__", "") != "_bg":
+        return _HILO_REAL(*args, target=target, **kw)
+
+    class _Corrida:
+        def start(self):
+            target(*kw.get("args", ()), **(kw.get("kwargs") or {}))
+
+    return _Corrida()
 
 
 class ResumenCarteraTest(unittest.TestCase):
@@ -104,13 +113,30 @@ class ResumenCarteraTest(unittest.TestCase):
         main._dolar_cache.update({"data": None, "ts": 0.0})
         self.mails, self.pushes, self.partes = [], [], []
         snapshots_job._LIVE_VALUE_CACHE.clear()
+        main._CHAT_PRECIOS.clear()
+        # «Qué se movió hoy» (`main._lotes_del_dia`, LA cuenta del chat y del
+        # mapa): el precio de la pantalla contra el cierre anterior de cada
+        # activo, y de qué rueda es. Se reemplaza sólo lo que sale a internet.
+        self.pantalla = {"AAPL": 1025.0}
+        self.cierres = {"AAPL": 1000.0}
+        _precios = lambda syms, crypto_yf, tope=None: {s: self.precios.get(s) for s in syms}
+
+        def _cierres(sym_list, uid):
+            from fechas import hoy_art
+            return ({s: self.cierres.get(s) for s in sym_list},
+                    {s: ("eeuu", hoy_art()) for s in sym_list})
+
         self._p = [
             mock.patch("main._check_rate_limit"),
             mock.patch("main._fetch_dolar",
                        lambda casa: ({"compra": self.mep, "venta": self.mep, "medio": self.mep}
                                      if self.mep else None)),
-            mock.patch("snapshots_job.fetch_prices_for_symbols",
-                       lambda syms, crypto_yf, tope=None: {s: self.precios.get(s) for s in syms}),
+            mock.patch("snapshots_job.fetch_prices_for_symbols", _precios),
+            mock.patch("main.fetch_prices_for_symbols", _precios),
+            mock.patch("main.get_prices",
+                       lambda symbols, uid=None: {s: self.pantalla.get(s) for s in symbols.split(",")}),
+            mock.patch("main._prev_close_con_rueda", _cierres),
+            mock.patch("main._rueda_byma", lambda _hoy=None: _hoy),
             mock.patch("billing.emails._send",
                        lambda to, subject, html, text, **kw: (self.mails.append(
                            {"to": to, "asunto": subject, "html": html, "texto": text}), True)[1]),
@@ -204,7 +230,8 @@ class ResumenCarteraTest(unittest.TestCase):
         (destino, push), = self.pushes
         self.assertEqual(destino, self.uid)
         self.assertEqual(push["body"], "+US$ 250,00 (+2,5%) hoy")
-        self.assertEqual(push["url"], "/dashboard")
+        # La notificación abre el resumen entero, como la del resumen del mercado.
+        self.assertEqual(push["url"], "/resumen-cartera")
         # Uno por cuenta: con un tag fijo, el resumen de un cliente del asesor
         # tapaba en el celular al del otro.
         self.assertEqual(push["tag"], f"resumen-cartera-{self.uid}")
@@ -518,6 +545,96 @@ class ResumenCarteraTest(unittest.TestCase):
 
         self.assertEqual(self._mails_a_ana(), [])
         self.assertEqual(parte["cartera"]["motivos"].get("ya_salio"), 1)
+
+    def _con_msft_que_bajo(self, foto=12500.0):
+        """AAPL sube 2,5 % (10 × 1.000 → 1.025) y MSFT baja 2 % (5 × 500 → 490).
+        `foto`: lo que valía en la foto de anoche (12.500 = a los cierres)."""
+        with main.db_abierta() as conn:
+            conn.execute(
+                "INSERT INTO positions (user_id, broker, asset, asset_type, quantity, invested, "
+                "is_cash, currency) VALUES (?, 'IBKR', 'MSFT', 'stock', 5, 2250, 0, 'USD')",
+                (self.uid,))
+            conn.commit()
+        self.precios["MSFT"] = 490.0
+        self.pantalla["MSFT"] = 490.0
+        self.cierres["MSFT"] = 500.0
+        self._aportado(11250)
+        self._foto(JUEVES - timedelta(days=1), foto, 11250.0)
+
+    def test_dice_lo_que_mas_subio_y_lo_que_mas_bajo(self):
+        """Pedido de Nico al ver el primero (2026-12-03): «no te dice qué cosas se
+        movieron más… para explicar a qué se debió ese movimiento». Sale de LA
+        cuenta de «qué se movió hoy» de la app (`_lotes_del_dia`, la del chat y
+        del mapa), con los precios de «Var. día»."""
+        self._con_msft_que_bajo()
+        self._prender("mail")
+
+        self._cierre(JUEVES)
+
+        mail, = self._mails_a_ana()
+        self.assertIn("Lo que más subió hoy: AAPL +US$ 250,00 (+2,5%).", mail["texto"])
+        self.assertIn("Lo que más bajó hoy: MSFT −US$ 50,00 (−2,0%).", mail["texto"])
+        # El total sigue siendo el de Reportes: 12.700 contra 12.500.
+        self.assertIn("+US$ 200,00", mail["asunto"])
+        # Papel por papel da lo mismo (+1,6 %): no hace falta decirlo dos veces.
+        self.assertNotIn("Papel por papel", mail["texto"])
+
+    def test_si_la_cartera_y_la_tarjeta_hoy_no_coinciden_dice_las_dos(self):
+        """El primer reclamo (2026-12-03): «perfecto ahí me llegó, aunque no
+        concuerda con la app». Medido en esa cuenta (todo CEDEARs en pesos): el
+        mail decía −0,35 % —lo mismo que la tarjeta «Hoy»— y «Var. día» de la
+        Cartera −0,67 %. La tarjeta mide en dólares desde la foto de anoche;
+        «Var. día», cada papel contra su cierre anterior sin el dólar. Ese día
+        las separaban el MEP que bajó y una foto que no valía lo mismo que los
+        cierres. Acá, lo segundo: la foto de anoche vale 12.600 y a los cierres
+        de ayer la cartera valía 12.500."""
+        self._con_msft_que_bajo(foto=12600.0)
+        self._prender("mail")
+
+        self._cierre(JUEVES)
+
+        mail, = self._mails_a_ana()
+        # Arriba, la tarjeta «Hoy»: 12.700 contra la foto de 12.600.
+        self.assertIn("+US$ 100,00 (+0,8%)", mail["asunto"])
+        # Abajo, la Cartera: +250 de AAPL − 50 de MSFT sobre 12.500.
+        self.assertIn("Papel por papel, cada uno contra su cierre de ayer: +US$ 200,00 (+1,6%). "
+                      "Es lo que ves en «Var. día» de la Cartera.", mail["texto"])
+        self.assertIn("se mide en dólares desde la foto de anoche", mail["texto"])
+        # Va antes de lo que más se movió, que es parte de la misma cuenta.
+        self.assertLess(mail["texto"].index("Papel por papel"),
+                        mail["texto"].index("Lo que más subió hoy"))
+
+    def test_si_lo_de_cada_activo_falla_el_resumen_sale_igual(self):
+        self._con_msft_que_bajo()
+        self._prender("mail")
+
+        def _explota(uid):
+            raise RuntimeError("Yahoo no contestó los cierres")
+
+        with mock.patch("main._lotes_del_dia", _explota):
+            self._cierre(JUEVES)
+
+        mail, = self._mails_a_ana()
+        self.assertIn("+US$ 200,00", mail["asunto"])
+        self.assertNotIn("Lo que más", mail["texto"])
+
+    def test_el_ultimo_se_lee_en_la_app_con_el_mismo_texto(self):
+        """«Leer el último» (Alertas) y la notificación abren /resumen-cartera:
+        el mismo texto que el mail, armado de lo que se guardó al mandarlo."""
+        r = self.http.get("/api/resumen-cartera/ultimo", headers=self.h)
+        self.assertEqual(r.json(), {"resumen": None})
+        self._con_msft_que_bajo()
+        self._prender("push")
+
+        self._cierre(JUEVES)
+
+        res = self.http.get("/api/resumen-cartera/ultimo", headers=self.h).json()["resumen"]
+        self.assertEqual(res["fecha"], JUEVES.isoformat())
+        self.assertEqual(res["hora"], "18:30")
+        self.assertEqual(res["titulo"], "Tu cartera hoy: +US$ 200,00 (+1,6%)")
+        self.assertIn("Lo que más subió hoy: AAPL +US$ 250,00 (+2,5%).", res["lineas"])
+        (_, push), = self.pushes
+        self.assertEqual(push["url"], "/resumen-cartera")
 
     def test_lo_que_dice_el_mail_es_cierto(self):
         """Auditoría del 2026-12-03: decía «Ahora vale US$ X. Es el mismo número
