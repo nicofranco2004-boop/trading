@@ -99,6 +99,7 @@ os.environ.setdefault("SECRET_KEY", "test-secret")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import main  # noqa: E402
+import fechas  # noqa: E402
 import fx  # noqa: E402
 import snapshots_job  # noqa: E402
 import scripts.backfill_historical_mtm as bf  # noqa: E402
@@ -4198,13 +4199,18 @@ class ImportDeBDespuesDelPase(_Archivos):
                                  ("Balanz", "entrada", "Bull Market", "vivo", tid, "VIST", 4.0)})
         self.assertTrue(all("traspaso" not in b for b in lista
                             if b["parser_format"] != traspaso_a_mano.FORMATO))
+        # La fecha del texto es la que muestra Importaciones: `created_at` (marca UTC) en el
+        # día ARGENTINO. De 21 a 24 hs son días distintos; cortar la marca a 10 caracteres
+        # daba el día UTC y esta prueba salía roja todas las noches (03/12/2026). El caso de
+        # la noche con una fecha escrita a mano, a cualquier hora, es el Contrato #3
+        # (`test_la_fecha_del_archivo_omitido_es_la_de_importaciones`).
         conn = main.get_db()
         try:
-            cuando = conn.execute("SELECT COALESCE(confirmed_at, created_at) AS c FROM import_batches "
-                                  "WHERE id=?", (prev["session_id"],)).fetchone()["c"]
+            cuando = conn.execute("SELECT created_at FROM import_batches WHERE id=?",
+                                  (prev["session_id"],)).fetchone()["created_at"]
         finally:
             conn.close()
-        fecha = _ddmmaaaa(str(cuando)[:10])
+        fecha = _ddmmaaaa(fechas.dia_art_de_texto(cuando))
         texto = (f"Cuando importaste el archivo de Balanz del {fecha}, Rendi no cargó la llegada "
                  "de VIST porque ya estaba este pase. Si lo deshacés, esos títulos quedarían sin "
                  f"registrar. Primero revertí ese archivo (Importaciones → el archivo del {fecha} → "
@@ -6268,22 +6274,30 @@ class TextosYContrato(_Archivos):
 
     def test_la_fecha_del_archivo_omitido_es_la_de_importaciones(self):
         """Contrato #3. El texto de C.8 #2 nombraba el día UTC del archivo; Importaciones
-        lo lista en el día argentino (de 21 a 24 hs son días distintos)."""
+        lo lista en el día argentino (de 21 a 24 hs son días distintos). Vale a cualquier
+        hora que corra la suite: la hora de carga está escrita a mano.
+
+        Importaciones lista `created_at` (cuando se subió el archivo), no `confirmed_at`:
+        la confirmación cae al día siguiente, así que un texto que la leyera diría
+        19/06. Las dos puertas dicen lo mismo: el 409 del deshacer y `GET /traspasos`."""
         p = self._bull_market_y_pase(cantidad=4)
+        tid = p["traspaso_id"]
         self._importar_archivo("Balanz", _balanz(RECIBO, _credito("2025-06-18", 4)),
                                "balanz_movimientos")
-        sid = self._omitidas(p["traspaso_id"])[0]["batch_id"]
+        sid = self._omitidas(tid)[0]["batch_id"]
         conn = main.get_db()
-        try:   # importado el 18/06 a las 22:30 de Buenos Aires = 19/06 01:30 UTC
+        try:   # subido el 18/06 a las 22:30 de Buenos Aires = 19/06 01:30 UTC;
+            #    confirmado el 19/06 a las 15:00 de Buenos Aires = 19/06 18:00 UTC
             conn.execute("UPDATE import_batches SET created_at='2025-06-19 01:30:00', "
-                         "confirmed_at='2025-06-19 01:30:05' WHERE id=?", (sid,))
+                         "confirmed_at='2025-06-19 18:00:00' WHERE id=?", (sid,))
             conn.commit()
         finally:
             conn.close()
-        texto = self._uno(p["traspaso_id"])["motivo"]
+        texto = self._uno(tid)["motivo"]
         self.assertIn("el archivo de Balanz del 18/06/2025", texto)
         self.assertIn("Importaciones → el archivo del 18/06/2025 → Revertir", texto)
         self.assertNotIn("19/06/2025", texto)
+        self._no_deshace(tid, 409, texto)
 
     def test_si_el_precio_desaparece_el_confirmar_usa_el_que_vio(self):
         """Contrato #4. La vista previa con el último precio de hoy; el precio
