@@ -88,6 +88,8 @@ def _resultado_de_la_cartera(conn, uid: int, params: Dict[str, Any]) -> Dict[str
                      "null = esa card no muestra número; decilo así, no lo calcules. "
                      + _NOTA_DIAS),
         }
+        if out["hoy"] is not None:
+            out["nota_hoy"] = rendimiento_pantalla.NOTA_HOY
         _moneda = rendimiento_pantalla.nota_moneda(params)
         if _moneda:
             out["nota_moneda"] = _moneda
@@ -100,9 +102,10 @@ def _resultado_de_la_cartera(conn, uid: int, params: Dict[str, Any]) -> Dict[str
     except Exception:
         s = {}
     _hasta = s.get("latest_date")
-    return {
+    _hoy = _de_reportes(s.get("delta_1d"), _hasta)
+    out = {
         "origen": "servidor",
-        "hoy": _de_reportes(s.get("delta_1d"), _hasta),
+        "hoy": _hoy,
         "este_mes": None,
         "ultimos_30_dias": _de_reportes(s.get("delta_30d"), _hasta),
         "nota": ("Esta pantalla no muestra números de la cartera: son los de Reportes "
@@ -110,6 +113,9 @@ def _resultado_de_la_cartera(conn, uid: int, params: Dict[str, Any]) -> Dict[str
                  "del Dashboard. null = no hay un cierre medido con qué comparar. "
                  + _NOTA_DIAS),
     }
+    if _hoy is not None:
+        out["nota_hoy"] = rendimiento_pantalla.NOTA_HOY
+    return out
 
 
 def _de_reportes(d, hasta=None) -> Optional[Dict[str, Any]]:

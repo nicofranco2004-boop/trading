@@ -310,6 +310,7 @@ def build(conn, user_id: int, period: str = "30d", **pantalla) -> Dict[str, Any]
                 "medida (rendimiento por tiempo de 30 días, hasta el último cierre "
                 "guardado) y es la que se compara con el S&P en benchmarks. "
                 + rendimiento_pantalla.NOTA_PERIODO
+                + " " + rendimiento_pantalla.NOTA_HOY
                 + (" " + rendimiento_pantalla.nota_moneda(pantalla)
                    if rendimiento_pantalla.nota_moneda(pantalla) else "")
             ),

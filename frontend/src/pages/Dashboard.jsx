@@ -71,6 +71,7 @@ import { fechaCorta } from '../utils/lineaDelBono'
 import { urlDeActivo } from '../utils/buscadorRapido'
 import MapaCartera from '../components/MapaCartera'
 import { sinLecturaDe } from '../utils/mapaCartera'
+import { enDolaresDesde, QUE_MIDE_EN_DOLARES, HOY_NO_ES_VAR_DIA } from '../utils/queMideHoy'
 import { filasDeLaLista } from '../utils/listaTecnica'
 import { useListaTecnica } from './TuLista'
 
@@ -1294,7 +1295,11 @@ function PersonalDashboard() {
               <p className="font-medium text-ink-0">Variación de tus posiciones, sin contar aportes/retiros.</p>
               <p className="text-ink-2 mt-1"><strong className="text-ink-1">Hoy</strong>: vs cierre 23:59 ART. <strong className="text-ink-1">Este mes</strong>: vs cierre del mes anterior. <strong className="text-ink-1">Promedio anual</strong>: el promedio de toda tu historia (CAGR), no lo que va del año.</p>
               <div className="border-t border-line/60 my-1.5" />
-              <p className="text-ink-3">⚠ Medido en USD. Si tenés posiciones en ARS (CEDEARs, bonos), los movimientos del dólar blue afectan la variación aunque el precio en pesos no haya cambiado — porque tus pesos valen más o menos dólares.</p>
+              {/* Decía «dólar blue»: la tarjeta valúa al MEP (`valorFotos`). Y la
+                  otra respuesta a «cuánto se movió hoy» es «Var. día» de la
+                  Cartera (papel por papel, sin el dólar): ver utils/queMideHoy.js. */}
+              <p className="text-ink-3">{QUE_MIDE_EN_DOLARES}</p>
+              <p className="text-ink-3 mt-1">{HOY_NO_ES_VAR_DIA}</p>
               {currency === 'ARS' && (
                 <p className="text-ink-3 mt-1">En pesos, el «realizado» que aparece bajo «Este mes» es el de tus ventas en pesos (lo que cobraste menos lo que pagaste, como lo ve tu broker); si vendiste o compraste en dólares, esas operaciones van al dólar de cada fecha. El monto de la tarjeta, en cambio, está medido en dólares y pasado al dólar de hoy, así que pueden no coincidir.</p>
               )}
@@ -1320,6 +1325,10 @@ function PersonalDashboard() {
                     key: 'd',
                     label: dailyVar.dayDiff === 1 ? 'Hoy' : `Últimos ${dailyVar.dayDiff} días`,
                     data: dailyVar,
+                    // Qué mide (Nico, 03/12, «Camino 1»): en dólares desde la foto
+                    // de anoche, con el dólar adentro. «Var. día» de la Cartera
+                    // mide papel por papel y puede dar distinto.
+                    note: enDolaresDesde(dailyVar),
                     extra: sesionFdh && (
                       <LineaBroker sesion={sesionFdh} oculto={hidden} moneda={currency}
                         monto={currency === 'ARS' ? impactoFdh.total.ars : impactoFdh.total.usd}
@@ -1850,7 +1859,7 @@ function fdhDeBroker(sesion, impacto, b) {
   return { sesion, usd: r.usd, ars: r.ars, pct: r.pct, via: b.currency === 'ARS' || isArUsdBroker(b.name) ? 'EE.UU.' : '' }
 }
 
-function VarCell({ label, data, fmtSigned, note = null, pctHero = false, extra = null }) {
+export function VarCell({ label, data, fmtSigned, note = null, pctHero = false, extra = null }) {
   const pos = (pctHero ? data.pct : data.usd) >= 0
   const toneCls = pos ? 'text-rendi-pos' : 'text-rendi-neg'
   const subTone = pos ? 'text-rendi-pos/80' : 'text-rendi-neg/80'
@@ -1863,8 +1872,10 @@ function VarCell({ label, data, fmtSigned, note = null, pctHero = false, extra =
       {!pctHero && (
         <div className={`text-[12px] mt-1.5 leading-none ${subTone} tabular font-medium`}>{fmtSigned(data.usd)}</div>
       )}
+      {/* Sin `truncate`: en el celular la tarjeta mide ~165 px y «en dólares,
+          desde anoche» quedaba en «en dólares, des…» — justo lo que dice qué mide. */}
       {note && (
-        <div className="text-[11px] text-ink-3 mt-1.5 leading-none truncate">{note}</div>
+        <div className="text-[11px] text-ink-3 mt-1.5 leading-snug">{note}</div>
       )}
       {extra}
     </div>

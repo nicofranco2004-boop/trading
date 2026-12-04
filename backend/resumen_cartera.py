@@ -29,7 +29,7 @@ mismo desde el 2026-12-03: el servidor acepta lo que acepta la tarjeta «Hoy»
 (`main._acepta_de_cierre`, decisión de Nico).
 
 ⚠️ Y LA APP TIENE DOS «HOY». La tarjeta «Hoy» (la de arriba del mail) es en
-dólares desde la foto de anoche; «Var. día» de la Cartera y el «Hoy tu cartera»
+dólares desde la foto de anoche; «Var. día» de la Cartera y el «Hoy tus activos, papel por papel»
 del mapa miden cada papel contra su cierre anterior, sin el dólar. Con la
 cartera en pesos dan distinto todos los días que se mueve el MEP: el primer
 reclamo fue ése (2026-12-03, mail −0,35 %, Cartera −0,67 %). Cuando difieren, el
@@ -234,7 +234,7 @@ def lo_que_mas_movio(uid: int, top: int = TOP_MOVIMIENTOS):
     un +8 % en una posición de US$ 20 no explica el día de nadie.
 
     `papel`: la suma de todos, «papel por papel» ({usd, pct} o None): el renglón
-    «Hoy tu cartera» del mapa (`cartera_hoy.la_cartera_hoy`). NO es el número de
+    «Hoy tus activos, papel por papel» del mapa (`cartera_hoy.la_cartera_hoy`). NO es el número de
     arriba del resumen, y la diferencia es real: el de arriba es en dólares desde
     la foto de anoche (la tarjeta «Hoy»), así que incluye lo que se movió el dólar
     MEP y parte del último precio operado ayer; éste mide cada papel contra su
@@ -342,7 +342,7 @@ def _linea_papel(d1: dict, movs, hoy_iso: str):
     La app tiene dos respuestas a «¿cuánto se movió hoy?» y el mail no puede
     elegir una sola sin contradecir a la otra: la tarjeta «Hoy» (en dólares desde
     la foto de anoche, la del renglón de arriba) y «Var. día» de la Cartera con el
-    «Hoy tu cartera» del mapa (cada papel contra su cierre anterior, sin el
+    «Hoy tus activos, papel por papel» del mapa (cada papel contra su cierre anterior, sin el
     dólar). Con todo en pesos y el MEP moviéndose, dan distinto (ver
     `lo_que_mas_movio`). Se dicen las dos, cada una con dónde verla.
 

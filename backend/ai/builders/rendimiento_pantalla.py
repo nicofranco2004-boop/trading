@@ -121,6 +121,25 @@ NOTA_PERIODO = (
 )
 
 
+# Qué mide el «hoy» de estas pantallas (Nico, 2026-12-03, «Camino 1»). La app
+# tiene DOS respuestas a «¿cuánto se movió hoy?» y las dos están bien: la card
+# «Hoy» / «P&L Día» / «Δ último cierre» (en dólares desde la foto de anoche, con
+# el MEP adentro) y «Var. día» de la Cartera, el mapa y el chat (papel por papel,
+# sin el dólar). El reclamo del 03/12: −0,35 % contra −0,67 %, ninguna decía qué
+# medía. Las palabras son las de la pantalla (frontend/src/utils/queMideHoy.js;
+# tests/test_que_mide_hoy.py las compara).
+NOTA_HOY = (
+    "El 'hoy' de esta pantalla (la card 'Hoy', 'P&L Día', 'Δ último cierre') está "
+    "medido en dólares (MEP) contra la foto de la cartera de anoche: si la cartera "
+    "tiene pesos, incluye lo que se movió el dólar. La pantalla lo rotula «en "
+    "dólares, desde anoche». «Var. día» de la Cartera y el chat lo miden papel por "
+    "papel (cada activo contra su cierre anterior, en su moneda, con el dólar "
+    "quieto) y pueden dar distinto. Si citás el de hoy, decí que es en dólares "
+    "desde anoche; si el usuario pregunta por qué no coincide con «Var. día», "
+    "explicá esa diferencia, sin decir que uno de los dos está mal."
+)
+
+
 def nota_moneda(params: Dict[str, Any]) -> Optional[str]:
     """Si el usuario mira la pantalla en pesos, la pantalla muestra estos mismos
     resultados convertidos y el modelo los tiene en dólares: que lo diga."""

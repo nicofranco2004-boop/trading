@@ -15,7 +15,7 @@
 //
 // Lo de la pieza 8 (Nico, 30/10: «Sí, sumarlo»), en este MISMO componente, el
 // del Panorama y el del Dashboard: «Color por: Hoy · Tendencia · Contra tu
-// promedio» (Tendencia de entrada), el renglón «Hoy tus activos · fecha» (sólo
+// promedio» (Tendencia de entrada), el renglón «Hoy tus activos, papel por papel · fecha» (sólo
 // en el Panorama, `conTusActivos`; A4, 31/10) y lo que más sumó y restó hoy.
 // Lo del día lo pide el mapa (GET /api/cartera/mapa-del-dia,
 // la misma cuenta que el chat). Con «Ocultar saldos» no dice cuánto: ni el % de
@@ -31,6 +31,7 @@ import {
 import { diaYFecha } from '../utils/fecha'
 import { pesoVisible, deTuCartera } from '../utils/parteDeTuPlata'
 import { pctSigned } from '../utils/format'
+import { PAPEL_POR_PAPEL, QUE_MIDE_PAPEL_POR_PAPEL } from '../utils/queMideHoy'
 import { polarityLegend, CORTES_DIA, CORTES_PROMEDIO } from '../utils/polarityScale'
 import { OCULTO } from '../contexts/PrivacyContext'
 import { useCurrency } from '../contexts/CurrencyContext'
@@ -98,8 +99,12 @@ function Cuadrito({ c, r, rutaOtros, hidden, modo, estado }) {
  *  del % (senales_semana.reparto); `rutaOtros`: a dónde lleva «y N más». */
 const NINGUNO = []
 
-/** El renglón de arriba: «Hoy tus activos · vie 30/10: +0,8 %» (sólo donde se
- *  pide, `cartera` = `ultima_rueda` del servidor) y lo que más sumó y restó.
+/** El renglón de arriba: «Hoy tus activos, papel por papel · vie 30/10: +0,8 %»
+ *  (sólo donde se pide, `cartera` = `ultima_rueda` del servidor) y lo que más
+ *  sumó y restó. «Papel por papel» (Nico, 03/12, «Camino 1»): es cada papel
+ *  contra su cierre anterior, sin el dólar —lo de «Var. día» de la Cartera—, y
+ *  la tarjeta «Hoy» del Dashboard mide en dólares desde anoche: dan distinto
+ *  cuando se mueve el MEP. El globo (`title`) lo explica (utils/queMideHoy.js).
  *  Con «Ocultar saldos», el % se tapa (la fecha no dice nada tuyo) y de los
  *  extremos va sólo el nombre. Si hoy no hubo rueda (un sábado, un feriado),
  *  la del último día medido, con su fecha y sin llamarla «hoy». */
@@ -110,8 +115,8 @@ function ElDia({ cartera, extremos, hidden }) {
   return (
     <div className="text-[13px] text-ink-1 leading-relaxed">
       {cartera && (
-        <p className="text-[14px] text-ink-0 font-semibold">
-          {cartera.es_hoy ? 'Hoy tus activos' : 'Tus activos en la última rueda'}
+        <p className="text-[14px] text-ink-0 font-semibold" title={QUE_MIDE_PAPEL_POR_PAPEL}>
+          {`${cartera.es_hoy ? 'Hoy tus activos' : 'Tus activos en la última rueda'}, ${PAPEL_POR_PAPEL}`}
           <span className="font-normal text-ink-2"> · {diaYFecha(cartera.rueda)}</span>:{' '}
           <span className={`tabular ${hidden ? 'text-ink-2' : cartera.pct >= 0 ? 'text-rendi-pos' : 'text-rendi-neg'}`}>
             {hidden ? OCULTO : pctSigned(cartera.pct / 100)}
@@ -157,7 +162,7 @@ function Leyenda({ modo, estado = 'listo' }) {
   )
 }
 
-// `conTusActivos`: el renglón «Hoy tus activos · fecha» (el Panorama; Nico
+// `conTusActivos`: el renglón «Hoy tus activos, papel por papel · fecha» (el Panorama; Nico
 // 31/10, A4). El Dashboard no lo lleva: ahí el «hoy» de la cartera lo cuenta
 // sólo la tarjeta «Hoy». `dia` lo puede fijar quien lo dibuja sin efectos (la
 // prueba): { estado: 'cargando' | 'listo' | 'fallo', datos }.

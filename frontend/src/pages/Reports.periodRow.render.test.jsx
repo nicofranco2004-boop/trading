@@ -245,3 +245,28 @@ describe('Reports — el color del P&L del período sin porcentaje', () => {
     })
   })
 })
+
+// «Δ último cierre» es la misma cuenta que la tarjeta «Hoy» del Dashboard: en
+// dólares desde la foto de anoche, con el dólar adentro. «Var. día» de la Cartera
+// mide papel por papel, sin el dólar, y da distinto cuando se mueve el MEP
+// (reclamo del 03/12: −0,35 % contra −0,67 %). Decisión de Nico («Camino 1»):
+// cada una dice qué mide, también acá y en las dos monedas de la pantalla.
+describe('Reports — «Δ último cierre» dice que mide en dólares', () => {
+  const conElDia = {
+    period_type: 'day', period_key: '2026-12-03', period_label: 'Hoy', period_start: '2026-12-03',
+    period_end: '2026-12-03', is_current: true, is_relevant: true, headline: 'x',
+    metrics: { delta_usd: 0, delta_pct: null, trades_count: 0, basis_incomparable: false },
+    portfolio_snapshot: { delta_1d: { usd: -60.09, pct: -0.35, prev_date: '2026-12-02', dias: 1 } },
+  }
+  const celda = (currency) => {
+    vista.currency = currency
+    const h = renderToStaticMarkup(
+      <MemoryRouter><CurrentPeriodView period={conElDia} loading={false} tab="day" broker="global" tecnicoAbierto /></MemoryRouter>)
+    const desde = h.indexOf('Δ último cierre')
+    expect(desde).toBeGreaterThan(-1)
+    return h.slice(desde, desde + 600)
+  }
+  it('en Dólares y en Pesos: «vs 2 dic · en dólares»', () => {
+    for (const m of ['USD', 'ARS']) expect(celda(m)).toContain('vs 2 dic · en dólares')
+  })
+})

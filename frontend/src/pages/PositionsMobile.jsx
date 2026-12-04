@@ -16,7 +16,9 @@
 
 import { useEffect, useMemo, useState, useRef, useCallback, lazy, Suspense, memo, createContext, useContext } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { ArrowDownUp, Search, Repeat, Star, Check, Briefcase, Plus, Pencil, Trash2, X, TrendingDown, TrendingUp, Download, Wallet, ChevronDown, ArrowRight, MoreVertical } from 'lucide-react'
+import { ArrowDownUp, Search, Repeat, Star, Check, Briefcase, Plus, Pencil, Trash2, X, TrendingDown, TrendingUp, Download, Wallet, ChevronDown, ArrowRight, MoreVertical, HelpCircle } from 'lucide-react'
+import { VAR_DIA, QUE_MIDE_VAR_DIA } from '../utils/queMideHoy'
+import { AREA_TOCABLE } from '../components/InfoTooltip'
 import { groupBrokersIntoAccounts } from '../utils/brokerAccounts'
 import { brokersParaElegir, formularioDeCaja, cuentaDe } from '../utils/pataDeLaMoneda'
 import { opcionesDeVenta, etiquetaDeVenta } from '../utils/opcionesDeVenta'
@@ -2583,10 +2585,13 @@ const ANCHO_COL = 108
 
 // El orden es el del desktop (Valor · P&L · Var. día) y después lo que hasta
 // ahora escondía el toggle "Detalle USD", que por eso desaparece del sheet.
+// ⚠️ «Var. día», NO «Hoy» (Nico, 03/12, «Camino 1»): se llamaba igual que la
+// tarjeta «Hoy» del Dashboard, que mide otra cosa (en dólares desde anoche; ésta,
+// papel por papel sin el dólar). `queMide`: el rótulo se toca y explica.
 const COLUMNAS = [
   { id: 'value', label: 'Valor' },
   { id: 'pnl', label: 'P&L' },
-  { id: 'day', label: 'Hoy' },
+  { id: 'day', label: VAR_DIA, queMide: QUE_MIDE_VAR_DIA },
   { id: 'qty', label: 'Cantidad' },
   { id: 'avg', label: 'Precio prom.' },
   { id: 'tend', label: 'Tendencia' },
@@ -2757,11 +2762,21 @@ function usaDesbordeHorizontal(ref, activo) {
   return desborda
 }
 
-function PositionsTable({ children, pie = null, conPista = false, onDeslizar }) {
+export function PositionsTable({ children, pie = null, conPista = false, onDeslizar }) {
   const scroller = useRef(null)
   const hayColumnasEscondidas = usaDesbordeHorizontal(scroller, conPista)
+  // Qué mide la columna que se tocó (hoy, sólo «Var. día»). Va AFUERA del
+  // scroller, a lo ancho: un globo adentro quedaría cortado por el scroll de
+  // costado, y con una sola fila no tendría alto donde abrirse.
+  const [explicada, setExplicada] = useState(null)
+  const queMide = COLUMNAS.find(c => c.id === explicada)?.queMide
   return (
     <>
+    {queMide && (
+      <p role="note" className="mx-4 mb-2 px-3 py-2 rounded-lg bg-bg-2/60 text-[12px] leading-snug text-ink-1">
+        <span className="font-semibold text-ink-0">{COLUMNAS.find(c => c.id === explicada).label}:</span> {queMide}
+      </p>
+    )}
     <div
       ref={scroller}
       className="overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -2795,7 +2810,15 @@ function PositionsTable({ children, pie = null, conPista = false, onDeslizar }) 
               className="flex-none flex items-end justify-end px-2.5 pb-2 text-[11.5px] font-medium tracking-wide text-ink-2"
               style={{ width: ANCHO_COL, scrollSnapAlign: 'end' }}
             >
-              {c.label}
+              {c.queMide ? (
+                <button type="button" aria-expanded={explicada === c.id}
+                  aria-label={`${c.label}: qué mide`}
+                  onClick={() => setExplicada(e => (e === c.id ? null : c.id))}
+                  className={`${AREA_TOCABLE} inline-flex items-center gap-1 font-medium tracking-wide text-ink-2`}>
+                  {c.label}
+                  <HelpCircle size={11} strokeWidth={1.75} className="text-ink-3" aria-hidden="true" />
+                </button>
+              ) : c.label}
             </div>
           ))}
         </div>

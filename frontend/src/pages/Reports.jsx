@@ -35,6 +35,7 @@ import { claveSemanaISO } from '../utils/semanas'
 import { pctVar, pctColor, pctVarSign, ppVarFino, montoColor, montoEsCero } from '../utils/format'
 import { OCULTO } from '../contexts/PrivacyContext'
 import { taparMontosEnTodo } from '../utils/ocultarSaldos'
+import { EN_DOLARES } from '../utils/queMideHoy'
 
 // ─── Helpers de fecha / keys ─────────────────────────────────────────────────
 
@@ -559,12 +560,14 @@ export function PeriodRow({ period, expanded, onToggle }) {
 // expandido con un KPI strip arriba y el MonthCard completo abajo.
 
 // Exportada para el test del color del P&L del período (Reports.periodRow.render.test.jsx).
-export function CurrentPeriodView({ period, loading, tab, broker = 'global' }) {
+export function CurrentPeriodView({ period, loading, tab, broker = 'global', tecnicoAbierto = false }) {
   // ARRIBA de los dos `return` de abajo: este componente se monta con
   // loading=true (Reports.jsx:285 le pasa `loadingItems`), así que un useState
   // después del return temprano renderiza 0 hooks primero y 1 después —
   // "Rendered more hooks than during the previous render", pantalla rota.
-  const [showTech, setShowTech] = useState(false)
+  // `tecnicoAbierto`: el desplegable de abajo ya abierto (la prueba que dibuja
+  // «Δ último cierre»); la pantalla lo monta cerrado.
+  const [showTech, setShowTech] = useState(tecnicoAbierto)
   // Los montos en la moneda en que se mira, cada uno al dólar de su fecha.
   const pesos = usePesosDelPeriodo()
   // «Ocultar saldos»: los montos de esta tarjeta, tapados (los % no).
@@ -746,6 +749,9 @@ export function CurrentPeriodView({ period, loading, tab, broker = 'global' }) {
 
   // Variación vs último cierre — USD arriba (más relevante para retail),
   // % + fecha del snapshot anterior en el subtítulo.
+  // «en dólares» (Nico, 03/12, «Camino 1»): es la cuenta de la tarjeta «Hoy» del
+  // Dashboard —en dólares desde la foto, con el dólar adentro—, y «Var. día» de
+  // la Cartera mide papel por papel y puede dar distinto (utils/queMideHoy.js).
   if (snap.delta_1d) {
     const d = snap.delta_1d
     const pctStr = `${pctVar(d.pct, 2)}`
@@ -753,7 +759,7 @@ export function CurrentPeriodView({ period, loading, tab, broker = 'global' }) {
     kpis.push({
       label: 'Δ último cierre',
       value: plata(pesos.deHoy(d.usd), mon, { signed: true }),
-      sub: pctStr + fechaStr,
+      sub: `${pctStr}${fechaStr} · ${EN_DOLARES}`,
       tone: d.pct >= 0 ? 'pos' : 'neg',
     })
   }

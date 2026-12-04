@@ -135,6 +135,9 @@ def build(conn, user_id: int, **kwargs) -> Dict[str, Any]:
     out["rendimiento_del_rango"] = rendimiento
     if rendimiento is not None:
         out["nota_rendimiento"] = rendimiento_pantalla.NOTA_PERIODO
+        # En «1D» el chip es el número de la card «Hoy»: en dólares desde anoche.
+        if rango == "1D":
+            out["nota_hoy"] = rendimiento_pantalla.NOTA_HOY
     _moneda = rendimiento_pantalla.nota_moneda(kwargs)
     if _moneda:
         out["nota_moneda"] = _moneda

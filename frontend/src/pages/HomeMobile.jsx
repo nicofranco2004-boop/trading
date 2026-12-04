@@ -43,6 +43,7 @@ import { isCrypto, cryptoBrokerFactor } from '../utils/crypto'
 import { usePfRollup, pfUsd } from '../hooks/usePfRollup'
 import { fechaCorta } from '../utils/lineaDelBono'
 import { computeDailyPnl, computeReturnDelta, buildPortfolioValueSeries, rendimientoDelRango, diagnosticoSinMedicion, textoSinMedicion } from '../utils/evolution'
+import { enDolaresDesde } from '../utils/queMideHoy'
 import { capitalAportado } from '../utils/capitalAportado'
 import { useDolarMensual, useFxHistory } from '../hooks/useFxHistory'
 import { fmtUsd, fmtArs, ars, pctSigned, colorClass } from '../utils/format'
@@ -543,7 +544,10 @@ export default function HomeMobile() {
           <KpiCell
             label={kpis.pnlDayMeta && kpis.pnlDayMeta.dayDiff > 1 ? `P&L ${kpis.pnlDayMeta.dayDiff}d` : 'P&L Día'}
             value={hidden ? '••••••' : (kpis.pnlDay != null ? `${kpis.pnlDay >= 0 ? '+' : '−'}$${fmtNumber(Math.abs(currency === 'ARS' ? kpis.pnlDay * tcValuacion : kpis.pnlDay))}` : (sinMedicion ? 'Sin medir' : '—'))}
-            sub={kpis.pnlDay != null && kpis.pnlDayMeta ? pctSigned(kpis.pnlDayMeta.pct)
+            // Qué mide (Nico, 03/12, «Camino 1»): en dólares desde la foto de
+            // anoche, como la tarjeta «Hoy» del Dashboard. «Var. día» de la
+            // Cartera mide papel por papel y puede dar distinto.
+            sub={kpis.pnlDay != null && kpis.pnlDayMeta ? `${pctSigned(kpis.pnlDayMeta.pct)} · ${enDolaresDesde(kpis.pnlDayMeta)}`
                  : (sinMedicion ? 'todavía no medimos tu cartera' : null)}
             subTone={kpis.pnlDay != null ? (kpis.pnlDay >= 0 ? 'pos' : 'neg') : null}
             tone={kpis.pnlDay != null ? (kpis.pnlDay >= 0 ? 'pos' : 'neg') : null}

@@ -35,6 +35,7 @@ from fastapi.testclient import TestClient
 
 import main
 import snapshots_job
+from ai.builders import rendimiento_pantalla
 import twr
 from fechas import hoy_art
 
@@ -560,6 +561,48 @@ class ReportesDeltaTest(_Base):
                                              live_value_override=None)
         self.assertEqual(s["latest_date"], _hace(1))
         self.assertEqual(s["delta_1d"]["usd"], 250.0)
+
+
+class QueMideElHoyTest(_Base):
+    """El ✦ sabe qué mide el «hoy» de la pantalla (Nico, 2026-12-03, «Camino 1»).
+
+    La card «Hoy» / «P&L Día» / «Δ último cierre» mide en dólares desde la foto
+    de anoche (con el MEP adentro); «Var. día» de la Cartera y el chat, papel por
+    papel. El reclamo: −0,35 % contra −0,67 % y nadie decía por qué. Si el ✦ no
+    lo sabe, explica la card como si fuera lo que se movieron los papeles. Entra
+    por /api/ai/chat como el botón; se mira el paquete que le llega al modelo."""
+
+    def test_el_home_del_celular_y_el_de_escritorio(self):
+        self.escenario()
+        for params in ({"hoy": _params_de_pantalla(ESC["hoy"]), "mes": None,
+                        "ultimos_30_dias": None}, {}):
+            pt = self.paquete("home", params)["portfolio_today"]
+            self.assertIsNotNone(pt["hoy"])
+            self.assertEqual(pt.get("nota_hoy"), rendimiento_pantalla.NOTA_HOY, pt["origen"])
+
+    def test_sin_numero_de_hoy_no_hay_nota(self):
+        self.escenario()
+        pt = self.paquete("home", {"hoy": None, "mes": None, "ultimos_30_dias": None})["portfolio_today"]
+        self.assertIsNone(pt["hoy"])
+        self.assertNotIn("nota_hoy", pt)
+
+    def test_el_encabezado_del_dashboard(self):
+        self.escenario()
+        p = self.paquete("dashboard", {
+            "period": "30d", "hoy": _params_de_pantalla(ESC["hoy"]), "este_mes": None,
+            "rango": ESC["rango"], "rendimiento": _params_de_pantalla(ESC["chip"])})
+        self.assertIn(rendimiento_pantalla.NOTA_HOY, p["portfolio"]["nota_rendimientos"])
+
+    def test_el_chip_de_la_curva_solo_en_1D(self):
+        """En «1D» el chip es el número de la card «Hoy»; en 1M no es un «hoy»."""
+        self.escenario()
+        uno = self.paquete("dashboard.evolution", {
+            "period_days": 1, "rango": "1D", "rendimiento": _params_de_pantalla(ESC["hoy"])})
+        self.assertEqual(uno.get("nota_hoy"), rendimiento_pantalla.NOTA_HOY)
+        mes = self.paquete("dashboard.evolution", {
+            "period_days": ESC["dias"], "rango": ESC["rango"],
+            "rendimiento": _params_de_pantalla(ESC["chip"])})
+        self.assertNotIn("nota_hoy", mes)
 
 
 if __name__ == "__main__":

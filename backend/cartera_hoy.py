@@ -330,7 +330,7 @@ def por_activo(lotes: list, hoy: str) -> list:
 
 
 def la_cartera_hoy(resumen: dict) -> Optional[dict]:
-    """El renglón «Hoy tu cartera» del mapa, del resumen de `armar`: lo que se
+    """El renglón «Hoy tus activos, papel por papel» del mapa, del resumen de `armar`: lo que se
     movieron tus activos en la rueda de HOY, sobre la cartera al cierre anterior
     (`pct_sobre_la_cartera`). None si hoy no se movió nada todavía (la rueda no
     abrió): no se muestra el de ayer como si fuera de hoy."""

@@ -3,7 +3,8 @@
 //     «sin dato de hoy», y si fallaba quedaba así para siempre. Ahora hay tres
 //     estados (pedirElDia): cargando, listo y falló (con «Reintentar»).
 //   · A4 (Nico 31/10): en el Panorama el renglón es «Hoy tus activos · vie
-//     30/10» (la fecha de la rueda que mide; un sábado, la del viernes y sin
+//     30/10» (desde el 03/12, «Hoy tus activos, papel por papel · …») (la
+//     fecha de la rueda que mide; un sábado, la del viernes y sin
 //     llamarla «hoy»), tapado con el ojito. En el Dashboard el mapa va SIN ese
 //     renglón: ahí el «hoy» de la cartera lo cuenta sólo la tarjeta «Hoy».
 // Las pantallas se dibujan sin efectos (renderToStaticMarkup): lo que llegó
@@ -21,6 +22,7 @@ vi.mock('../utils/almacen', async (orig) => ({ ...(await orig()), leer: () => 'h
 import MapaCartera from './MapaCartera'
 import { Panorama } from '../pages/AnalisisTecnico'
 import { pedirElDia } from '../utils/mapaCartera'
+import { QUE_MIDE_PAPEL_POR_PAPEL } from '../utils/queMideHoy'
 import fuenteDashboard from '../pages/Dashboard.jsx?raw'
 
 const fila = (nombre, peso) => ({ clave: `${nombre}|0`, nombre, ruta: nombre, tenes: true, peso, vigente: true, fondo: { id: 'alcista' } })
@@ -40,22 +42,32 @@ const panorama = (dia, hidden = false) => texto(renderToStaticMarkup(
 const comoEnElDashboard = (dia) => texto(renderToStaticMarkup(
   <MemoryRouter><MapaCartera filas={FILAS} cargando={false} error={false} hidden={false} dia={dia} /></MemoryRouter>))
 
-describe('A4: «Hoy tus activos» con la fecha de la rueda, sólo en el Panorama', () => {
-  it('el Panorama: «Hoy tus activos · vie 30/10» con su %', () => {
+// «Papel por papel» (Nico, 03/12, «Camino 1»): este % es cada papel contra su
+// cierre anterior, sin el dólar —el de «Var. día» de la Cartera— y la tarjeta
+// «Hoy» del Dashboard mide en dólares desde anoche. El renglón dice cuál es.
+describe('A4: «Hoy tus activos, papel por papel» con la fecha de la rueda, sólo en el Panorama', () => {
+  it('el Panorama: «Hoy tus activos, papel por papel · vie 30/10» con su %', () => {
     const t = panorama(LISTO(VIERNES_HOY))
-    expect(t).toContain('Hoy tus activos · vie 30/10 : +0,8')
+    expect(t).toContain('Hoy tus activos, papel por papel · vie 30/10 : +0,8')
     expect(t).not.toContain('Hoy tu cartera')
+  })
+
+  it('el globo del renglón dice qué mide y cuál es la otra cuenta', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter><MapaCartera conTusActivos filas={FILAS} cargando={false} error={false} hidden={false} dia={LISTO(VIERNES_HOY)} /></MemoryRouter>)
+    expect(html).toContain(`title="${QUE_MIDE_PAPEL_POR_PAPEL}"`)
+    expect(QUE_MIDE_PAPEL_POR_PAPEL).toContain('«Var. día»')
   })
 
   it('un sábado: la rueda del viernes, con su fecha y sin llamarla «hoy»', () => {
     const t = panorama(LISTO(SABADO))
-    expect(t).toContain('Tus activos en la última rueda · vie 30/10 :')
+    expect(t).toContain('Tus activos en la última rueda, papel por papel · vie 30/10 :')
     expect(t).not.toContain('Hoy tus activos')
   })
 
   it('con el ojito, el % tapado y la fecha a la vista', () => {
     const t = panorama(LISTO(VIERNES_HOY), true)
-    expect(t).toContain('Hoy tus activos · vie 30/10 : ••••')
+    expect(t).toContain('Hoy tus activos, papel por papel · vie 30/10 : ••••')
     expect(t).not.toMatch(/0,8/)
   })
 

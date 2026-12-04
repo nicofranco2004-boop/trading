@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useRef, Fragment } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Plus, ChevronDown, ChevronUp, Wallet, TrendingUp, TrendingDown, Layers as LayersIcon, Rows3 as RowsIcon, Search, X, Eye, EyeOff } from 'lucide-react'
+import { Plus, ChevronDown, ChevronUp, Wallet, TrendingUp, TrendingDown, Layers as LayersIcon, Rows3 as RowsIcon, Search, X, Eye, EyeOff, HelpCircle } from 'lucide-react'
 import ActionMenu from '../components/ActionMenu'
 import Modal from '../components/Modal'
 import TickerSearch from '../components/TickerSearch'
@@ -56,6 +56,7 @@ import TcMissingBadge from '../components/TcMissingBadge'
 import { EtiquetaMoneda, EtiquetaEfectivo, EtiquetaBono, EtiquetaFaltaTc } from '../components/EtiquetaFila'
 import { isCrypto, cryptoBrokerFactor } from '../utils/crypto'
 import { variacionDelDia, variacionDelDiaUsd } from '../utils/variacionDelDia'
+import { VAR_DIA, QUE_MIDE_VAR_DIA } from '../utils/queMideHoy'
 import { useCurrency, pickFinancialRate } from '../contexts/CurrencyContext'
 import { usePrivacy, PrivacyMask } from '../contexts/PrivacyContext'
 import PageHeader from '../components/PageHeader'
@@ -147,11 +148,25 @@ const BROKER_COLORS = [
 
 // Opciones de orden de la barra de filtros. Todas descendentes salvo Nombre
 // (A-Z). El cash siempre queda al final, no se rankea (ver sortPositions).
+// La cabecera de «Var. día» (Nico, 03/12, «Camino 1»): la columna mide papel por
+// papel, sin el dólar, y la tarjeta «Hoy» del Dashboard en dólares desde anoche.
+// Dan distinto cuando se mueve el MEP, así que dice qué mide: el `title` del <th>
+// (como «Tendencia» y «RSI», al lado) con el (?) que avisa que está. Un globo que
+// se abre con clic quedaría cortado por el scroll de costado de la tabla.
+function EncabezadoVarDia() {
+  return (
+    <span className="inline-flex items-center gap-1">
+      {VAR_DIA}
+      <HelpCircle size={11} strokeWidth={1.75} className="text-ink-3" aria-hidden="true" />
+    </span>
+  )
+}
+
 const SORT_OPTIONS = [
   { id: 'value',   label: 'Valor' },
   { id: 'pnl_usd', label: 'P&L USD' },
   { id: 'pnl_pct', label: 'P&L %' },
-  { id: 'day_pct', label: 'Var. día %' },
+  { id: 'day_pct', label: `${VAR_DIA} %` },
   { id: 'name',    label: 'Nombre A-Z' },
   { id: 'qty',     label: 'Cantidad' },
 ]
@@ -2515,7 +2530,7 @@ function PositionsDesktop() {
                       <th className={thClass}>Valor</th>
                       <th className={thClass}>P&L</th>
                       {showDetail && isArsDisp && <th className={thClass}>P&L USD</th>}
-                      <th className={thClass}>Var. día</th>
+                      <th className={thClass} title={QUE_MIDE_VAR_DIA}><EncabezadoVarDia /></th>
                       {fdhAca && <th className={thClass}><EncabezadoColumna sesion={sesionFdh} /></th>}
                       <th className={thClass} title="Tendencia de fondo, en dólares: el precio contra su promedio de los últimos 200 días">Tendencia</th>
                       <th className={thClass} title="Impulso (RSI): de 0 a 100, qué tan rápido subió o bajó el precio en las últimas 3 semanas (como la ficha y Tu lista)">Impulso (RSI)</th>
@@ -2849,7 +2864,7 @@ function PositionsDesktop() {
                     {showDetail && <th className={thClass}>Invertido</th>}
                     <th className={thClass}>Valor</th>
                     <th className={thClass}>P&L</th>
-                    <th className={thClass}>Var. día</th>
+                    <th className={thClass} title={QUE_MIDE_VAR_DIA}><EncabezadoVarDia /></th>
                     {fdhAca && <th className={thClass}><EncabezadoColumna sesion={sesionFdh} /></th>}
                     <th className={thClass} title="Tendencia de fondo, en dólares: el precio contra su promedio de los últimos 200 días">Tendencia</th>
                     <th className={thClass} title="Impulso (RSI): de 0 a 100, qué tan rápido subió o bajó el precio en las últimas 3 semanas (como la ficha y Tu lista)">Impulso (RSI)</th>
