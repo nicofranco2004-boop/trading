@@ -10,6 +10,7 @@ vi.mock('../utils/api', () => ({ api: { get: vi.fn(() => new Promise(() => {})),
 
 import { VarCell } from '../pages/Dashboard.jsx'
 import { PositionsTable } from '../pages/PositionsMobile.jsx'
+import { KpiCell } from '../pages/HomeMobile.jsx'
 import { enDolaresDesde, VAR_DIA, QUE_MIDE_VAR_DIA } from './queMideHoy'
 
 const texto = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, ' ')
@@ -24,6 +25,35 @@ describe('la tarjeta «Hoy» del Dashboard', () => {
     const nota = html.match(/<div class="([^"]*)"[^>]*>en dólares, desde anoche<\/div>/)
     expect(nota).toBeTruthy()
     expect(nota[1]).not.toMatch(/\btruncate\b/)
+  })
+})
+
+describe('«P&L Día» del inicio del celular', () => {
+  // Pegado al % («+1,33 % · en dólares, desde anoche») no entraba en la mitad de
+  // 375 px: se partía en dos líneas apretadas (`leading-none`) y quedaba pintado
+  // del color de la ganancia o la pérdida. Va en su propio renglón, gris.
+  const celda = (note) => renderToStaticMarkup(
+    <KpiCell label="P&L Día" value="−$60" sub="−0,35 %" subTone="neg" tone="neg" note={note} />)
+  it('el % solo en su renglón de color, y qué mide en otro, gris y que puede partirse', () => {
+    const html = celda(enDolaresDesde({ dayDiff: 1 }))
+    const pct = html.match(/<div class="([^"]*)"[^>]*>−0,35 %<\/div>/)
+    expect(pct).toBeTruthy()
+    expect(pct[1]).toContain('text-rendi-neg')
+    const nota = html.match(/<div class="([^"]*)"[^>]*>en dólares, desde anoche<\/div>/)
+    expect(nota).toBeTruthy()
+    expect(nota[1]).toContain('text-ink-3')
+    expect(nota[1]).not.toMatch(/leading-none|truncate|text-rendi-/)
+  })
+  it('sin nota, no agrega renglón', () => {
+    expect(celda(null)).not.toContain('text-ink-3')
+  })
+})
+
+describe('la tarjeta «Hoy» mirando en pesos', () => {
+  it('dice «medido en dólares»: el monto está en pesos', () => {
+    const dia = { usd: -60, pct: -0.0035, dayDiff: 1, prevDate: '2026-12-02' }
+    const html = renderToStaticMarkup(<VarCell label="Hoy" data={dia} fmtSigned={fmt} note={enDolaresDesde(dia, 'ARS')} />)
+    expect(texto(html)).toContain('medido en dólares, desde anoche')
   })
 })
 

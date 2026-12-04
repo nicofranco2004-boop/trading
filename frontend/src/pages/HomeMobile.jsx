@@ -547,8 +547,12 @@ export default function HomeMobile() {
             // Qué mide (Nico, 03/12, «Camino 1»): en dólares desde la foto de
             // anoche, como la tarjeta «Hoy» del Dashboard. «Var. día» de la
             // Cartera mide papel por papel y puede dar distinto.
-            sub={kpis.pnlDay != null && kpis.pnlDayMeta ? `${pctSigned(kpis.pnlDayMeta.pct)} · ${enDolaresDesde(kpis.pnlDayMeta)}`
+            // Va en su propio renglón (`note`), gris y que puede partirse: pegado
+            // al % no entraba en la mitad de 375 px, se partía en dos líneas
+            // apretadas y quedaba pintado del color de la ganancia o la pérdida.
+            sub={kpis.pnlDay != null && kpis.pnlDayMeta ? pctSigned(kpis.pnlDayMeta.pct)
                  : (sinMedicion ? 'todavía no medimos tu cartera' : null)}
+            note={kpis.pnlDay != null && kpis.pnlDayMeta ? enDolaresDesde(kpis.pnlDayMeta, currency) : null}
             subTone={kpis.pnlDay != null ? (kpis.pnlDay >= 0 ? 'pos' : 'neg') : null}
             tone={kpis.pnlDay != null ? (kpis.pnlDay >= 0 ? 'pos' : 'neg') : null}
             bordered
@@ -646,7 +650,7 @@ export default function HomeMobile() {
 
 // ─── KpiCell mobile ───────────────────────────────────────────────────────
 
-function KpiCell({ label, value, sub, tone, subTone, bordered, leftBorder, topBorder }) {
+export function KpiCell({ label, value, sub, note = null, tone, subTone, bordered, leftBorder, topBorder }) {
   const valueColor =
     tone === 'pos' ? 'text-rendi-pos'
     : tone === 'neg' ? 'text-rendi-neg'
@@ -667,6 +671,10 @@ function KpiCell({ label, value, sub, tone, subTone, bordered, leftBorder, topBo
         <div className={`text-[10px] tabular mt-1 leading-none ${subColor}`}>
           {sub}
         </div>
+      )}
+      {/* Qué mide el número (hoy, sólo «P&L Día»: utils/queMideHoy.js). */}
+      {note && (
+        <div className="text-[10px] mt-1 leading-snug text-ink-3">{note}</div>
       )}
     </div>
   )

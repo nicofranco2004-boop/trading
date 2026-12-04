@@ -149,7 +149,9 @@ describe('fx_cash_ars_exposure', () => {
     })
     expect(out).toMatch(/cash ARS/)
     expect(out).toMatch(/10%/)
-    expect(out).toMatch(/dólar blue/)
+    // La cartera se valúa al MEP (o al CCL si se eligió), no al blue (04/12).
+    expect(out).toMatch(/dólar \(MEP/)
+    expect(out).not.toMatch(/blue/)
   })
 
   it('no dispara si el cash ARS es <5% del portfolio', () => {

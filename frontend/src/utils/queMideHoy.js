@@ -69,9 +69,26 @@ export const HOY_NO_ES_VAR_DIA =
  * anoche» sólo es cierto si la base es la foto de ayer (`dayDiff === 1`): si
  * faltaron fotos la tarjeta se llama «Últimos N días» y el renglón dice desde
  * qué fecha. Sin fecha, sólo la moneda (nunca un «anoche» que no sea).
+ * `moneda`: la de la pantalla; en pesos, «medido en dólares…» (ver `conMoneda`).
  */
-export function enDolaresDesde(r) {
-  if (r && r.dayDiff === 1) return EN_DOLARES_DESDE_ANOCHE
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((r && r.prevDate) || '')
-  return m ? `${EN_DOLARES}, desde el ${m[3]}/${m[2]}` : EN_DOLARES
+export function enDolaresDesde(r, moneda = 'USD') {
+  let t
+  if (r && r.dayDiff === 1) t = EN_DOLARES_DESDE_ANOCHE
+  else {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((r && r.prevDate) || '')
+    t = m ? `${EN_DOLARES}, desde el ${m[3]}/${m[2]}` : EN_DOLARES
+  }
+  return conMoneda(t, moneda)
+}
+
+/** «en dólares» de Reportes (la fecha ya está al lado), según la moneda en que se mira. */
+export function enDolares(moneda = 'USD') {
+  return conMoneda(EN_DOLARES, moneda)
+}
+
+// Mirando en pesos, el MONTO de la tarjeta está en pesos (los dólares pasados al
+// dólar de hoy) y lo que es en dólares es la MEDIDA. «−$ 99.500 · en dólares»
+// se lee como que el rótulo o el monto están mal: ahí dice «medido en dólares».
+function conMoneda(t, moneda) {
+  return moneda === 'ARS' ? `medido ${t}` : t
 }

@@ -130,13 +130,15 @@ NOTA_PERIODO = (
 # tests/test_que_mide_hoy.py las compara).
 NOTA_HOY = (
     "El 'hoy' de esta pantalla (la card 'Hoy', 'P&L Día', 'Δ último cierre') está "
-    "medido en dólares (MEP) contra la foto de la cartera de anoche: si la cartera "
-    "tiene pesos, incluye lo que se movió el dólar. La pantalla lo rotula «en "
-    "dólares, desde anoche». «Var. día» de la Cartera y el chat lo miden papel por "
-    "papel (cada activo contra su cierre anterior, en su moneda, con el dólar "
-    "quieto) y pueden dar distinto. Si citás el de hoy, decí que es en dólares "
-    "desde anoche; si el usuario pregunta por qué no coincide con «Var. día», "
-    "explicá esa diferencia, sin decir que uno de los dos está mal."
+    "medido en dólares (MEP) contra la foto anterior de la cartera: si la cartera "
+    "tiene pesos, incluye lo que se movió el dólar. Con `dias` = 1 esa foto es la "
+    "de anoche y la card lo rotula «en dólares, desde anoche»; si `dias` es mayor, "
+    "faltaron fotos y mide desde la fecha `desde`: no digas «anoche». «Var. día» "
+    "de la Cartera y el chat lo miden papel por papel (cada activo contra su "
+    "cierre anterior, en su moneda, con el dólar quieto) y pueden dar distinto. "
+    "Si citás este número, decí que es en dólares; si el usuario pregunta por qué "
+    "no coincide con «Var. día», explicá esa diferencia, sin decir que uno de los "
+    "dos está mal."
 )
 
 

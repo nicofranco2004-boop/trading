@@ -35,7 +35,7 @@ import { claveSemanaISO } from '../utils/semanas'
 import { pctVar, pctColor, pctVarSign, ppVarFino, montoColor, montoEsCero } from '../utils/format'
 import { OCULTO } from '../contexts/PrivacyContext'
 import { taparMontosEnTodo } from '../utils/ocultarSaldos'
-import { EN_DOLARES } from '../utils/queMideHoy'
+import { enDolares } from '../utils/queMideHoy'
 
 // ─── Helpers de fecha / keys ─────────────────────────────────────────────────
 
@@ -759,7 +759,7 @@ export function CurrentPeriodView({ period, loading, tab, broker = 'global', tec
     kpis.push({
       label: 'Δ último cierre',
       value: plata(pesos.deHoy(d.usd), mon, { signed: true }),
-      sub: `${pctStr}${fechaStr} · ${EN_DOLARES}`,
+      sub: `${pctStr}${fechaStr} · ${enDolares(mon)}`,
       tone: d.pct >= 0 ? 'pos' : 'neg',
     })
   }

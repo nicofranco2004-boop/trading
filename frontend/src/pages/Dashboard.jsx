@@ -1328,7 +1328,7 @@ function PersonalDashboard() {
                     // Qué mide (Nico, 03/12, «Camino 1»): en dólares desde la foto
                     // de anoche, con el dólar adentro. «Var. día» de la Cartera
                     // mide papel por papel y puede dar distinto.
-                    note: enDolaresDesde(dailyVar),
+                    note: enDolaresDesde(dailyVar, currency),
                     extra: sesionFdh && (
                       <LineaBroker sesion={sesionFdh} oculto={hidden} moneda={currency}
                         monto={currency === 'ARS' ? impactoFdh.total.ars : impactoFdh.total.usd}

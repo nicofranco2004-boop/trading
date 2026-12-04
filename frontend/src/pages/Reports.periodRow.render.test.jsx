@@ -266,7 +266,12 @@ describe('Reports — «Δ último cierre» dice que mide en dólares', () => {
     expect(desde).toBeGreaterThan(-1)
     return h.slice(desde, desde + 600)
   }
-  it('en Dólares y en Pesos: «vs 2 dic · en dólares»', () => {
-    for (const m of ['USD', 'ARS']) expect(celda(m)).toContain('vs 2 dic · en dólares')
+  it('en Dólares: «vs 2 dic · en dólares»', () => {
+    expect(celda('USD')).toContain('vs 2 dic · en dólares')
+  })
+  // En Pesos el MONTO está en pesos: «−$ 99.500 · en dólares» se leía como que el
+  // rótulo o el monto estaban mal. Lo que es en dólares es la medida.
+  it('en Pesos: «vs 2 dic · medido en dólares»', () => {
+    expect(celda('ARS')).toContain('vs 2 dic · medido en dólares')
   })
 })

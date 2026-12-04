@@ -9,7 +9,7 @@
 // Reports.periodRow.render.test.jsx y queMideHoy.render.test.jsx.
 import { describe, it, expect } from 'vitest'
 import {
-  enDolaresDesde, EN_DOLARES_DESDE_ANOCHE, EN_DOLARES, VAR_DIA, PAPEL_POR_PAPEL,
+  enDolaresDesde, enDolares, EN_DOLARES_DESDE_ANOCHE, EN_DOLARES, VAR_DIA, PAPEL_POR_PAPEL,
   QUE_MIDE_VAR_DIA, QUE_MIDE_EN_DOLARES, HOY_NO_ES_VAR_DIA,
 } from './queMideHoy'
 import fuenteDashboard from '../pages/Dashboard.jsx?raw'
@@ -30,6 +30,13 @@ describe('el renglón de la tarjeta del día', () => {
     expect(enDolaresDesde({ dayDiff: 4 })).toBe(EN_DOLARES)
     expect(enDolaresDesde(null)).toBe(EN_DOLARES)
   })
+  it('mirando en pesos el monto está en pesos: dice que la MEDIDA es en dólares', () => {
+    expect(enDolaresDesde({ dayDiff: 1, prevDate: '2026-12-02' }, 'ARS')).toBe('medido en dólares, desde anoche')
+    expect(enDolaresDesde({ dayDiff: 3, prevDate: '2026-11-30' }, 'ARS')).toBe('medido en dólares, desde el 30/11')
+    expect(enDolaresDesde({ dayDiff: 1 }, 'USD')).toBe(EN_DOLARES_DESDE_ANOCHE)
+    expect(enDolares('ARS')).toBe('medido en dólares')
+    expect(enDolares('USD')).toBe(EN_DOLARES)
+  })
   it('las explicaciones nombran a la otra medida con su nombre de pantalla', () => {
     expect(QUE_MIDE_VAR_DIA).toContain('«Hoy» del Dashboard')
     expect(QUE_MIDE_VAR_DIA).toContain('dólar')
@@ -47,7 +54,15 @@ describe('todas las pantallas toman el texto del mismo lugar', () => {
   it('«en dólares»: tarjeta «Hoy» del Dashboard, «P&L Día» del celular y «Δ último cierre» de Reportes', () => {
     expect(usa(fuenteDashboard, 'enDolaresDesde', 'QUE_MIDE_EN_DOLARES', 'HOY_NO_ES_VAR_DIA')).toBe(true)
     expect(usa(fuenteHomeMobile, 'enDolaresDesde')).toBe(true)
-    expect(usa(fuenteReports, 'EN_DOLARES')).toBe(true)
+    expect(usa(fuenteReports, 'enDolares')).toBe(true)
+  })
+  it('las tres le pasan la moneda en que se mira (en pesos: «medido en dólares»)', () => {
+    expect(fuenteDashboard).toMatch(/enDolaresDesde\(dailyVar, currency\)/)
+    expect(fuenteHomeMobile).toMatch(/enDolaresDesde\(kpis\.pnlDayMeta, currency\)/)
+    // …y en «P&L Día» va como `note` (su renglón gris), no pegado al % del `sub`.
+    expect(fuenteHomeMobile).toMatch(/note=\{[^}]*enDolaresDesde\(kpis\.pnlDayMeta/)
+    expect(fuenteHomeMobile).not.toMatch(/sub=\{[^\n]*enDolaresDesde/)
+    expect(fuenteReports).toMatch(/enDolares\(mon\)/)
   })
   it('el globo del Dashboard ya no dice «dólar blue»', () => {
     expect(fuenteDashboard).not.toMatch(/los movimientos del dólar blue afectan/)

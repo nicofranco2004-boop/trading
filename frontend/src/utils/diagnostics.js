@@ -457,11 +457,13 @@ export const DIAGNOSTIC_GENERATORS = [
       const arsValue = brokerPieData.filter(p => arsBrokerSet.has(p.name)).reduce((s, p) => s + p.value, 0)
       const sharePct = (arsValue / totalPortfolio) * 100
       if (sharePct < 60) return null
-      return `**${sharePct.toFixed(0).replace('.', ',')}%** de la cartera está custodiada en brokers ARS. Tu rendimiento medido en USD depende de la evolución del dólar blue.`
+      return `**${sharePct.toFixed(0).replace('.', ',')}%** de la cartera está custodiada en brokers ARS. Tu rendimiento medido en USD depende de lo que se mueva el dólar (el MEP, o el CCL si lo elegiste para valuar).`
     },
   },
   {
-    // Cash ARS específicamente: el USD-equivalente fluctúa con el blue sin que
+    // Cash ARS específicamente: el USD-equivalente fluctúa con el dólar de
+    // valuación (`tcValuacion`: MEP, o CCL si el usuario lo eligió; decía «blue»,
+    // corregido 04/12 junto con el globo del Dashboard) sin que
     // hagas trades. Esa "ganancia/pérdida" cambia el Dashboard pero queda
     // invisible en el Resumen Mensual (que se cerró al blue del momento).
     // Esta es la razón principal por la que Dashboard ≠ Monthly capital_final.
@@ -480,7 +482,7 @@ export const DIAGNOSTIC_GENERATORS = [
       if (sharePct < 5) return null
       // Sensibilidad a un movimiento del 10% del blue
       const sensUsd = cashUsd * 0.1
-      return `**${sharePct.toFixed(0).replace('.', ',')}%** del portfolio (≈ **${fmtUsd(cashUsd)}**) está en cash ARS. Una variación del 10% en el dólar blue mueve tu valor en USD aproximadamente ±**${fmtUsd(sensUsd)}** sin operaciones — esto explica buena parte de la diferencia entre Dashboard y Resumen Mensual.`
+      return `**${sharePct.toFixed(0).replace('.', ',')}%** del portfolio (≈ **${fmtUsd(cashUsd)}**) está en cash ARS. Una variación del 10% en el dólar (MEP, o CCL si lo elegiste para valuar) mueve tu valor en USD aproximadamente ±**${fmtUsd(sensUsd)}** sin operaciones — esto explica buena parte de la diferencia entre Dashboard y Resumen Mensual.`
     },
   },
 

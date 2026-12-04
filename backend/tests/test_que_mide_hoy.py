@@ -73,6 +73,15 @@ class LasPalabrasDeLaPantallaTest(unittest.TestCase):
         self.assertIn(PAPEL_POR_PAPEL, n)
         self.assertIn("MEP", n)
 
+    def test_la_nota_no_promete_anoche_si_faltaron_fotos(self):
+        """La card dice «Últimos N días · en dólares, desde el DD/MM» cuando
+        faltaron fotos: la nota iba a todas las respuestas con «hoy» y le decía al
+        modelo «contra la foto de anoche», sin mirar `dias`."""
+        n = rendimiento_pantalla.NOTA_HOY
+        self.assertNotIn("contra la foto de la cartera de anoche", n)
+        self.assertIn("`dias` = 1", n)
+        self.assertIn("no digas «anoche»", n)
+
     def test_el_mail_manda_a_la_columna_con_su_nombre(self):
         """El renglón «papel por papel» del resumen dice «Es lo que ves en «Var.
         día» de la Cartera»: en el celular la columna se llamaba «Hoy», y la frase

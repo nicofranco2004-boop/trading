@@ -1034,7 +1034,7 @@ function ConciliationBanner({ live, entries }) {
             Diferencia de <span className="font-semibold tabular">{plata(Math.abs(drift))}</span>
             {' '}entre el valor actual y el capital final del mes en curso. Causas habituales:
             <ul className="mt-1 ml-3 list-disc list-inside text-ink-2">
-              <li>Variación del dólar blue con cash ARS en cartera: el equivalente en USD cambia sin operaciones.</li>
+              <li>Variación del dólar (MEP, o CCL si lo elegiste para valuar) con cash ARS en cartera: el equivalente en USD cambia sin operaciones.</li>
               <li>Sincronización pendiente: el capital final se actualiza al ingresar al Dashboard o al Resumen Mensual.</li>
             </ul>
           </div>
