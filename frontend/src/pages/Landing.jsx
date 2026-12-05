@@ -42,7 +42,9 @@ import RecorridoModulos from '../components/landing/RecorridoModulos'
 import VideoRendi from '../components/landing/VideoRendi'
 // El botón de la prueba es el MISMO texto en la home, las landings de SEO, el
 // blog y la guía.
-import { CTA_PRUEBA, cupoDe } from '../data/prueba'
+import { CTA_PRUEBA, OFERTA, cupoDe } from '../data/prueba'
+// Las garantías de debajo de los botones: las mismas que el registro.
+import { GARANTIAS } from '../data/propuesta'
 import { GUIAS_DE_BROKERS } from '../data/guiasDeBrokers'
 import { useAlVerse } from '../hooks/useAlVerse'
 
@@ -134,7 +136,7 @@ function Hero() {
             </button>
           </div>
           <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] text-ink-2">
-            {['Sin tarjeta', 'Sólo lectura', 'No pedimos las claves de tu broker'].map(t => (
+            {GARANTIAS.map(t => (
               <li key={t} className="inline-flex items-center gap-1.5"><Tilde className="!w-3.5 !h-3.5" />{t}</li>
             ))}
           </ul>
@@ -464,7 +466,7 @@ function CtaFinal() {
       <div data-cierre="" className="relative overflow-hidden text-center border border-line-2 rounded-xl px-5 py-14 bg-bg-1">
         <div className="relative">
           <h2 className="text-[clamp(28px,4vw,44px)] font-semibold tracking-tight text-ink-0 mb-3">Tu cartera entera, en una pantalla.</h2>
-          <p className="text-ink-1 mb-6">{TRIAL_TOTAL_DAYS} días gratis, sin tarjeta. En cinco minutos ya la estás mirando.</p>
+          <p className="text-ink-1 mb-6">{OFERTA}. En cinco minutos ya la estás mirando.</p>
           <div className="flex flex-wrap gap-2.5 justify-center">
             <Link to="/login?mode=register" className={`${BOTON_1} px-5 py-3`}>{CTA_PRUEBA}<ArrowRight size={16} strokeWidth={2.2} /></Link>
             <button type="button" onClick={abrirDemo} className={`${BOTON_2} px-5 py-3`}>Ver demo sin registrarme</button>
