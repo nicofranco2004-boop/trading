@@ -5,7 +5,9 @@ Entra por el camino de producción: la ficha pide primero su gráfico diario
 (GET /api/tecnico/{asset}, que baja las velas diarias a pedido) y después, al
 elegir 1H o 4H, el pedido de horas. Yahoo se reemplaza en su punto más bajo
 (`pricing.yahoo._historia`), así pasan por `pricing.yahoo.descargar` como en
-producción. El reloj del módulo (`velas_horarias._ahora`) queda fijo.
+producción. El reloj del módulo (`velas_horarias._ahora`) y el día de la app
+(`fechas.ahora_art`) quedan fijos y son el mismo: la prueba no depende del día
+en que se corre.
 
 Lo que importa:
   · las velas se cortan como TradingView: Nueva York 9:30–13:30 y 13:30–16:00
@@ -40,6 +42,7 @@ os.environ["DB_PATH"] = TMP_DB.name
 import pandas as pd
 from fastapi.testclient import TestClient
 
+import fechas
 import main
 import velas_horarias
 from fechas import hoy_art_date
@@ -69,11 +72,18 @@ class YahooFalso:
     `medias[ticker]`: [(Timestamp, o, h, l, c, v)]."""
 
     def __init__(self, hoy):
-        self.hoy, self.horas, self.medias, self.pedidos = hoy, {}, {}, []
+        # `hoy`: las velas diarias llegan hasta el día anterior. Un día fijo, o
+        # una función que lo da (`hoy_art_date`), y entonces siguen al reloj de
+        # la prueba aunque la prueba lo mueva (HorasTest).
+        self._hoy, self.horas, self.medias, self.pedidos = hoy, {}, {}, []
         # (ticker, period, interval) que «no contestan» (como un tope vencido).
         self.no_contesta = set()
         # La unidad del índice que manda (pandas 3 guarda microsegundos).
         self.unidad = None
+
+    @property
+    def hoy(self):
+        return self._hoy() if callable(self._hoy) else self._hoy
 
     def __call__(self, ticker, period, interval, auto_adjust, timeout):
         self.pedidos.append((ticker, period, interval))
@@ -127,11 +137,22 @@ class HorasTest(unittest.TestCase):
             self.uid = cur.lastrowid
             conn.commit()
         self.h = {"Authorization": f"Bearer {main.create_token(self.uid)}"}
-        self.yahoo = YahooFalso(hoy_art_date())
+        # UN solo reloj para toda la prueba, `self.ahora`: el de las velas por
+        # hora (`velas_horarias._ahora`) y el día de la app (`fechas.ahora_art`,
+        # de donde salen `hoy_art` y `hoy_art_date`: las velas diarias de Yahoo,
+        # el día de las velas de hoy en `tecnico._convertir`, el MEP de `_mep`).
+        # Antes el día de la app era el de verdad y las velas por hora y el dólar
+        # quedaban en octubre de 2026: con más de una semana entre la última vela
+        # diaria y el último contado con liqui guardado, el gráfico en pesos de un
+        # CEDEAR estimado se quedaba sin velas (con razón: no se convierte con un
+        # dólar viejo) y la prueba empezó a fallar sola en diciembre de 2026.
         self.ahora = AHORA
+        self.yahoo = YahooFalso(hoy_art_date)
         self._p = [mock.patch("main._check_rate_limit"),
                    mock.patch("pricing.yahoo._historia", self.yahoo),
                    mock.patch("velas_horarias._ahora", lambda: self.ahora),
+                   mock.patch("fechas.ahora_art", lambda: fechas.en_art(
+                       datetime.fromtimestamp(self.ahora, timezone.utc).replace(tzinfo=None))),
                    mock.patch("cambios_ratio._splits_de_yahoo", lambda t: []),
                    mock.patch("cambios_ratio._historia_byma", lambda c: {}),
                    mock.patch("main._fetch_data912_equities", lambda: {}),
@@ -424,8 +445,11 @@ class HorasTest(unittest.TestCase):
         with mock.patch("main._bajar_ccl", lambda: [(d, v - 1, v + 1) for d, v in ccl.items()]):
             main._actualizar_ccl()
         self._ficha("AAPL", moneda="ars")
+        # Que hoy es el 29 lo dice el reloj de la prueba (`fechas.ahora_art`, en
+        # setUp). El dólar de ahora, recién llegado: su edad la mide
+        # `tecnico.dolar_de_la_cache` contra la hora de verdad, así que va con ella.
         ahora = {"ccl": {"compra": 1299.0, "venta": 1301.0, "updated_at": datetime.now(timezone.utc).isoformat()}}
-        with mock.patch("fechas.hoy_art", lambda: "2026-10-29"), mock.patch("main._get_dolar_data", lambda: ahora):
+        with mock.patch("main._get_dolar_data", lambda: ahora):
             h1 = self._horas("AAPL", "1h", moneda="ars")
             por_dia = {p["d"]: p["c"] for p in h1["puntos"]}
             self.assertAlmostEqual(por_dia["2026-10-28"], 300.0 * 1260.0 / 20, places=6)
