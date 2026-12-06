@@ -9,8 +9,9 @@ import sys
 import tempfile
 import sqlite3
 import unittest
+from datetime import datetime
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE =os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.dirname(HERE)
 if BACKEND not in sys.path:
     sys.path.insert(0, BACKEND)
@@ -1196,6 +1197,13 @@ class FaltaEstructuralTest(unittest.TestCase):
     """
 
     def setUp(self):
+        # UN solo reloj: el día de la app (`fechas.ahora_art`, de donde el veto de
+        # `_falta_estructural` saca su «hoy») queda fijo en el día de la foto que
+        # toma la prueba. Con el día de verdad, la letra «futura» S30S9 (vence el
+        # 30/9/2029) pasaba a vencida el 1/10/2029 y la prueba fallaba sola.
+        p = patch('fechas.ahora_art', lambda: datetime(2026, 9, 15, 12, 0))
+        p.start()
+        self.addCleanup(p.stop)
         TestSnapshotCoverageGate.setUp(self)
         conn = sqlite3.connect(self.db_path)
         # El papel grande pasa a ser un bono; el chico, con precio.

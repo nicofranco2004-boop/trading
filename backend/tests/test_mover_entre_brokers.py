@@ -151,6 +151,18 @@ class _Cuenta(unittest.TestCase):
     """Cocos y Balanz, dos cuentas en pesos, con la historia de 2025 importada."""
 
     def setUp(self):
+        # UN solo reloj: el día de la app (`fechas.ahora_art`, de donde salen
+        # `hoy_art`, `hoy_art_date` y `main._iso_today`: el mes en curso del
+        # rollover mensual, las fotos «de hoy», los pases con fecha de hoy) queda
+        # fijo en un día de diciembre de 2026, dentro del dólar sembrado. La
+        # historia de las pruebas es de 2025, y el rollover camina a lo sumo 36
+        # meses por llamada (`MAX_MONTHS`): con el día de verdad, desde el 1/1/2029
+        # una llamada ya no llegaba al mes en curso, la siguiente agregaba un mes, y
+        # las pruebas que comparan la cuenta antes y después (el pase, el deshacer,
+        # la migración del dólar) fallaban solas.
+        p = mock.patch("fechas.ahora_art", lambda: datetime(2026, 12, 6, 12, 0))
+        p.start()
+        self.addCleanup(p.stop)
         conn = main.get_db()
         try:
             vaciar(conn, *TABLAS)
@@ -444,7 +456,8 @@ class _Cuenta(unittest.TestCase):
             filas.sort()
             previo = None
             for (y, m), f in filas:
-                if (y, m) >= (date.today().year, date.today().month):
+                hoy = fechas.hoy_art_date()   # el mes en curso, del calendario de Rendi
+                if (y, m) >= (hoy.year, hoy.month):
                     continue
                 ci, cf = float(f["capital_inicio"] or 0), float(f["capital_final"] or 0)
                 esperado = ci + float(f["deposits"] or 0) - float(f["withdrawals"] or 0) \

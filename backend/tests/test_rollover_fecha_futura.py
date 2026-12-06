@@ -43,6 +43,11 @@ class RolloverFechaFuturaTest(unittest.TestCase):
         from fechas import hoy_art_date
         ahora = hoy_art_date()
         self.anio, self.mes = ahora.year, ahora.month
+        # La fila «futura» (mal fechada) se fija RELATIVA a hoy, nunca con un año
+        # escrito: con «2030» la prueba dejaba de probar lo que dice el 1/6/2030
+        # (la fila pasaba a ser del mes en curso y el rollover no tenía nada que
+        # crear). Cuatro años adelante: la de 2030 que tenía al escribirse.
+        self.futuro = self.anio + 4
         # Historia real: un mes cerrado, bastante antes del actual.
         self._fila(conn, self.anio - 1, 1, capital_final=1000)
         conn.commit()
@@ -78,9 +83,10 @@ class RolloverFechaFuturaTest(unittest.TestCase):
         self.assertTrue(self._existe_mes_actual())
 
     def test_una_fila_futura_no_congela_el_calendario(self):
-        """REGRESIÓN: con una fila en 2030 el rollover devolvía 0 para siempre."""
+        """REGRESIÓN: con una fila años adelante (era 2030) el rollover devolvía 0
+        para siempre."""
         conn = main.get_db()
-        self._fila(conn, 2030, 6, capital_final=51200)
+        self._fila(conn, self.futuro, 6, capital_final=51200)
         conn.commit()
         conn.close()
         self.assertGreater(self._rollover(), 0)
@@ -90,14 +96,14 @@ class RolloverFechaFuturaTest(unittest.TestCase):
         """Es un dato del usuario: el rollover no la borra ni la mueve. Que esté
         mal fechada se resuelve en otro lado, no acá."""
         conn = main.get_db()
-        self._fila(conn, 2030, 6, capital_final=51200)
+        self._fila(conn, self.futuro, 6, capital_final=51200)
         conn.commit()
         conn.close()
         self._rollover()
         conn = main.get_db()
         row = conn.execute(
             "SELECT capital_final FROM monthly_entries WHERE user_id=? AND broker=? "
-            "AND year=2030 AND month=6", (self.uid, self.BROKER)).fetchone()
+            "AND year=? AND month=6", (self.uid, self.BROKER, self.futuro)).fetchone()
         conn.close()
         self.assertIsNotNone(row)
         self.assertAlmostEqual(float(row["capital_final"]), 51200.0, places=2)
@@ -105,7 +111,7 @@ class RolloverFechaFuturaTest(unittest.TestCase):
     def test_es_idempotente(self):
         """Correr dos veces no duplica ni vuelve a crear."""
         conn = main.get_db()
-        self._fila(conn, 2030, 6)
+        self._fila(conn, self.futuro, 6)
         conn.commit()
         conn.close()
         self._rollover()
@@ -122,8 +128,10 @@ class RolloverFechaFuturaTest(unittest.TestCase):
         acá para que quede explícito que la convergencia es gradual y no
         instantánea."""
         conn = main.get_db()
-        self._fila(conn, 2019, 1)
-        self._fila(conn, 2030, 6)
+        # Siete años atrás (era «2019»): con el año escrito, 6 llamadas de 36
+        # meses dejaban de alcanzar el mes en curso en 2037.
+        self._fila(conn, self.anio - 7, 1)
+        self._fila(conn, self.futuro, 6)
         conn.commit()
         conn.close()
         for _ in range(6):

@@ -28,7 +28,7 @@ import os
 import sys
 import unittest
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -94,7 +94,15 @@ class GraficoTest(unittest.TestCase):
         self.h = {"Authorization": f"Bearer {main.create_token(self.uid)}"}
         self.h_admin = {"Authorization": f"Bearer {main.create_token(self.admin)}"}
         self.series = dict(SERIES)
-        self._p = [mock.patch("main._check_rate_limit"),
+        # UN solo reloj: el día de la app (`fechas.ahora_art`, de donde salen
+        # `hoy_art` y `hoy_art_date`: la ventana de 5 años de las velas, la corrida
+        # de la noche y los días de las series armadas acá con `_ruedas`) queda fijo
+        # en el día siguiente a la bajada de los cierres reales (22/10/2026). Con el
+        # día de verdad, los cambios de ratio de enero de 2024 (AAPL, MELI, NFLX)
+        # salían de la ventana de 5 años y la prueba fallaba sola el 27/1/2029; la
+        # de FNMA, el 1/1/2030.
+        self._p = [mock.patch("fechas.ahora_art", lambda: datetime(2026, 10, 23, 12, 0)),
+                   mock.patch("main._check_rate_limit"),
                    mock.patch("pricing.yahoo._historia",
                               lambda t, *a, **k: _df(self.series[t]) if t in self.series else pd.DataFrame()),
                    mock.patch("main._fetch_data912_equities", lambda: {}),
