@@ -29,6 +29,8 @@ import os
 import sys
 import unittest
 import uuid
+from datetime import datetime
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("SECRET_KEY", "test-secret")
@@ -52,6 +54,14 @@ def _csv(*rows):
 class RevertVentaPosteriorTest(unittest.TestCase):
 
     def setUp(self):
+        # UN solo reloj: el día de la app (`fechas.ahora_art`, de donde el barrido de
+        # amortizaciones saca su «hoy») queda fijo en un día después de la venta
+        # manual del 1/9/2026. Con el día de verdad, desde la cuota del 9/1/2030 al
+        # AL30 le quedaban 8 nominales y la venta de 10 se rechazaba: la prueba
+        # fallaba sola.
+        p = mock.patch("fechas.ahora_art", lambda: datetime(2026, 12, 6, 12, 0))
+        p.start()
+        self.addCleanup(p.stop)
         conn = main.get_db()
         self.uid = conn.execute(
             "INSERT INTO users (email, password_hash, approved) VALUES (?,?,1)",

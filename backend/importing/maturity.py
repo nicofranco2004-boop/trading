@@ -388,7 +388,14 @@ def sweep_bond_amortizations(conn, uid: int, *, ref_date: Optional[str] = None) 
       unitario del residual).
     """
     if ref_date is None:
-        ref_date = date.today().isoformat()
+        # HOY es el del calendario de Rendi (`fechas`), no el de la máquina:
+        # `date.today()` en Railway es UTC, y la noche anterior a una cuota (de 21
+        # a 24 hs de acá) ya la daba por pagada. Y es el reloj que una prueba puede
+        # fijar (`fechas.ahora_art`): con `date.today()` las pruebas con AL30/GD30
+        # comprados en 2024-2026 iban a fallar solas el 9/1/2030, con la cuota de
+        # ese día.
+        from fechas import hoy_art
+        ref_date = hoy_art()
 
     del_barrido = lotes_que_baja_el_barrido(conn, uid)
     adjusted: List[Dict[str, Any]] = []

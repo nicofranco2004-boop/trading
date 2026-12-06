@@ -282,7 +282,8 @@ PENDIENTES = {
     "ai/builders/news_item.py": 1,
     "ai/builders/position.py": 1,
     "ai/builders/reports.py": 1,
-    "importing/maturity.py": 1,
+    # importing/maturity.py salió el 06/12/2026: el barrido de las cuotas de los
+    # bonos (`sweep_bond_amortizations`) toma su día de `fechas.hoy_art()`.
     "importing/recompute_backfill.py": 1,
     "scripts/backfill_bond_amortizations.py": 1,
     # (c) no deciden nada del usuario

@@ -24,6 +24,8 @@ cuenta en dólares; borrar el cobro devuelve el nominal a la cuenta del bono.
 import io
 import json
 import unittest
+from datetime import datetime
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
@@ -39,6 +41,14 @@ def _csv(*rows):
 
 class _Base(unittest.TestCase):
     def setUp(self):
+        # UN solo reloj: el día de la app (`fechas.ahora_art`) queda fijo entre la
+        # cuota de julio de 2026 y la de enero de 2027, el «hoy» con el que se
+        # escribieron los números (GD30 al 64 % vivo). Con el día de verdad, el
+        # barrido de amortizaciones bajaba otra cuota el 9/1/2030 y la prueba
+        # fallaba sola.
+        p = mock.patch("fechas.ahora_art", lambda: datetime(2026, 12, 6, 12, 0))
+        p.start()
+        self.addCleanup(p.stop)
         self.conn = main.get_db()
         vaciar(self.conn, "import_op_links", "import_normalized_tx", "import_raw_rows", "import_batches", "operations", "positions", "monthly_entries", "snapshots", "bond_cashflow_skips", "deleted_ops_journal", "config", "brokers", "users")   # ver tests/_limpieza.py
         self.conn.commit()
