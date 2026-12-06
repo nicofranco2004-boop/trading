@@ -2416,6 +2416,7 @@ CREATE TABLE IF NOT EXISTS users (
   aviso_precios_oct26_at text,
   origen text,
   origen_visto_at text,
+  origen_anuncio text,
   app_instalada_at text,
   modo_rendimiento text,
   aviso_vencimiento_de text,
@@ -2490,6 +2491,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS aviso_precios_oct26_at text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS origen text;
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS origen_visto_at text;
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS origen_anuncio text;
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS app_instalada_at text;
 

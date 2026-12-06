@@ -36,7 +36,8 @@ Anuncio u orgánico, en Meta
 `fbclid` va en TODOS los links de Facebook e Instagram, sean de un anuncio o de
 un post, y el sitio de donde venía tampoco lo dice. Un anuncio de Meta sólo se
 distingue si su link lleva el código: Administrador de anuncios → Seguimiento →
-Parámetros de URL: `utm_source=meta-anuncios&utm_campaign={{campaign.name}}`.
+Parámetros de URL: `utm_source=meta-anuncios&utm_campaign={{campaign.name}}`, y
+`&utm_content={{ad.name}}` para saber además qué anuncio (`anuncio_para_guardar`).
 También cuenta como anuncio un código de Meta que lo dice (`ig-anuncio-1022`,
 `facebook-ads/…`, `fb/paid/…`, `MetaAds`). «Tus posts» afirma algo concreto y
 queda SÓLO para la forma de los códigos de Nico: la red, un guion y la fecha
@@ -293,3 +294,16 @@ def para_guardar(codigo):
     if not _lugar(tipo, nombre):
         nombre = "otro"
     return f"{tipo}/{nombre}" + (f"/{nombre_marca}" if nombre_marca in MARCAS else "")
+
+
+def anuncio_para_guardar(codigo, anuncio):
+    """Lo que se guarda en `users.origen_anuncio`: el anuncio (`utm_content`, ya
+    limpio) SÓLO si acompaña a un código puesto en el link. Sin código, o con uno
+    que reconoció el navegador solo (`sitio/…`, `app/…`, `clic/…`), no hay campaña
+    de la que ese anuncio sea parte: None. El navegador ya lo manda así
+    (origen.js, `loQueTraeElLink`); acá se asegura para cualquier pedido."""
+    if not isinstance(anuncio, str) or not anuncio:
+        return None
+    if not isinstance(codigo, str) or not codigo or codigo.startswith(_AUTOMATICOS):
+        return None
+    return anuncio

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
   anotarOrigen, origenParaElRegistro, olvidarOrigen, normalizarCodigo,
-  codigoDeLaDireccion, codigoDeLaVisita, MARCAS_DE_CLIC, ORIGEN_KEY, ORIGEN_DURA_MS,
+  codigoDeLaDireccion, codigoDeLaVisita, anuncioDeLaDireccion, MARCAS_DE_CLIC, ORIGEN_KEY, ORIGEN_DURA_MS,
 } from './origen'
 import { escenarios } from './origen.escenarios.json'
 
@@ -133,6 +133,60 @@ describe('manda el primero', () => {
   })
 })
 
+// El link de cada anuncio de Meta trae su nombre en `utm_content`
+// (`utm_content={{ad.name}}`, design/outputs/anuncios-meta-2026-12/campanas-meta.md).
+const ANUNCIO_C2 = 'https://rendi.finance/login?mode=register&utm_source=meta-anuncios&utm_medium=paid'
+  + '&utm_campaign=Conversion_2026-12&utm_content=C2_TradingView&fbclid=IwAR0xYz'
+
+describe('qué anuncio', () => {
+  it('viaja aparte, junto al código de la campaña', () => {
+    const n = navegador(ANUNCIO_C2, {}, 'https://l.instagram.com/')
+    anotarOrigen(AHORA)
+    expect(n.guardado()).toEqual({
+      codigo: 'meta-anuncios/paid/conversion_2026-12', visto: '2026-10-19T12:00:00.000Z', anuncio: 'c2_tradingview' })
+    expect(origenParaElRegistro(AHORA)).toEqual({
+      origen: 'meta-anuncios/paid/conversion_2026-12', origen_visto: '2026-10-19T12:00:00.000Z',
+      origen_anuncio: 'c2_tradingview' })
+    // Los utm se quedan en la dirección: Google Analytics los lee de ahí.
+    expect(n.win.location.searchParams.get('utm_content')).toBe('C2_TradingView')
+  })
+
+  it('sólo acompaña a un código de utm: con ?d= o sin campaña, no hay anuncio', () => {
+    expect(anuncioDeLaDireccion('?d=x-1019&utm_source=meta-anuncios&utm_content=C2')).toBe(null)
+    expect(anuncioDeLaDireccion('?utm_content=C2_TradingView')).toBe(null)
+    expect(anuncioDeLaDireccion('?utm_medium=paid&utm_content=C2')).toBe(null)
+    expect(anuncioDeLaDireccion('?utm_source=meta-anuncios')).toBe(null)
+    expect(anuncioDeLaDireccion('?utm_campaign=promo&utm_content=Boton%20Azul')).toBe('boton-azul')
+    // Una dirección de mail no es un anuncio (las herramientas de mails la meten ahí).
+    expect(anuncioDeLaDireccion('?utm_source=newsletter&utm_content=ana%40x.com')).toBe(null)
+    // Y sin anuncio, lo de siempre: el registro manda sólo el código.
+    navegador('https://rendi.finance/?utm_source=meta-anuncios&utm_campaign=Promo')
+    anotarOrigen(AHORA)
+    expect(origenParaElRegistro(AHORA)).toEqual({ origen: 'meta-anuncios/promo', origen_visto: '2026-10-19T12:00:00.000Z' })
+  })
+
+  it('el anuncio es del código con el que llegó: manda el primero, con su anuncio o sin ninguno', () => {
+    const n = navegador(ANUNCIO_C2.replace('C2_TradingView', 'C1_Solucion'))
+    anotarOrigen(AHORA)
+    n.win.location = new URL(ANUNCIO_C2)
+    anotarOrigen(AHORA + 864e5)
+    expect(n.guardado().anuncio).toBe('c1_solucion')
+    // Quien llegó por la campaña antes de que se guardara el anuncio no hereda
+    // el de una visita posterior: se sabría la campaña, no el anuncio.
+    const v = navegador(ANUNCIO_C2, { [ORIGEN_KEY]: JSON.stringify(
+      { codigo: 'meta-anuncios/paid/conversion_2026-12', visto: '2026-10-18T12:00:00.000Z' }) })
+    anotarOrigen(AHORA)
+    expect(v.guardado().anuncio).toBe(undefined)
+    expect(origenParaElRegistro(AHORA)).not.toHaveProperty('origen_anuncio')
+  })
+
+  it('un anuncio guardado que no es texto se descarta; el código queda', () => {
+    navegador('https://rendi.finance/', { [ORIGEN_KEY]: JSON.stringify(
+      { codigo: 'x-1019', visto: '2026-10-19T11:00:00.000Z', anuncio: { raro: 1 } }) })
+    expect(origenParaElRegistro(AHORA)).toEqual({ origen: 'x-1019', origen_visto: '2026-10-19T11:00:00.000Z' })
+  })
+})
+
 // Las mismas visitas que recorre backend/tests/test_origen_registros.py desde
 // el registro hasta el canal del panel: acá, de la visita al código que viaja.
 describe('sin código en el link: la marca del clic y el sitio de donde venía', () => {
@@ -140,6 +194,7 @@ describe('sin código en el link: la marca del clic y el sitio de donde venía',
     const n = navegador(e.direccion, {}, e.referrer)
     anotarOrigen(AHORA)
     expect(origenParaElRegistro(AHORA)?.origen ?? null).toBe(e.codigo)
+    expect(origenParaElRegistro(AHORA)?.origen_anuncio ?? null).toBe(e.anuncio ?? null)
     // Lo que viaja ya está limpio: el servidor lo guarda tal cual.
     if (e.codigo) expect(normalizarCodigo(e.codigo)).toBe(e.codigo)
     // La marca y los utm se quedan en la dirección (los leen Google y Meta).

@@ -15,7 +15,7 @@
 // Se pide aparte de la carga de /admin, como UsoDeRendi: si este conteo falla,
 // el resto de la página se ve igual.
 
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Link2 } from 'lucide-react'
 import { api } from '../../utils/api'
 import { pctTxt } from '../../utils/format'
@@ -100,13 +100,28 @@ export function VentanaDeOrigenes({ v }) {
               const canal = nombreDe[f.canal]
               const detalle = [f.fuente !== canal ? f.fuente : null, canal].filter(Boolean).join(' · ')
               return (
-                <tr key={f.origen || '—'} className="border-t border-line/60">
-                  <td className="px-1 py-1.5">
-                    <div className="text-ink-0 break-all">{f.origen || <span className="text-ink-3">Sin dato</span>}</div>
-                    {f.origen && detalle && <div className="text-xs text-ink-3">{detalle}</div>}
-                  </td>
-                  <Cuentas f={f} />
-                </tr>
+                <Fragment key={f.origen || '—'}>
+                  <tr className="border-t border-line/60">
+                    <td className="px-1 py-1.5">
+                      <div className="text-ink-0 break-all">{f.origen || <span className="text-ink-3">Sin dato</span>}</div>
+                      {f.origen && detalle && <div className="text-xs text-ink-3">{detalle}</div>}
+                    </td>
+                    <Cuentas f={f} />
+                  </tr>
+                  {/* Cada anuncio de esa campaña (utm_content), debajo: el
+                      código de arriba es la suma de estas filas. */}
+                  {(f.anuncios || []).map(a => (
+                    <tr key={a.anuncio || '—'} data-anuncio={a.anuncio || ''}>
+                      <td className="pl-5 pr-1 py-1">
+                        <span className="text-xs text-ink-3">Anuncio </span>
+                        {a.anuncio
+                          ? <span className="text-ink-1 break-all">{a.anuncio}</span>
+                          : <span className="text-ink-3">sin anotar</span>}
+                      </td>
+                      <Cuentas f={a} />
+                    </tr>
+                  ))}
+                </Fragment>
               )
             })}
           </Tabla>
@@ -117,7 +132,10 @@ export function VentanaDeOrigenes({ v }) {
           Cómo se sabe: si el link trae código, cuenta el código (<span className="text-ink-1">rendi.finance/?d=x-20261019</span>). Si no trae, Rendi mira la marca que Facebook, Instagram, X y Google le agregan al link, o el sitio de donde venía la persona; de un sitio que no conoce no guarda el nombre (figura como <span className="text-ink-1">sitio/otro</span>). Si la misma persona entra varias veces, cuenta el primer link con código y, si no hubo ninguno, lo primero que se reconoció (vence a los 30 días).
         </p>
         <p>
-          Para separar los anuncios de Meta del resto, el link del anuncio tiene que llevar el código. En el Administrador de anuncios → Seguimiento → Parámetros de URL: <span className="text-ink-1 break-all">{'utm_source=meta-anuncios&utm_campaign={{campaign.name}}'}</span>
+          Para separar los anuncios de Meta del resto, el link del anuncio tiene que llevar el código. En el Administrador de anuncios → Seguimiento → Parámetros de URL: <span className="text-ink-1 break-all">{'utm_source=meta-anuncios&utm_medium=paid&utm_campaign={{campaign.name}}&utm_content={{ad.name}}'}</span>
+        </p>
+        <p>
+          Qué anuncio: con <span className="text-ink-1">utm_content</span> en el link, debajo de cada campaña sale cada anuncio, con sus propias cuentas. «Sin anotar»: se registró antes de que Rendi guardara el anuncio (diciembre 2026), o su link no traía <span className="text-ink-1">utm_content</span>. Cuenta el anuncio del primer link con código, el mismo que decide la campaña.
         </p>
         <p>
           «Sin dato»: escribió la dirección, usó un link guardado, o la app (a veces Instagram, Facebook o X) abrió el link sin decir de dónde venía. Las cuentas de antes de que Rendi reconociera el sitio solo, si no traían código, también quedan acá.
