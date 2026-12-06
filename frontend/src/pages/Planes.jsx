@@ -34,7 +34,7 @@ import {
   FREE_FEATURES, PLUS_FEATURES, PRO_FEATURES,
   TRIAL_TOTAL_DAYS, TRIAL_PRO_DAYS, TRIAL_PLUS_DAYS,
 } from '../data/planCatalog'
-import { alTerminar, conservaElFree } from '../data/prueba'
+import { OFERTA, alTerminar, conservaElFree } from '../data/prueba'
 import {
   TrialCta, TrialFinePrint, ProUpsellCta, ProUpsellFinePrint,
 } from '../components/plan/TrialCta'
@@ -328,7 +328,7 @@ export default function Planes({ embedded = false }) {
         <>
           <PageMeta
             title={`Planes y precios — Rendi | Plus desde ARS ${fmtArs(PLUS_PRICE_ARS_MONTHLY)}/mes`}
-            description={`Probá Rendi ${TRIAL_TOTAL_DAYS} días gratis, sin tarjeta. Plus: multi-broker y métricas de riesgo. Pro: chat libre con Mervall-E AI. Precio fijo en pesos.`}
+            description={`Probá Rendi ${OFERTA}. Plus: multi-broker y métricas de riesgo. Pro: chat libre con Mervall-E AI. Precio fijo en pesos.`}
             canonical="/planes"
           />
           <PageHeader

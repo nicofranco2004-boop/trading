@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Sparkles, ArrowRight, Eye, EyeOff } from 'lucide-react'
+import { Sparkles, ArrowRight, Eye, EyeOff, Check } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { enableDemoMode } from '../utils/demo'
 import { track } from '../utils/track'
@@ -11,6 +11,9 @@ import RendiLogo from '../components/RendiLogo'
 import PageMeta from '../components/PageMeta'
 import { pedirAlServidor } from '../utils/api'
 import AceptarLegales, { LEGALES_SIN_ACEPTAR } from '../components/AceptarLegales'
+import PanelDelRegistro from '../components/PanelDelRegistro'
+import { GARANTIAS } from '../data/propuesta'
+import { OFERTA } from '../data/prueba'
 
 export default function Login() {
   const [searchParams] = useSearchParams()
@@ -253,34 +256,55 @@ export default function Login() {
 
   const inputClass = 'w-full bg-bg-2 border border-line rounded-lg px-3 py-2 text-sm text-ink-0 placeholder-ink-3 focus:outline-none focus:border-rendi-accent focus:ring-2 focus:ring-rendi-accent/20 transition-colors'
 
+  // «Registrarse» lleva al lado (compu) o arriba (celular) el panel con qué es
+  // Rendi y la oferta: es adonde manda el botón «Registrarte» de los anuncios.
+  // «Iniciar sesión» queda como estaba: quien entra ya sabe qué es.
+  const registro = mode === 'register'
+
+  // El demo: la misma acción desde los dos lugares donde aparece su botón.
+  const abrirDemo = () => {
+    track('demo_mode_started')
+    enableDemoMode()
+    // Forzar reload para que AuthContext detecte el flag y monte el demo user
+    window.location.href = '/'
+  }
+
   return (
-    <div className="min-h-screen bg-bg-0 flex items-center justify-center px-4">
+    <div className={`min-h-screen bg-bg-0 flex items-center justify-center px-4 ${registro ? 'pt-3 pb-6 lg:py-10' : ''}`}>
       <PageMeta
-        title="Iniciar sesión — Rendi"
-        description="Accedé a tu cuenta de Rendi para ver tu portfolio multi-broker."
+        title={registro ? 'Crear cuenta — Rendi' : 'Iniciar sesión — Rendi'}
+        description={registro
+          ? `Creá tu cuenta y probá Rendi ${OFERTA}: toda tu cartera de Cocos, IOL, Balanz y Binance en dólares MEP.`
+          : 'Accedé a tu cuenta de Rendi para ver tu portfolio multi-broker.'}
         canonical="/login"
         noindex={true}
       />
-      <div className="w-full max-w-sm">
-        <div className="flex items-center justify-center gap-3 mb-8">
-          <RendiLogo size={36} />
-          <span className="text-2xl font-bold text-ink-0 dark:text-white tracking-tight">rendi</span>
-        </div>
+      <div className={registro
+        ? 'w-full max-w-sm lg:max-w-[1040px] lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-16 lg:items-center'
+        : 'w-full max-w-sm'}>
+      {registro && <PanelDelRegistro />}
+      <div className="w-full">
+        {/* En «Registrarse» el logo va en el panel. */}
+        {!registro && (
+          <div className="flex items-center justify-center gap-3 mb-8">
+            <RendiLogo size={36} />
+            <span className="text-2xl font-bold text-ink-0 dark:text-white tracking-tight">rendi</span>
+          </div>
+        )}
 
-        {/* Demo mode CTA — entry point para probar sin cuenta */}
-        <button
-          onClick={() => {
-            track('demo_mode_started')
-            enableDemoMode()
-            // Forzar reload para que AuthContext detecte el flag y monte el demo user
-            window.location.href = '/'
-          }}
-          className="w-full mb-4 inline-flex items-center justify-center gap-2 bg-data-violet/10 hover:bg-data-violet/15 text-data-violet border border-data-violet/30 rounded-lg py-2.5 text-sm transition-colors"
-        >
-          <Sparkles size={14} strokeWidth={1.75} />
-          Probar sin cuenta · Modo demo
-          <ArrowRight size={13} strokeWidth={1.75} />
-        </button>
+        {/* Demo mode CTA — entry point para probar sin cuenta. En «Registrarse»
+            baja debajo del formulario: lo primero que ve quien llega a crear la
+            cuenta es el formulario, no una salida al demo. */}
+        {!registro && (
+          <button
+            onClick={abrirDemo}
+            className="w-full mb-4 inline-flex items-center justify-center gap-2 bg-data-violet/10 hover:bg-data-violet/15 text-data-violet border border-data-violet/30 rounded-lg py-2.5 text-sm transition-colors"
+          >
+            <Sparkles size={14} strokeWidth={1.75} />
+            Probar sin cuenta · Modo demo
+            <ArrowRight size={13} strokeWidth={1.75} />
+          </button>
+        )}
 
         <div className="bg-bg-2/60 border border-line/50 rounded-2xl p-6">
           <div className="flex mb-6 bg-bg-2 dark:bg-bg-1/60 rounded-lg p-1">
@@ -478,6 +502,27 @@ export default function Login() {
             </button>
           </form>
         </div>
+
+        {registro && (
+          <>
+            {/* Lo que tranquiliza, pegado al botón: las mismas frases que la portada. */}
+            <ul className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1.5 text-[12.5px] text-ink-2" aria-label="Antes de crear la cuenta">
+              {GARANTIAS.map(t => (
+                <li key={t} className="inline-flex items-center gap-1.5">
+                  <Check size={13} strokeWidth={2.4} className="shrink-0 text-rendi-pos" aria-hidden="true" />{t}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-4 text-center text-[13px] text-ink-2">
+              ¿Preferís mirar primero?{' '}
+              <button type="button" onClick={abrirDemo}
+                      className="inline-flex items-center gap-1 text-data-violet hover:text-data-violet/80 font-medium transition-colors">
+                Ver el demo sin registrarte<ArrowRight size={13} strokeWidth={1.75} />
+              </button>
+            </p>
+          </>
+        )}
+      </div>
       </div>
     </div>
   )

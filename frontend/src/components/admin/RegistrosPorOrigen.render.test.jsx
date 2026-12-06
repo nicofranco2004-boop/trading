@@ -71,7 +71,30 @@ describe('el panel de registros por origen', () => {
   })
 
   it('el pie dice cómo marcar los anuncios de Meta, con las llaves tal cual', () => {
-    expect(texto(VENTANA)).toContain('utm_source=meta-anuncios&utm_campaign={{campaign.name}}')
+    expect(texto(VENTANA)).toContain(
+      'utm_source=meta-anuncios&utm_medium=paid&utm_campaign={{campaign.name}}&utm_content={{ad.name}}')
+  })
+
+  it('debajo de una campaña, cada anuncio con sus cuentas; «sin anotar» al final', () => {
+    const conAnuncios = { ...VENTANA, registros: 12, con_dato: 11, origenes: [
+      { ...origen('meta-anuncios/paid/conversion_2026-12', 'meta_anuncios', null, 4, 2, 1),
+        anuncios: [
+          { anuncio: 'c2_tradingview', registros: 2, confirmaron: 1, cargaron: 1 },
+          { anuncio: 'c1_solucion', registros: 1, confirmaron: 1, cargaron: 0 },
+          { anuncio: null, registros: 1, confirmaron: 0, cargaron: 0 },
+        ] },
+      { ...origen('x-20261019', 'x', null, 1, 1, 1), anuncios: [] },
+      ...VENTANA.origenes.slice(2),
+    ] }
+    const t = texto(conAnuncios)
+    expect(t).toContain(
+      'meta-anuncios/paid/conversion_2026-12 Meta (anuncios) 4 2 · 50% 1 · 25%'
+      + ' Anuncio c2_tradingview 2 1 · 50% 1 · 50%'
+      + ' Anuncio c1_solucion 1 1 · 100% 0 · 0%'
+      + ' Anuncio sin anotar 1 0 · 0% 0 · 0%'
+      + ' x-20261019')
+    // Un código sin anuncios no abre nada debajo.
+    expect(t.split('Anuncio ').length - 1).toBe(3)
   })
 
   it('sin registros no dibuja una tabla de ceros', () => {

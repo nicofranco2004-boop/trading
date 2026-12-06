@@ -10,6 +10,14 @@ import { CATALOGO } from './catalogoDelAlmacen'
 // registro y queda escrito en la fila del usuario (`users.origen`). El panel de
 // /admin cuenta los registros por código y por canal (IA, X, Meta, Google…).
 //
+// Qué anuncio: un link de campaña puede traer además `utm_content` (en Meta,
+// `utm_content={{ad.name}}` pone el nombre del anuncio: `C2_TradingView`). Se
+// anota aparte, junto al código y en la misma visita (`anuncio`), y viaja con
+// el registro a `users.origen_anuncio`: así cada campaña sigue siendo una sola
+// fila en /admin, con cada anuncio debajo. Sin `utm_content`, o con `?d=`, no
+// hay anuncio. El anuncio es del código con el que llegó: si manda un código
+// anterior (ver «Reglas»), manda también su anuncio, o ninguno.
+//
 // Si el link no trae código, se anota lo que se pueda reconocer solo:
 //   · la MARCA que la red le agrega al link (`?fbclid=…` en Facebook e
 //     Instagram, `gclid` en los anuncios de Google): `clic/fbclid`;
@@ -72,11 +80,17 @@ export function normalizarCodigo(valor) {
 const AUTOMATICO = /^(sitio|app|clic)\//
 const esAutomatico = codigo => AUTOMATICO.test(codigo || '')
 
-/** El código que trae una dirección (`?d=` o `utm_*`), o null. */
-export function codigoDeLaDireccion(search) {
+/**
+ * Lo que trae el link: `{ codigo, anuncio }`. El código sale de `?d=` o de los
+ * `utm_*`; el anuncio (`utm_content`) sólo acompaña a un código de utm: con
+ * `?d=` (el nuestro) o sin código, null. Una sola lectura para los dos, así
+ * nunca hay un anuncio sin el código con el que vino.
+ */
+function loQueTraeElLink(search) {
   let params
-  try { params = new URLSearchParams(search || '') } catch { return null }
+  try { params = new URLSearchParams(search || '') } catch { return { codigo: null, anuncio: null } }
   let codigo = normalizarCodigo(params.get('d'))
+  let anuncio = null
   if (!codigo) {
     const fuente = normalizarCodigo(params.get('utm_source'))
     const campana = normalizarCodigo(params.get('utm_campaign'))
@@ -84,9 +98,23 @@ export function codigoDeLaDireccion(search) {
     if (fuente || campana) {
       const medio = normalizarCodigo(params.get('utm_medium'))
       codigo = normalizarCodigo([fuente, medio, campana].filter(Boolean).join('/'))
+      // La misma limpieza: sin arroba (una herramienta de mails mete ahí la
+      // dirección de cada uno), minúsculas, hasta 60.
+      anuncio = normalizarCodigo(params.get('utm_content'))
     }
   }
-  return codigo && esAutomatico(codigo) ? codigo.replace('/', '-') : codigo
+  if (codigo && esAutomatico(codigo)) codigo = codigo.replace('/', '-')
+  return { codigo, anuncio: codigo ? anuncio : null }
+}
+
+/** El código que trae una dirección (`?d=` o `utm_*`), o null. */
+export function codigoDeLaDireccion(search) {
+  return loQueTraeElLink(search).codigo
+}
+
+/** Qué anuncio trae una dirección (`utm_content` junto a un código de utm), o null. */
+export function anuncioDeLaDireccion(search) {
+  return loQueTraeElLink(search).anuncio
 }
 
 // Las marcas que cada red le agrega a sus links, en el orden en que se buscan
@@ -162,7 +190,9 @@ function leerGuardado() {
     const raw = leerDelAlmacen(CATALOGO.origen)
     if (!raw) return null
     const o = JSON.parse(raw)
-    return o && typeof o.codigo === 'string' && typeof o.visto === 'string' ? o : null
+    if (!o || typeof o.codigo !== 'string' || typeof o.visto !== 'string') return null
+    // El anuncio es opcional: uno que no es texto se descarta, el código queda.
+    return typeof o.anuncio === 'string' ? o : { codigo: o.codigo, visto: o.visto }
   } catch {
     return null
   }
@@ -181,9 +211,12 @@ function vencido(o, ahora) {
 export function anotarOrigen(ahora = Date.now()) {
   if (typeof window === 'undefined') return null
   let codigo = null
+  let anuncio = null
   try {
     const referrer = typeof document !== 'undefined' ? document.referrer : ''
     codigo = codigoDeLaVisita(window.location.search, referrer, window.location.hostname)
+    // Sólo hay anuncio si el código salió del link (de un utm): ver loQueTraeElLink.
+    anuncio = anuncioDeLaDireccion(window.location.search)
   } catch { return null }
   if (codigo) {
     try {
@@ -194,7 +227,9 @@ export function anotarOrigen(ahora = Date.now()) {
         // Sin la página donde entró: en un informe público (/i/<llave>) la
         // dirección ES la llave de la cartera del cliente, y quedaba guardada
         // en su navegador sin fecha. Nadie la usaba.
-        guardarEnAlmacen(CATALOGO.origen, JSON.stringify({ codigo, visto: new Date(ahora).toISOString() }))
+        const nuevo = { codigo, visto: new Date(ahora).toISOString() }
+        if (anuncio) nuevo.anuncio = anuncio
+        guardarEnAlmacen(CATALOGO.origen, JSON.stringify(nuevo))
       }
     } catch { /* sin almacenamiento: no se puede anotar, la página sigue */ }
   }
@@ -216,7 +251,7 @@ function sacarCodigoDeLaDireccion() {
 export function origenParaElRegistro(ahora = Date.now()) {
   const o = leerGuardado()
   if (!o || vencido(o, ahora)) return null
-  return { origen: o.codigo, origen_visto: o.visto }
+  return { origen: o.codigo, origen_visto: o.visto, ...(o.anuncio ? { origen_anuncio: o.anuncio } : {}) }
 }
 
 /** Ya se registró con este origen: se borra para que una segunda cuenta en el mismo navegador no lo herede. */

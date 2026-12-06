@@ -150,7 +150,7 @@ class OrigenDeLosRegistros(unittest.TestCase):
             fila = self._fila(panel[clave], self.codigo)
             self.assertEqual(fila, {"origen": self.codigo, "registros": 2,
                                     "confirmaron": 1, "cargaron": 1,
-                                    "canal": "x", "fuente": None}, clave)
+                                    "canal": "x", "fuente": None, "anuncios": []}, clave)
             self.assertIsNotNone(self._fila(panel[clave], None),
                                  f"{clave}: falta la fila de los que vinieron sin dato")
             self.assertGreaterEqual(panel[clave]["registros"], 3)
@@ -178,7 +178,9 @@ class OrigenDeLosRegistros(unittest.TestCase):
             for c in v["canales"]:
                 self.assertEqual(set(c), {"canal", "nombre", "explica", "registros", "confirmaron", "cargaron"})
             for f in v["origenes"]:
-                self.assertEqual(set(f), {"origen", "registros", "confirmaron", "cargaron", "canal", "fuente"})
+                self.assertEqual(set(f), {"origen", "registros", "confirmaron", "cargaron", "canal", "fuente", "anuncios"})
+                for a in f["anuncios"]:
+                    self.assertEqual(set(a), {"anuncio", "registros", "confirmaron", "cargaron"})
 
     # ── 1b. cada visita de prueba termina en su canal ───────────────────────
 
@@ -191,10 +193,13 @@ class OrigenDeLosRegistros(unittest.TestCase):
         visto = (datetime.utcnow() - timedelta(minutes=5)).isoformat(timespec="milliseconds") + "Z"
         for i, e in enumerate(ESCENARIOS):
             extra = {"origen": e["codigo"], "origen_visto": visto} if e["codigo"] else {}
+            if e.get("anuncio"):
+                extra["origen_anuncio"] = e["anuncio"]
             u = self._registrar(self._email(f"visita{i}"), **extra)
             # El servidor guarda el código tal como lo mandó el navegador, salvo
             # el nombre de un sitio o una app que no conoce («otro»).
             self.assertEqual(u["origen"], e.get("guardado", e["codigo"]), e["caso"])
+            self.assertEqual(u["origen_anuncio"], e.get("anuncio"), e["caso"])
         despues = self._panel()
         esperado = Counter(e["canal"] for e in ESCENARIOS)
         for clave in ("7d", "30d"):
@@ -210,6 +215,8 @@ class OrigenDeLosRegistros(unittest.TestCase):
             self.assertEqual(fila["canal"], e["canal"], e["caso"])
             if "fuente" in e:
                 self.assertEqual(fila["fuente"], e["fuente"], e["caso"])
+            if e.get("anuncio"):
+                self.assertIn(e["anuncio"], [a["anuncio"] for a in fila["anuncios"]], e["caso"])
 
     # ── 2. la ventana de días ───────────────────────────────────────────────
 
@@ -265,6 +272,64 @@ class OrigenDeLosRegistros(unittest.TestCase):
             self.assertIn(u["origen"], (None, "x" * 60), (origen, u["origen"]))
             # Una fecha del futuro no fecha el clic.
             self.assertIsNone(u["origen_visto_at"])
+
+    # ── 3b. qué anuncio ─────────────────────────────────────────────────────
+
+    def test_cada_anuncio_debajo_de_su_campana_y_la_campana_es_la_suma(self):
+        """Los anuncios de una campaña de Meta (`utm_content={{ad.name}}`): la
+        campaña sigue siendo UNA fila, con cada anuncio debajo y sus tres
+        cuentas; los que se registraron sin anuncio (antes de que se guardara)
+        van como «sin anotar», al final."""
+        campana = f"meta-anuncios/paid/conversion_2026-12-{self.tag}"
+        c2a = self._email("c2a")
+        self._registrar(c2a, origen=campana, origen_anuncio="c2_tradingview")
+        self._confirmar(c2a)
+        self._cargar_cartera()
+        self._registrar(self._email("c2b"), origen=campana, origen_anuncio="c2_tradingview")
+        c1 = self._email("c1")
+        self._registrar(c1, origen=campana, origen_anuncio="c1_solucion")
+        self._confirmar(c1)
+        self.client.cookies.clear()
+        viejo = self._registrar(self._email("antes"), origen=campana)
+        self.assertIsNone(viejo["origen_anuncio"])
+
+        for clave in ("7d", "30d"):
+            fila = self._fila(self._panel()[clave], campana)
+            self.assertEqual((fila["registros"], fila["confirmaron"], fila["cargaron"]), (4, 2, 1), clave)
+            self.assertEqual(fila["canal"], "meta_anuncios")
+            self.assertEqual(fila["anuncios"], [
+                {"anuncio": "c2_tradingview", "registros": 2, "confirmaron": 1, "cargaron": 1},
+                {"anuncio": "c1_solucion", "registros": 1, "confirmaron": 1, "cargaron": 0},
+                {"anuncio": None, "registros": 1, "confirmaron": 0, "cargaron": 0},
+            ], clave)
+            # La campaña es la suma de sus anuncios, columna por columna.
+            for k in ("registros", "confirmaron", "cargaron"):
+                self.assertEqual(fila[k], sum(a[k] for a in fila["anuncios"]), (clave, k))
+
+    def test_el_anuncio_solo_se_guarda_junto_a_un_codigo_del_link(self):
+        """Lo manda así el navegador (origen.js); acá, para cualquier pedido:
+        sin código, o con uno que reconoció el navegador solo, no hay campaña
+        de la que el anuncio sea parte. Y se limpia con la regla del código."""
+        for i, (origen, anuncio, queda) in enumerate([
+            (self.codigo, "C2_TradingView", "c2_tradingview"),
+            (self.codigo, "  Botón Azul ", "botn-azul"),
+            (None, "c2_tradingview", None),
+            ("sitio/l.instagram.com/fbclid", "c2_tradingview", None),
+            ("clic/fbclid", "c2_tradingview", None),
+            (self.codigo, "ana@x.com", None),
+            (self.codigo, "", None),
+        ]):
+            extra = {"origen_anuncio": anuncio}
+            if origen:
+                extra["origen"] = origen
+            u = self._registrar(self._email(f"anuncio{i}"), **extra)
+            self.assertEqual(u["origen_anuncio"], queda, (origen, anuncio))
+
+    def test_basura_en_el_anuncio_no_da_422_ni_le_saca_el_origen(self):
+        for i, anuncio in enumerate([12345, {"a": 1}, ["x"], "y" * 5000, "¡¡¡"]):
+            u = self._registrar(self._email(f"anunciobasura{i}"), origen=self.codigo, origen_anuncio=anuncio)
+            self.assertEqual(u["origen"], self.codigo, anuncio)
+            self.assertIn(u["origen_anuncio"], (None, "y" * 60), anuncio)
 
     # ── 4. quién entra en la cuenta ─────────────────────────────────────────
 

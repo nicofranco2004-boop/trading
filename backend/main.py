@@ -4280,6 +4280,13 @@ def init_db():
             conn.execute("ALTER TABLE users ADD COLUMN origen TEXT")
         if user_cols_after and 'origen_visto_at' not in user_cols_after:
             conn.execute("ALTER TABLE users ADD COLUMN origen_visto_at TEXT")
+        # Qué anuncio de la campaña lo trajo: el `utm_content` del link (Meta pone
+        # el nombre del anuncio con `{{ad.name}}`), sólo junto con un código del
+        # link (canal_de_origen.anuncio_para_guardar). NULL = el link no lo traía,
+        # o una cuenta de antes de diciembre 2026. Lo escribe /api/auth/register;
+        # el panel de /admin lo muestra debajo de su código.
+        if user_cols_after and 'origen_anuncio' not in user_cols_after:
+            conn.execute("ALTER TABLE users ADD COLUMN origen_anuncio TEXT")
         # Primera vez que abrió Rendi desde el ícono del inicio de un CELULAR
         # (no la compu). La escribe POST /api/primeros-pasos/instalada; la lee la
         # lista de primeros pasos. Columna propia y no `uso_diario`: aquello se
@@ -5475,6 +5482,9 @@ class RegisterIn(BaseModel):
     # una cuenta por un dato de medición sería medir al revés.
     origen: Optional[Any] = None
     origen_visto: Optional[Any] = None
+    # Qué anuncio (`utm_content` del link de la campaña). Opcional y con la
+    # misma limpieza que `origen`: nunca rechaza un registro.
+    origen_anuncio: Optional[Any] = None
     # La casilla «Acepto los Términos y Condiciones y la Política de Privacidad».
     # Sin ella el alta se rechaza (ver `_exigir_legales`). Default False y no
     # obligatorio en el modelo a propósito: así quien no la manda recibe el
@@ -5493,6 +5503,11 @@ class RegisterIn(BaseModel):
     @classmethod
     def origen_visto_limpio(cls, v):
         return _normalizar_origen_visto(v)
+
+    @field_validator('origen_anuncio', mode='before')
+    @classmethod
+    def origen_anuncio_limpio(cls, v):
+        return _normalizar_origen(v)
 
 
 _ORIGEN_LARGO_MAX = 60
@@ -5898,6 +5913,17 @@ def register(data: RegisterIn, request: Request, response: Response,
                         )
                 except Exception as ex:
                     log.error("No se pudo anotar el origen del registro uid=%s: %s", uid, ex)
+
+            # Qué anuncio lo trajo, en su propio punto de guardado: si falla (una
+            # base sin la columna todavía), el origen de arriba queda anotado.
+            from canal_de_origen import anuncio_para_guardar
+            anuncio = anuncio_para_guardar(data.origen, data.origen_anuncio)
+            if anuncio:
+                try:
+                    with _si_falla_se_deshace_solo_esto(conn, "anotar_anuncio"):
+                        conn.execute("UPDATE users SET origen_anuncio=? WHERE id=?", (anuncio, uid))
+                except Exception as ex:
+                    log.error("No se pudo anotar el anuncio del registro uid=%s: %s", uid, ex)
 
             # SOLO el admin hereda los datos legacy con user_id=0 (datos iniciales del owner).
             # Esto cierra el agujero: si la DB tiene datos huérfanos, solo el dueño los puede absorber.
@@ -32957,11 +32983,17 @@ def _registros_por_origen(conn, desde, hasta) -> dict:
     confirmó el mail también vino por ese post, y ver cuántos se caen ahí es
     parte de lo que se mide. Afuera: admins, cuentas internas o de prueba
     (`_SQL_CUENTA_DE_AFUERA`) y los clientes que crea un asesor (no se
-    registraron: los dio de alta otro)."""
+    registraron: los dio de alta otro).
+
+    Cada código trae `anuncios`: las mismas tres cuentas por anuncio de la
+    campaña (`users.origen_anuncio`, el `utm_content` del link), con los que no
+    lo tienen como `anuncio: None`. Vacío si ninguno de ese código lo tiene. El
+    código es la suma de sus anuncios: sale de la misma consulta, no de otra."""
     from canal_de_origen import CANALES, canal_del_origen
     ini, fin = _rango_utc(desde, hasta)
     filas = conn.execute(
         f"""SELECT COALESCE(u.origen, '') AS origen,
+                  COALESCE(u.origen_anuncio, '') AS anuncio,
                   COUNT(*) AS registros,
                   SUM(CASE WHEN u.email_verified=1 THEN 1 ELSE 0 END) AS confirmaron,
                   SUM(CASE WHEN {_SQL_CARGO_CARTERA} THEN 1 ELSE 0 END) AS cargaron
@@ -32969,19 +33001,30 @@ def _registros_por_origen(conn, desde, hasta) -> dict:
             WHERE u.created_at >= ? AND u.created_at < ?
               AND u.managed_by IS NULL
               AND {_SQL_CUENTA_DE_AFUERA}
-            GROUP BY COALESCE(u.origen, '')""",
+            GROUP BY COALESCE(u.origen, ''), COALESCE(u.origen_anuncio, '')""",
         (ini, fin),
     ).fetchall()
     cuentas = ("registros", "confirmaron", "cargaron")
     por_canal = {c: dict.fromkeys(cuentas, 0) for c, _, _ in CANALES}
-    salida = []
+    por_codigo = {}
     for r in filas:
-        f = {"origen": r["origen"] or None}
-        f.update({k: int(r[k] or 0) for k in cuentas})
-        f["canal"], f["fuente"] = canal_del_origen(f["origen"])
+        codigo = r["origen"] or None
+        n = {k: int(r[k] or 0) for k in cuentas}
+        f = por_codigo.get(codigo)
+        if f is None:
+            f = por_codigo[codigo] = {"origen": codigo, **dict.fromkeys(cuentas, 0), "anuncios": []}
+            f["canal"], f["fuente"] = canal_del_origen(codigo)
         for k in cuentas:
-            por_canal[f["canal"]][k] += f[k]
-        salida.append(f)
+            f[k] += n[k]
+            por_canal[f["canal"]][k] += n[k]
+        f["anuncios"].append({"anuncio": r["anuncio"] or None, **n})
+    salida = list(por_codigo.values())
+    for f in salida:
+        if all(a["anuncio"] is None for a in f["anuncios"]):
+            f["anuncios"] = []      # ninguno de ese código lo tiene: nada que abrir
+        else:
+            # Más registros arriba; los que no lo tienen («sin anotar»), al final.
+            f["anuncios"].sort(key=lambda a: (a["anuncio"] is None, -a["registros"], a["anuncio"] or ""))
     # Los que tienen origen primero (más registros arriba); "sin dato" al final.
     salida.sort(key=lambda f: (f["origen"] is None, -f["registros"], f["origen"] or ""))
     registros = sum(f["registros"] for f in salida)
