@@ -267,8 +267,11 @@ PENDIENTES = {
     "billing/trial.py": 1,
     "home/market.py": 1,            # cripto: velas diarias en días UTC
     # main.py: 1 cripto (`hoy_utc` de la cartera de hoy) + 4 nombres de CSV
-    # + diagnóstico admin de Reportes + benchmarks y detalle mensual del chat
-    "main.py": 8,
+    # + diagnóstico admin de Reportes + benchmarks del chat.
+    # Bajó de 8 a 7 el 06/12/2026: el detalle mensual del chat (`get_monthly_detail`)
+    # cuenta sus meses con `hoy_art_date()`. Con `date.today()` ninguna prueba podía
+    # fijar su día y la del pase en el detalle mensual iba a fallar sola el 1/3/2027.
+    "main.py": 7,
     # (a) deuda de las tandas 2 y 3
     "ai/builders/dashboard_top_holdings.py": 1,
     "ai/builders/goal.py": 1,

@@ -152,8 +152,11 @@ class TestB11MonthlyWindow(unittest.TestCase):
             "INSERT INTO users (email, password_hash, approved) VALUES (?,?,1)",
             (f"b11-{id(self)}@rendi.test", "x"))
         self.uid = cur.lastrowid
-        from datetime import date
-        t = date.today()
+        # El mes de hoy con el MISMO reloj que la herramienta (el calendario de
+        # Rendi): con `date.today()` (el de la máquina), en una máquina en UTC el
+        # último día del mes a la noche serían meses distintos.
+        from fechas import hoy_art_date
+        t = hoy_art_date()
         py, pm = (t.year, t.month - 1) if t.month > 1 else (t.year - 1, 12)
         # 8 brokers × mes actual (>6 filas: el LIMIT viejo con months=1 cortaba acá)
         for i in range(8):

@@ -6378,7 +6378,17 @@ class LoQueVeLaIA(_Deshacer):
 
     def test_el_chat_ve_el_pase_en_el_detalle_mensual(self):
         """H4. `get_monthly_detail` devolvía las filas por broker sin decir que en ese mes
-        hubo un pase: la IA leía «retiraste US$ V de Cocos» y «Cocos ganó V − C»."""
+        hubo un pase: la IA leía «retiraste US$ V de Cocos» y «Cocos ganó V − C».
+
+        UN solo reloj: los datos son de 2025 y la herramienta trae los últimos 24 meses
+        contados desde hoy, así que hoy es el del calendario de la app
+        (`fechas.ahora_art`), fijo en el día en que se escribió la prueba. Con el día
+        de verdad, marzo de 2025 salía de la ventana el 1/3/2027 y la prueba fallaba
+        sola."""
+        with mock.patch("fechas.ahora_art", lambda: datetime(2026, 11, 24, 12, 0)):
+            self._detalle_mensual_con_pase()
+
+    def _detalle_mensual_con_pase(self):
         self._historia()
         p = self._fabricar_pase("NVDA", "Cocos", "Balanz", FECHA_PASE, PRECIO_PASE, gasto=5000)
         r = main._execute_ai_tool_inner("get_monthly_detail", {"months": 24}, self.uid)

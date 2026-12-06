@@ -42455,8 +42455,14 @@ def _execute_ai_tool_inner(name: str, input_data: dict, uid: int, request_id=Non
         # `LIMIT months*6` truncaba a usuarios con >6 brokers (perdían los
         # meses viejos en silencio) y sobraba para los de 1. Cutoff por
         # (year, month) de los N meses más recientes.
-        from datetime import date as _date
-        _today = _date.today()
+        # ⚠️ El mes de HOY es el del calendario de Rendi (`fechas`), no el de la
+        # máquina: `date.today()` en Railway es UTC, y el último día del mes de
+        # 21:00 a 23:59 de acá ya daba el mes siguiente. Y es el reloj que una
+        # prueba puede fijar (`fechas.ahora_art`): con `date.today()` la prueba
+        # del pase en el detalle mensual (datos de 2025, 24 meses) iba a empezar
+        # a fallar sola el 1/3/2027.
+        from fechas import hoy_art_date
+        _today = hoy_art_date()
         _cut_y, _cut_m = _today.year, _today.month
         for _ in range(months - 1):
             _cut_m -= 1
