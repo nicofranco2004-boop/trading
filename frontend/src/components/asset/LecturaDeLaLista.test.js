@@ -23,7 +23,7 @@
 //   · cerrar el panel con el mouse encima corta la vista previa.
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { createElement as h } from 'react'
-import { instalarNavegadorMinimo, montar, texto, clic, puntero } from '../../testing/navegadorMinimo'
+import { instalarNavegadorMinimo, montar, texto, clic, puntero, enActo } from '../../testing/navegadorMinimo'
 import { tarjetas, tarjetaBandas, veredictoRsi, fmtAdx, tarjetaFuerza, fmtVolumen } from '../../utils/tecnico'
 import { lecturasDeLaLista, verConPrevia, diaDeLaLectura } from '../../utils/lecturaDeLaLista'
 import { abrirIndicadores, botonIndicadores, panelAbierto } from '../../testing/panelIndicadores'
@@ -156,6 +156,42 @@ describe('el panel «Indicadores»: tarjetas, cerrado de entrada', () => {
     // Otra visita: cerrado otra vez.
     await montado.desmontar()
     await dibujar({ abrir: false })
+    expect(panelAbierto(montado.contenedor)).toBe(false)
+  })
+
+  // Nico, 08/12: «clickeando en el gráfico cuando está abierto el menú de
+  // indicadores, se debería cerrar». El toque de verdad (pointerdown, repartido
+  // como en Chrome por testing/navegadorMinimo.js), no un clic armado.
+  const elGrafico = () => nodos(n => attr(n, 'role') === 'img' && (attr(n, 'aria-label') || '').startsWith('Precio con su promedio'))[0]
+  for (const pointerType of ['mouse', 'touch']) {
+    it(`tocar el gráfico lo cierra (${pointerType === 'mouse' ? 'mouse' : 'dedo'})`, async () => {
+      await dibujar()
+      expect(panelAbierto(montado.contenedor)).toBe(true)
+      await puntero('pointerdown', elGrafico(), { pointerType, clientX: 500, clientY: 120 })
+      await puntero('pointerup', elGrafico(), { pointerType, clientX: 500, clientY: 120 })
+      await asentar()
+      expect(panelAbierto(montado.contenedor)).toBe(false)
+      expect(boton('s200')).toBeNull()
+    })
+  }
+
+  it('tocar adentro del panel (una tarjeta, el pie) no lo cierra; Esc sí', async () => {
+    await dibujar()
+    await puntero('pointerdown', fila('s50'), { pointerType: 'mouse' })
+    await asentar()
+    expect(panelAbierto(montado.contenedor)).toBe(true)
+    await puntero('pointerdown', boton('fabrica'), { pointerType: 'mouse' })
+    await asentar()
+    expect(panelAbierto(montado.contenedor)).toBe(true)
+    await enActo(() => { window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' })) })
+    await asentar()
+    expect(panelAbierto(montado.contenedor)).toBe(false)
+  })
+
+  it('cerrado, tocar el gráfico no lo abre', async () => {
+    await dibujar({ abrir: false })
+    await puntero('pointerdown', elGrafico(), { pointerType: 'mouse', clientX: 500, clientY: 120 })
+    await asentar()
     expect(panelAbierto(montado.contenedor)).toBe(false)
   })
 

@@ -7,7 +7,7 @@
 // pasaba a veces sí y a veces no).
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach, beforeEach } from 'vitest'
 import { createElement as h } from 'react'
-import { instalarNavegadorMinimo, montar, clic, enActo } from '../../testing/navegadorMinimo'
+import { instalarNavegadorMinimo, montar, clic, enActo, texto, medidas } from '../../testing/navegadorMinimo'
 
 const DIARIOS = (() => {
   const out = []
@@ -55,10 +55,10 @@ vi.mock('../../utils/api', () => ({
   EVENTO_CUENTA_CAMBIADA: 'rendi:cuenta-cambiada',
 }))
 
-let LecturaTecnica
+let LecturaTecnica, altoQueEntra, ALTO_MINIMO_GRANDE
 beforeAll(async () => {
   instalarNavegadorMinimo()
-  ;({ default: LecturaTecnica } = await import('./LecturaTecnica'))
+  ;({ default: LecturaTecnica, altoQueEntra, ALTO_MINIMO_GRANDE } = await import('./LecturaTecnica'))
 })
 afterAll(() => { vi.unstubAllGlobals() })
 
@@ -77,6 +77,7 @@ afterEach(async () => {
   if (montado) await montado.desmontar()
   montado = null
   localStorage.clear()
+  medidas()
 })
 
 const props = { asset: 'AAPL', symbolMiniChart: 'AAPL' }
@@ -147,5 +148,103 @@ describe('pantalla completa y el cambio de intervalo', () => {
     expect(alto(cargandoGrafico())).toBe(altoNormal)
     await lleganLasCuatroHoras()
     expect(alto(areaDelGrafico())).toBe(altoNormal)
+  })
+})
+
+// Nico, 08/12: «¿no se puede poner que la pantalla completa muestre únicamente
+// el gráfico, y un botón abajo del todo que diga ver análisis, por si quiere ver
+// lo que detecta Rendi? En TradingView y en la página que te mandé se ve mucho
+// más amplio el gráfico».
+describe('pantalla completa: sólo el gráfico, y «Ver análisis» abajo', () => {
+  // Lo que detecta Rendi (las tarjetas de abajo y la aclaración del final),
+  // adentro de la sección: «La lectura de hoy» va afuera, arriba del marco.
+  const conAnalisis = () => /no es una recomendación para comprar ni vender/.test(texto(seccion()))
+  const verAnalisis = () => boton('ver-analisis')
+
+  it('fuera de pantalla completa, el análisis va abajo del gráfico como siempre, sin botón', async () => {
+    await abrir()
+    expect(conAnalisis()).toBe(true)
+    expect(verAnalisis()).toBeNull()
+  })
+
+  it('en pantalla completa no está; «Ver análisis» lo abre, «Ocultar análisis» lo cierra, y al achicar vuelve', async () => {
+    await abrir()
+    await clic(montado.contenedor, boton('pantalla'))
+    await otraVez()
+    expect(conAnalisis()).toBe(false)
+    expect(texto(verAnalisis())).toBe('Ver análisis')
+    expect(verAnalisis().getAttribute('aria-expanded')).toBe('false')
+
+    await clic(montado.contenedor, verAnalisis())
+    await otraVez()
+    expect(conAnalisis()).toBe(true)
+    expect(texto(verAnalisis())).toBe('Ocultar análisis')
+    expect(verAnalisis().getAttribute('aria-expanded')).toBe('true')
+
+    await clic(montado.contenedor, verAnalisis())
+    await otraVez()
+    expect(conAnalisis()).toBe(false)
+
+    // Abierto y achicando: afuera, como siempre; al volver a agrandar, otra vez sólo el gráfico.
+    await clic(montado.contenedor, verAnalisis())
+    await otraVez()
+    await clic(montado.contenedor, boton('pantalla'))
+    await otraVez()
+    expect(seccion().getAttribute('role')).toBeNull()
+    expect(conAnalisis()).toBe(true)
+    expect(verAnalisis()).toBeNull()
+    await clic(montado.contenedor, boton('pantalla'))
+    await otraVez()
+    expect(conAnalisis()).toBe(false)
+  })
+
+  it('el gráfico se estira hasta que el botón quede contra el borde de abajo, y el gris de 4H mide lo mismo', async () => {
+    // Una pantalla de 800 de alto. La caja del gráfico arranca a 50 y, además
+    // del gráfico, lleva 130 (fechas, ayuda, el botón): con el gráfico en 500
+    // sobran 120 abajo → el gráfico pasa a 620.
+    const area = () => uno(n => n.getAttribute?.('data-area-grafico') === 'grafico' || n.getAttribute?.('data-area-grafico') === 'cargando')
+    const altoDe = (n) => parseFloat(n?.style?.height) || 500
+    medidas((n) => {
+      if (n.nodeName === 'SECTION') return { left: 0, top: 0, width: 1280, height: 800 }
+      if (n.getAttribute?.('data-area-grafico')) return { left: 0, top: 60, width: 1100, height: altoDe(n) }
+      // Con el análisis abierto la caja crece mucho (las tarjetas de abajo).
+      if (clase(n).startsWith('bg-bg-1 border border-line/60 rounded-xl')) {
+        return { left: 0, top: 50, width: 1200, height: altoDe(area()) + 130 + (uno(x => x.getAttribute?.('data-analisis') != null) ? 900 : 0) }
+      }
+      return null
+    })
+    await abrir()
+    await clic(montado.contenedor, boton('pantalla'))
+    await otraVez()
+    expect(areaDelGrafico().style.height).toBe('620px')
+
+    // Abrir el análisis no achica el gráfico (ya no va contra el borde: se baja
+    // hasta el análisis); cerrarlo tampoco lo cambia.
+    await clic(montado.contenedor, boton('ver-analisis'))
+    await otraVez()
+    expect(areaDelGrafico().style.height).toBe('620px')
+    await clic(montado.contenedor, boton('ver-analisis'))
+    await otraVez()
+    expect(areaDelGrafico().style.height).toBe('620px')
+
+    // Pasar a 4H con las velas tardando: el gris, del mismo alto (Nico, 31/10).
+    await elegirCuatroHoras()
+    expect(cargandoGrafico().style.height).toBe('620px')
+    await lleganLasCuatroHoras()
+    expect(areaDelGrafico().style.height).toBe('620px')
+
+    // Al achicar, el alto de siempre (el de la clase), sin el medido.
+    await clic(montado.contenedor, boton('pantalla'))
+    await otraVez()
+    expect(areaDelGrafico().style.height || '').toBe('')
+    expect(alto(areaDelGrafico())).toContain('h-[42vh]')
+  })
+
+  it('altoQueEntra: suma lo que sobra (o resta lo que falta), con un mínimo', () => {
+    expect(altoQueEntra(500, 120)).toBe(620)
+    expect(altoQueEntra(500, -80)).toBe(420)
+    expect(altoQueEntra(300, -500)).toBe(ALTO_MINIMO_GRANDE)   // un celular acostado con todo prendido
+    expect(altoQueEntra(500, 0.4)).toBeNull()                  // ya entra justo: no se toca (no da vueltas)
+    expect(altoQueEntra(0, 100)).toBeNull()                    // todavía no se midió nada
   })
 })

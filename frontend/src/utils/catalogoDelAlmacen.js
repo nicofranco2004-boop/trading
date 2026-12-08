@@ -118,6 +118,7 @@ export const CATALOGO = Object.freeze({
   graficoLeyenda: e({ clave: 'rendi_grafico_leyenda', donde: LOCAL, tipo: PREFERENCIA, porque: 'versiones viejas: la lista de indicadores abierta o plegada. Desde el 08/12 es un panel que arranca cerrado y no se guarda: ya no se lee ni se escribe' }),
   graficoTipo: e({ clave: 'rendi_grafico_tipo', donde: LOCAL, tipo: PREFERENCIA, porque: 'línea o velas' }),
   graficoEscala: e({ clave: 'rendi_grafico_escala', donde: LOCAL, tipo: PREFERENCIA, porque: 'la escala de precios del gráfico: la de siempre o la logarítmica' }),
+  graficoAltos: e({ clave: 'rendi_grafico_altos', donde: LOCAL, tipo: PREFERENCIA, porque: 'el alto que se eligió para cada panel de abajo del gráfico (RSI, ADX, Squeeze), en píxeles' }),
   vistaListaDelGrafico: e({ clave: 'rendi_grafico_lista', donde: LOCAL, tipo: PREFERENCIA,
     porque: 'tu lista al costado del gráfico abierta o cerrada y «Cómo se ve» (agrupar, ordenar, qué columnas): cómo se ve, no qué tiene — las banderas y sus nombres van en la cuenta' }),
   mapaColor: e({ clave: 'rendi_mapa_color', donde: LOCAL, tipo: PREFERENCIA, porque: 'de qué se pintan los cuadritos del mapa de tu cartera' }),

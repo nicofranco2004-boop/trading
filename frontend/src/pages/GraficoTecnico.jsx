@@ -38,6 +38,7 @@ import { ChevronDown, Search, X } from 'lucide-react'
 import LecturaTecnica from '../components/asset/LecturaTecnica'
 import ListaDelGrafico, { BotonDeLaLista, useVistaDeLaLista } from '../components/ListaDelGrafico'
 import { useListaDelGrafico } from '../hooks/useListaDelGrafico'
+import useCerrarAlTocarAfuera from '../hooks/useCerrarAlTocarAfuera'
 import AssetTypeBadge from '../components/AssetTypeBadge'
 import Skeleton from '../components/Skeleton'
 import { useAdvisorContext } from '../contexts/AdvisorContext'
@@ -254,12 +255,8 @@ function Buscador({ activo, recientes, cliente, caja, pie, lista: deLaPagina, on
   }, [vuelta, conClientes])
   useEffect(() => { campo.current?.focus?.() }, [])
 
-  // Tocar afuera cierra.
-  useEffect(() => {
-    const fuera = (e) => { if (!caja.current?.contains?.(e.target)) onCerrar() }
-    document.addEventListener('pointerdown', fuera)
-    return () => document.removeEventListener('pointerdown', fuera)
-  }, [caja, onCerrar])
+  // Tocar afuera cierra (el Esc lo maneja el buscador: `teclaEnElBuscador`).
+  useCerrarAlTocarAfuera(true, caja, onCerrar, { esc: false })
 
   const secciones = useMemo(
     () => opcionesDelBuscador({ consulta, filtro, recientes, cliente, ...datos, clientes }),

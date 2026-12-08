@@ -18,7 +18,8 @@
 // desde «Indicadores» y los menús de Fibonacci y Elliott. Lo que cada uno prende
 // o apaga se guarda en el navegador (`rendi_grafico_capas`, como el tipo de
 // gráfico en `rendi_grafico_tipo` y la escala en `rendi_grafico_escala`);
-// «Volver a lo de fábrica» lo olvida y vuelve a la escala de siempre.
+// «Volver a lo de fábrica» lo olvida, vuelve a la escala de siempre y deja
+// los paneles de abajo (RSI, ADX, Squeeze) de su alto de siempre (ManijaDeAlto.jsx).
 // El tipo de fábrica es VELAS (Nico, 02/11): el que nunca eligió ve velas; el
 // que tocó «Línea» la sigue viendo, porque eso quedó guardado.
 //
@@ -35,6 +36,7 @@
 // compras tuyas) no se esconde: queda gris y, al tocarlo, dice por qué.
 
 import { useEffect, useRef, useState } from 'react'
+import useCerrarAlTocarAfuera from '../../hooks/useCerrarAlTocarAfuera'
 import { Check, ChevronDown, Eye, EyeOff, RotateCcw, X } from 'lucide-react'
 import { borrar as borrarDelAlmacen, guardar as guardarEnAlmacen, leer as leerDelAlmacen } from '../../utils/almacen'
 import { CATALOGO } from '../../utils/catalogoDelAlmacen'
@@ -155,24 +157,16 @@ function BotonConMenu({ b, onAviso }) {
   const [lugar, setLugar] = useState(null)       // null = cerrado; si no, dónde va el menú
   const boton = useRef(null)
   const menu = useRef(null)
+  // Tocar afuera (ni el menú ni su botón) o Esc lo cierra: la pieza compartida.
+  useCerrarAlTocarAfuera(!!lugar, [menu, boton], () => setLugar(null))
   useEffect(() => {
     if (!lugar) return
-    const fuera = (e) => {
-      if (menu.current?.contains?.(e.target) || boton.current?.contains?.(e.target)) return
-      setLugar(null)
-    }
-    const tecla = (e) => { if (e.key === 'Escape') setLugar(null) }
     // Va fijo en la pantalla: si se desliza la página o la fila de botones, se
     // cierra (si no, quedaría flotando lejos de su botón).
     const cerrar = () => setLugar(null)
-    window.addEventListener('pointerdown', fuera)
-    window.addEventListener('keydown', tecla)
     window.addEventListener('scroll', cerrar, true)
     window.addEventListener('resize', cerrar)
-    return () => {
-      window.removeEventListener('pointerdown', fuera); window.removeEventListener('keydown', tecla)
-      window.removeEventListener('scroll', cerrar, true); window.removeEventListener('resize', cerrar)
-    }
+    return () => { window.removeEventListener('scroll', cerrar, true); window.removeEventListener('resize', cerrar) }
   }, [lugar])
   const abrir = () => {
     if (lugar) { setLugar(null); return }
@@ -286,6 +280,11 @@ export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, plega
   const lecturaDe = (i) => (i.sinDatos ? null : lecturas[i.id])
   const conLectura = items.some(lecturaDe)
   const setAbierta = (x) => { if (plegada) setAbiertaIgual(x); else setElegida(x) }
+  // Abierto, tocar el gráfico (o cualquier cosa fuera del botón y del panel) o
+  // Esc lo cierra, como los otros menús (Nico, 08/12). El toque sigue de largo:
+  // el gráfico lo recibe igual.
+  const grupo = useRef(null)
+  useCerrarAlTocarAfuera(abierta, grupo, () => setAbierta(false))
   // Las tarjetas son los indicadores; los AJUSTES del gráfico (`ajuste: true`:
   // «Datos al pasar el mouse») van abajo, como un interruptor. No tienen lectura
   // ni dibujito ni vista previa, y como tarjeta sumaban una 4.ª fila sólo para
@@ -300,7 +299,7 @@ export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, plega
     // se podía elegir el Fibonacci automático ni arrastrar una línea hacia
     // arriba (Nico, 29/10). Y por si la caja vuelve a crecer: los clicks los
     // toma sólo lo que se ve (el botón y el panel), nunca la caja que los envuelve.
-    <div className="w-max max-w-[calc(100%-8px)] text-[11.5px] pointer-events-none" role="group" aria-label="Indicadores">
+    <div ref={grupo} className="w-max max-w-[calc(100%-8px)] text-[11.5px] pointer-events-none" role="group" aria-label="Indicadores">
       <button type="button" onClick={() => setAbierta(!abierta)} aria-expanded={abierta}
         className="pointer-events-auto inline-flex items-center gap-1 min-h-8 sm:min-h-6 px-2 rounded border border-line/60 bg-bg-1/85 text-ink-1 hover:text-ink-0">
         Indicadores <span className="tabular text-ink-2">· {prendidos} de {usables.length}</span>
@@ -404,7 +403,7 @@ export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, plega
               </button>
             ))}
             <button type="button" data-capa="fabrica" onClick={onFabrica} disabled={deFabrica}
-              title={deFabrica ? `El gráfico ya está como al principio: la vista limpia, en ${NOMBRE_DEL_TIPO[TIPO_DE_FABRICA]} y en la escala de siempre` : `Vuelve a la vista limpia y pasa el gráfico a ${NOMBRE_DEL_TIPO[TIPO_DE_FABRICA]}, en la escala de siempre (no logarítmica)`}
+              title={deFabrica ? `El gráfico ya está como al principio: la vista limpia, en ${NOMBRE_DEL_TIPO[TIPO_DE_FABRICA]}, en la escala de siempre y con los paneles de abajo de su alto de siempre` : `Vuelve a la vista limpia y pasa el gráfico a ${NOMBRE_DEL_TIPO[TIPO_DE_FABRICA]}, en la escala de siempre (no logarítmica) y con los paneles de abajo (RSI, ADX, Squeeze) de su alto de siempre`}
               className="ml-auto inline-flex items-center gap-1.5 min-h-9 sm:min-h-7 px-1.5 rounded text-ink-2 enabled:hover:text-ink-0 enabled:hover:bg-bg-2 disabled:opacity-50">
               <RotateCcw size={13} aria-hidden="true" />Volver a lo de fábrica
             </button>

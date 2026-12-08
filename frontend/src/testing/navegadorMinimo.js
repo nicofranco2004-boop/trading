@@ -394,7 +394,14 @@ function repartir(tipo, destino, datos) {
   }
   for (const n of [...subida].reverse()) { if (cortado) break; llamar(n, true) }
   for (const n of subida) { if (cortado) break; llamar(n, false) }
-  if (!cortado) window.dispatchEvent(Object.assign(new Event(tipo), datos))
+  // A la ventana, con el elemento de verdad como `target` (Chrome se lo da así:
+  // quien escucha en `window` «tocar afuera cierra» pregunta QUÉ se tocó). Sin
+  // esto el target era la ventana misma y un toque adentro del menú lo cerraba.
+  if (!cortado) {
+    const alaVentana = Object.assign(new Event(tipo), datos)
+    Object.defineProperty(alaVentana, 'target', { value: destino, configurable: true })
+    window.dispatchEvent(alaVentana)
+  }
   return ev
 }
 
