@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, afterEach, beforeEach } 
 import { CAPAS_DE_FABRICA, CAPAS_TODAS } from './BarraGrafico'
 import { createElement as h } from 'react'
 import { instalarNavegadorMinimo, montar, texto, clic, medidas, enActo } from '../../testing/navegadorMinimo'
+import { abrirIndicadores } from '../../testing/panelIndicadores'
 
 const puntos = Array.from({ length: 300 }, (_, i) => {
   const d = new Date(Date.UTC(2025, 9, 1) + i * 86400000).toISOString().slice(0, 10)
@@ -85,6 +86,9 @@ const el = () => h(LecturaTecnica, props)
 async function dibujar() {
   montado = await montar(el())
   for (let i = 0; i < 4; i++) await montado.redibujar(el())
+  // El panel «Indicadores» arranca cerrado (08/12): se abre como lo haría una persona.
+  await abrirIndicadores(montado.contenedor)
+  for (let i = 0; i < 2; i++) await montado.redibujar(el())
 }
 // Fibonacci y Elliott automáticos viven en el menú de su botón de la barra.
 const MENU = { fib: 'menu-fibonacci', ell: 'menu-elliott' }

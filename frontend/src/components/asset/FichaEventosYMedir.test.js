@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, afterEach, beforeEach } 
 import { CAPAS_TODAS } from './BarraGrafico'
 import { createElement as h } from 'react'
 import { instalarNavegadorMinimo, montar, texto, enActo, medidas, clic, buscarBoton } from '../../testing/navegadorMinimo'
+import { abrirIndicadores } from '../../testing/panelIndicadores'
 import { botonDeLaVista, elegirEnLaVista, opcionesDeLaVista, pasarATodo, periodoElegido } from '../../testing/menuGrafico'
 import { margenDerecho } from '../../utils/tecnico'
 
@@ -79,6 +80,9 @@ async function dibujar(p = {}) {
   montado = await montar(el())
   for (let i = 0; i < 4; i++) await montado.redibujar(el())
   if (conTodo) { await pasarATodo(montado.contenedor); for (let i = 0; i < 2; i++) await montado.redibujar(el()) }
+  // El panel «Indicadores» arranca cerrado (08/12): se abre como lo haría una persona.
+  await abrirIndicadores(montado.contenedor)
+  for (let i = 0; i < 2; i++) await montado.redibujar(el())
 }
 async function redibujar() { for (let i = 0; i < 2; i++) await montado.redibujar(el()) }
 

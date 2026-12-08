@@ -13,6 +13,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach, beforeEach } from 'vitest'
 import { createElement as h } from 'react'
 import { instalarNavegadorMinimo, montar, texto, clic, enActo, medidas } from '../../testing/navegadorMinimo'
+import { abrirIndicadores } from '../../testing/panelIndicadores'
 import { CAPAS_TODAS } from './BarraGrafico'
 
 // Las diarias: los días hábiles del 1/6/2025 al 28/10/2026 (el 29 todavía no
@@ -104,6 +105,9 @@ const props = (extra = {}) => ({ asset: 'AAPL', symbolMiniChart: 'AAPL', ...extr
 async function abrir(extra) {
   montado = await montar(h(LecturaTecnica, props(extra)))
   for (let i = 0; i < 4; i++) await montado.redibujar(h(LecturaTecnica, props(extra)))
+  // El panel «Indicadores» arranca cerrado (08/12): se abre como lo haría una persona.
+  await abrirIndicadores(montado.contenedor)
+  for (let i = 0; i < 2; i++) await montado.redibujar(h(LecturaTecnica, props(extra)))
 }
 async function otraVez(extra) {
   for (let i = 0; i < 3; i++) await montado.redibujar(h(LecturaTecnica, props(extra)))
@@ -151,6 +155,10 @@ describe('velas de 1 hora y de 4 horas', () => {
     expect(enCurso).toHaveLength(1)
     expect(enCurso[0]).toBe(velas()[velas().length - 1])
     expect(enCurso[0].getAttribute('opacity')).toBe('0.55')
+    // Mientras bajan las velas de 1H el gráfico se reemplaza por «cargando»:
+    // el panel «Indicadores» (que no se guarda) vuelve cerrado y se reabre.
+    await abrirIndicadores(montado.contenedor)
+    await otraVez()
     const t = texto(montado.contenedor)
     expect(t).toContain('Cada vela es una hora, en hora de Argentina.')
     expect(t).toMatch(/La última vela está en curso · hace \d+ s\./)

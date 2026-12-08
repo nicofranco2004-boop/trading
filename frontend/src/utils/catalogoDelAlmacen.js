@@ -115,7 +115,7 @@ export const CATALOGO = Object.freeze({
   indiceDolares: e({ clave: 'rendi_insights_bench_usd', donde: LOCAL, tipo: PREFERENCIA, porque: 'contra qué índice se compara en dólares' }),
   indicePesos: e({ clave: 'rendi_insights_bench_ars', donde: LOCAL, tipo: PREFERENCIA, porque: 'contra qué índice se compara en pesos' }),
   graficoCapas: e({ clave: 'rendi_grafico_capas', donde: LOCAL, tipo: PREFERENCIA, porque: 'qué indicadores del gráfico están prendidos' }),
-  graficoLeyenda: e({ clave: 'rendi_grafico_leyenda', donde: LOCAL, tipo: PREFERENCIA, porque: 'la lista de indicadores abierta o plegada' }),
+  graficoLeyenda: e({ clave: 'rendi_grafico_leyenda', donde: LOCAL, tipo: PREFERENCIA, porque: 'versiones viejas: la lista de indicadores abierta o plegada. Desde el 08/12 es un panel que arranca cerrado y no se guarda: ya no se lee ni se escribe' }),
   graficoTipo: e({ clave: 'rendi_grafico_tipo', donde: LOCAL, tipo: PREFERENCIA, porque: 'línea o velas' }),
   graficoEscala: e({ clave: 'rendi_grafico_escala', donde: LOCAL, tipo: PREFERENCIA, porque: 'la escala de precios del gráfico: la de siempre o la logarítmica' }),
   vistaListaDelGrafico: e({ clave: 'rendi_grafico_lista', donde: LOCAL, tipo: PREFERENCIA,

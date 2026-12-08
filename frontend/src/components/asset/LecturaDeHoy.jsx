@@ -25,15 +25,18 @@
 // cierre; lo que abre, abajo de los casilleros, dentro de la misma tarjeta.
 
 import { useId } from 'react'
-import { RSI_CASTIGADO, RSI_ESTIRADO, fmtAdx } from '../../utils/tecnico'
+import { RSI_CASTIGADO, RSI_ESTIRADO, fmtAdx, pct1 } from '../../utils/tecnico'
 import { fraseDeHoy, ladoDelRsi, ultimoCruce } from '../../utils/lecturaDeHoy'
 
 const v = (t) => `rgb(var(--${t}))`
-const TEXTO_TONO = { pos: 'text-rendi-pos', neg: 'text-rendi-neg', neutro: 'text-ink-0' }
-const PUNTO_TONO = { pos: 'bg-rendi-pos', neg: 'bg-rendi-neg', neutro: 'bg-ink-3' }
+// El color del veredicto y de su puntito. También los usa la lista «Indicadores»
+// del gráfico (BarraGrafico.jsx), que dice lo mismo en chiquito.
+export const TEXTO_TONO = { pos: 'text-rendi-pos', neg: 'text-rendi-neg', neutro: 'text-ink-0' }
+export const PUNTO_TONO = { pos: 'bg-rendi-pos', neg: 'bg-rendi-neg', neutro: 'bg-ink-3' }
+// La etiqueta de la lectura en las tarjetas del panel «Indicadores» (BarraGrafico.jsx).
+export const ETIQUETA_TONO = { pos: 'bg-rendi-pos/10', neg: 'bg-rendi-neg/10', neutro: 'bg-ink-3/15' }
 const FONDO_TONO = { pos: 'from-rendi-pos/10', neg: 'from-rendi-neg/10', neutro: 'from-bg-2/60' }
 
-const pct1 = (x) => `${Math.abs(x).toLocaleString('es-AR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%`
 const conSigno = (x) => `${x >= 0 ? '+' : '−'}${pct1(x)}`
 
 // «jueves 29/10» (las fechas del servidor son días, sin hora: se leen en UTC).

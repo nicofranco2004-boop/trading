@@ -7,8 +7,10 @@
 //     tendencia y horizontales, Fibonacci y Elliott (UN botón cada uno, con un
 //     menú: el automático o marcarlo a mano), medir y borrar tus dibujos.
 //   · LeyendaIndicadores, arriba a la izquierda del gráfico: los INDICADORES
-//     (volumen, promedios, RSI, fuerza de la tendencia, balances, lo tuyo), cada
-//     uno con su ojito para mostrarlo u ocultarlo.
+//     (volumen, promedios, RSI, fuerza de la tendencia, balances, lo tuyo). Desde
+//     el 08/12, un botón que abre un panel de tarjetas, como el de Roxom: cada
+//     una con su nombre y su ojito, su dibujito y lo que marca hoy. Diseño propio,
+//     no el de Roxom (Nico, 08/12).
 // Línea o velas van arriba a la derecha, con los otros selectores de la ficha.
 //
 // De fábrica, una VISTA LIMPIA (Nico, 29/10, en lugar del «todo prendido» del
@@ -33,9 +35,12 @@
 // compras tuyas) no se esconde: queda gris y, al tocarlo, dice por qué.
 
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Eye, EyeOff, RotateCcw } from 'lucide-react'
+import { Check, ChevronDown, Eye, EyeOff, RotateCcw, X } from 'lucide-react'
 import { borrar as borrarDelAlmacen, guardar as guardarEnAlmacen, leer as leerDelAlmacen } from '../../utils/almacen'
 import { CATALOGO } from '../../utils/catalogoDelAlmacen'
+import { CON_VISTA_PREVIA } from '../../utils/lecturaDeLaLista'
+// Los colores de la lectura de hoy: los de la franja «La lectura de hoy», no otros.
+import { TEXTO_TONO, ETIQUETA_TONO } from './LecturaDeHoy'
 
 const CLAVE = 'rendi_grafico_capas'
 
@@ -213,50 +218,88 @@ function BotonConMenu({ b, onAviso }) {
   )
 }
 
-const CLAVE_LEYENDA = 'rendi_grafico_leyenda'
-// Lo que la persona eligió la última vez: true (abierta), false (plegada) o
-// null (nunca la tocó).
-function leyendaGuardada() {
-  try {
-    const g = leerDelAlmacen(CATALOGO.graficoLeyenda)
-    if (g === 'abierta' || g === 'cerrada') return g === 'abierta'
-  } catch { /* sin almacenamiento */ }
-  return null
+// Ancho y alto del panel según el gráfico entero (ver `anchoDisponible`). El
+// panel arranca 4 px adentro del borde y abajo del botón «Indicadores».
+const ANCHO_PANEL = 512
+const ARRIBA_DEL_PANEL = 44
+export function medidaDelPanel(ancho, alto) {
+  const m = {}
+  if (ancho > 0) m.width = Math.max(200, Math.min(ANCHO_PANEL, Math.round(ancho) - 8))
+  if (alto > 0) m.maxHeight = Math.max(160, Math.round(alto) - ARRIBA_DEL_PANEL)
+  return m
 }
-// Sin elección guardada, se abre si el GRÁFICO (no la pantalla) es ancho: en uno
-// angosto, como el del celular, la lista abierta taparía medio gráfico.
-export const ANCHO_PARA_LEYENDA_ABIERTA = 420
 
 /**
- * La lista de indicadores, arriba a la izquierda del gráfico, como en
- * TradingView: cada uno con su muestra de color, su nombre y un ojito para
- * mostrarlo u ocultarlo. Se pliega a un solo renglón («Indicadores · 6 de 8»)
- * y se acuerda de cómo la dejaste. `items`: { id, nombre, icono, activo,
- * sinDatos, onClick }; al pie, «Volver a lo de fábrica». `anchoDisponible`: el
- * ancho del gráfico en píxeles (lo pasa el gráfico, que lo mide).
- * `plegada`: hay una herramienta de dibujar o de medir prendida. Abierta, la
- * lista tapa la franja izquierda del gráfico (en la compu, 9 renglones = dos
- * tercios del alto) y ahí no se podía dibujar ni medir (auditoría D, 29/10):
- * mientras dure la herramienta se pliega sola, sin guardarlo como elección, y
- * con el botón se puede abrir igual.
+ * El panel «Indicadores», arriba a la izquierda del gráfico. Hasta el 08/12 era
+ * una lista con un ojito por renglón, abierta de entrada en la compu; desde el
+ * 08/12 (Nico: «armá la lista de indicadores en cuadrados como los que tiene el
+ * gráfico que te pasé», el de Roxom) es un panel de TARJETAS, como el menú de
+ * indicadores de Roxom y TradingView:
+ *   · cada tarjeta: un dibujito del indicador sobre los últimos meses
+ *     (`mini(item)`, MiniIndicador.jsx), el nombre, lo que marca hoy
+ *     (`lecturas`, utils/lecturaDeLaLista.js: las palabras de las tarjetas de
+ *     abajo del gráfico) en una etiqueta de su color. Mostrar u ocultar va con el
+ *     ojito de la lista de antes, arriba a la derecha, y no con palabras: «+
+ *     Mostrar» / «Ocultar» no entraban junto con la lectura y la cortaban
+ *     («Alcis…», 08/12, visto en el navegador). Las palabras siguen en el
+ *     globito del mouse y para el lector de pantalla. La tarjeta entera es el
+ *     botón; la prendida va con el borde azul. Orden y estilo propios (nombre
+ *     arriba, etiqueta abajo) para no copiar el de Roxom (Nico, 08/12).
+ *   · CERRADO de entrada, y abrirlo no se guarda: abierto tapa más de medio
+ *     gráfico (3 columnas en la compu, 2 en el celular). Se abre con el botón
+ *     «Indicadores · 2 de 9» y se cierra con el mismo botón o con la ✕.
+ *   · Al pie, los AJUSTES del gráfico (`ajuste: true`, hoy «Datos al pasar el
+ *     mouse») como interruptor, y «Volver a lo de fábrica». La cuenta del botón
+ *     es sólo de indicadores.
+ *   · Vista previa: con el MOUSE encima de una tarjeta, el gráfico dibuja ese
+ *     indicador aunque esté apagado (`onPrevia(id)`; al salir, `onPrevia(null)`),
+ *     y la tarjeta lo dice arriba de su dibujito. Tocarla lo deja prendido y
+ *     corta la vista previa. Con el dedo no hay «encima» (el toque también
+ *     dispara el «entrar» del puntero y el indicador quedaría dibujado sin
+ *     prender): sólo `pointerType === 'mouse'`, y con el teclado, sólo el foco
+ *     que se ve (`:focus-visible`), que un toque no da.
+ * `items`: { id, nombre, icono, activo, sinDatos, onClick, ajuste? }. `plegada`: hay una herramienta de dibujar o de medir prendida.
+ * Abierto, el panel tapa el gráfico y ahí no se podía dibujar ni medir
+ * (auditoría D, 29/10): mientras dure la herramienta se pliega solo y al
+ * terminar vuelve como estaba; con el botón se puede abrir igual.
+ * `dia`: «07/12», el cierre de la lectura, en el título del panel.
+ * `anchoDisponible`: el ancho del gráfico entero, CON la columna de precios
+ * (LecturaTecnica.jsx `LUGAR_DE_PRECIOS`); `altoDisponible`: el alto del área de
+ * dibujo. El panel usa ese ancho (hasta 512 px) y no el de la caja de la lista,
+ * que se frena antes de la columna de precios: en el celular eso lo dejaba en
+ * 229 px de 375 y las tarjetas cortaban todo, hasta «Alcista» (08/12, visto en
+ * el navegador). Y si no entra de alto, se desplaza adentro del gráfico en vez
+ * de tapar la página.
  */
-export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, anchoDisponible = 1000, plegada = false }) {
-  const [elegida, setElegida] = useState(leyendaGuardada)
+export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, plegada = false, lecturas = {}, dia = '', previa = null, onPrevia = null, mini = null, anchoDisponible = null, altoDisponible = null }) {
+  const [elegida, setElegida] = useState(false)
   const [abiertaIgual, setAbiertaIgual] = useState(false)
   useEffect(() => { setAbiertaIgual(false) }, [plegada])
-  const abierta = plegada ? abiertaIgual : (elegida ?? anchoDisponible >= ANCHO_PARA_LEYENDA_ABIERTA)
-  const setAbierta = (x) => {
-    if (plegada) { setAbiertaIgual(x); return }
-    setElegida(x); try { guardarEnAlmacen(CATALOGO.graficoLeyenda, x ? 'abierta' : 'cerrada') } catch { /* sin almacenamiento */ }
-  }
-  const usables = items.filter(i => !i.sinDatos)
+  const abierta = plegada ? abiertaIgual : elegida
+  // Si el panel se cierra (o se va) con el mouse encima de una tarjeta, el
+  // «salir» de esa tarjeta no llega nunca: la vista previa se corta acá.
+  useEffect(() => { if (!abierta) onPrevia?.(null) }, [abierta]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onPrevia?.(null), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const mirando = previa && items.find(i => i.id === previa && !i.activo && !i.sinDatos)
+  // Sin datos para dibujarlo, tampoco lectura: «Entre las bandas» al lado de
+  // «Faltan datos» en la misma tarjeta se contradecían.
+  const lecturaDe = (i) => (i.sinDatos ? null : lecturas[i.id])
+  const conLectura = items.some(lecturaDe)
+  const setAbierta = (x) => { if (plegada) setAbiertaIgual(x); else setElegida(x) }
+  // Las tarjetas son los indicadores; los AJUSTES del gráfico (`ajuste: true`:
+  // «Datos al pasar el mouse») van abajo, como un interruptor. No tienen lectura
+  // ni dibujito ni vista previa, y como tarjeta sumaban una 4.ª fila sólo para
+  // ellos: el panel no entraba en el alto del gráfico (486 px de 455, 08/12).
+  const tarjetas = items.filter(i => !i.ajuste)
+  const ajustes = items.filter(i => i.ajuste)
+  const usables = tarjetas.filter(i => !i.sinDatos)
   const prendidos = usables.filter(i => i.activo).length
   return (
-    // `w-max`: del ancho de la lista, no del gráfico. Como bloque ocupaba todo
-    // el ancho de arriba del gráfico (invisible) y se comía los clicks: no se
-    // podía elegir el Fibonacci automático ni arrastrar una línea hacia arriba
-    // (Nico, 29/10). Y por si la caja vuelve a crecer: los clicks los toma sólo
-    // lo que se ve (el botón y la lista), nunca la caja que los envuelve.
+    // `w-max`: del ancho de lo que se ve, no del gráfico. Como bloque ocupaba
+    // todo el ancho de arriba del gráfico (invisible) y se comía los clicks: no
+    // se podía elegir el Fibonacci automático ni arrastrar una línea hacia
+    // arriba (Nico, 29/10). Y por si la caja vuelve a crecer: los clicks los
+    // toma sólo lo que se ve (el botón y el panel), nunca la caja que los envuelve.
     <div className="w-max max-w-[calc(100%-8px)] text-[11.5px] pointer-events-none" role="group" aria-label="Indicadores">
       <button type="button" onClick={() => setAbierta(!abierta)} aria-expanded={abierta}
         className="pointer-events-auto inline-flex items-center gap-1 min-h-8 sm:min-h-6 px-2 rounded border border-line/60 bg-bg-1/85 text-ink-1 hover:text-ink-0">
@@ -264,36 +307,109 @@ export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, ancho
         <ChevronDown size={13} aria-hidden="true" className={`transition-transform ${abierta ? 'rotate-180' : ''}`} />
       </button>
       {abierta && (
-        <ul className="pointer-events-auto mt-1 w-max max-w-full rounded-lg border border-line/60 bg-bg-1/85 p-0.5">
-          {items.map(i => {
-            const ve = i.activo && !i.sinDatos
-            return (
-              <li key={i.id} className="flex items-center gap-1.5 pl-1.5">
-                <span aria-hidden="true" className={`inline-flex items-center justify-center w-4 h-4 ${ve ? '' : 'opacity-40 grayscale'}`}>{i.icono}</span>
-                <span className={`flex-1 whitespace-nowrap ${ve ? 'text-ink-1' : 'text-ink-3'}`}>{i.nombre}</span>
-                <button type="button" data-capa={i.id}
-                  aria-pressed={i.sinDatos ? undefined : !!i.activo} aria-disabled={i.sinDatos ? true : undefined}
-                  title={i.sinDatos || (i.activo ? 'Ocultar' : 'Mostrar')}
-                  onClick={() => {
-                    if (i.sinDatos) { onAviso?.(`${i.nombre}: ${i.sinDatos}`); return }
-                    onAviso?.(null)
-                    i.onClick()
-                  }}
-                  className={`inline-flex items-center justify-center w-9 h-9 sm:w-7 sm:h-7 rounded ${i.sinDatos ? 'text-ink-3 opacity-50 cursor-not-allowed' : ve ? 'text-ink-1 hover:text-ink-0 hover:bg-bg-2' : 'text-ink-3 hover:text-ink-1 hover:bg-bg-2'}`}>
-                  {ve ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
-                  <span className="sr-only">{i.sinDatos ? `${i.nombre}: ${i.sinDatos}` : `${i.activo ? 'Ocultar' : 'Mostrar'} ${i.nombre}`}</span>
-                </button>
-              </li>
-            )
-          })}
-          <li className="border-t border-line/60 mt-0.5 pt-0.5">
+        <div data-panel-indicadores="" style={medidaDelPanel(anchoDisponible, altoDisponible)}
+          className="pointer-events-auto mt-1 w-[32rem] overflow-y-auto overscroll-contain rounded-lg border border-line-2 bg-bg-raised p-1.5 shadow-lg">
+          <div className="flex items-start gap-2 pb-1.5 pl-0.5">
+            {conLectura && dia
+              ? <span data-lectura-dia="" className="flex-1 pt-0.5 text-[11px] text-ink-2">Lo que marca cada uno con el cierre del {dia}</span>
+              : <span className="flex-1 pt-0.5 text-[11px] text-ink-2">Tocá uno para mostrarlo en el gráfico</span>}
+            <button type="button" onClick={() => setAbierta(false)} aria-label="Cerrar los indicadores"
+              className="inline-flex items-center justify-center w-8 h-8 sm:w-6 sm:h-6 -mt-0.5 rounded text-ink-2 hover:text-ink-0 hover:bg-bg-2">
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <ul className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            {tarjetas.map(i => {
+              const ve = i.activo && !i.sinDatos
+              const l = lecturaDe(i)
+              const viendo = mirando?.id === i.id
+              // Sólo lo que se dibuja en el gráfico tiene vista previa (no el globo).
+              const conPrevia = !!onPrevia && !i.sinDatos && CON_VISTA_PREVIA.has(i.id)
+              return (
+                <li key={i.id} data-fila={i.id} className="min-w-0"
+                  onPointerEnter={conPrevia ? (e) => { if (e.pointerType === 'mouse') onPrevia(i.id) } : undefined}
+                  onPointerLeave={conPrevia ? (e) => { if (e.pointerType === 'mouse') onPrevia(null) } : undefined}>
+                  <button type="button" data-capa={i.id}
+                    aria-pressed={i.sinDatos ? undefined : !!i.activo} aria-disabled={i.sinDatos ? true : undefined}
+                    title={i.sinDatos ? `${i.nombre}: ${i.sinDatos}` : `${i.activo ? 'Ocultar' : 'Mostrar'} ${i.nombre}`}
+                    onFocus={conPrevia ? (e) => { if (e.currentTarget.matches?.(':focus-visible')) onPrevia(i.id) } : undefined}
+                    onBlur={conPrevia ? () => onPrevia(null) : undefined}
+                    onClick={() => {
+                      if (i.sinDatos) { onAviso?.(`${i.nombre}: ${i.sinDatos}`); return }
+                      onAviso?.(null)
+                      // Prenderlo (o apagarlo) corta la vista previa: si no,
+                      // apagarlo con el mouse encima no cambiaría nada en el gráfico.
+                      onPrevia?.(null)
+                      i.onClick()
+                    }}
+                    className={`flex h-full w-full flex-col gap-1 rounded-lg border p-1.5 text-left transition-colors ${
+                      i.sinDatos ? 'border-line/50 opacity-55 cursor-not-allowed'
+                        : viendo ? 'border-data-violet bg-bg-2'
+                          : ve ? 'border-rendi-accent/60 bg-rendi-accent/5 hover:bg-bg-2'
+                            : 'border-line/60 hover:border-line-2 hover:bg-bg-2'}`}>
+                    {/* Arriba el nombre y el ojito (el de la lista de antes: se ve /
+                        no se ve); en el medio el dibujito; abajo, lo que marca hoy en
+                        una etiqueta del color de la lectura. Diseño propio a pedido
+                        de Nico (08/12: «cambiale un poco el diseño así no es igual»
+                        al de Roxom, que va dibujito, nombre y «+ Add» abajo). */}
+                    <span className="flex min-w-0 items-center gap-1">
+                      {/* El ícono al lado del nombre sólo si no hay dibujito: repetía lo
+                          que el dibujito ya muestra (el color de la línea, los circulitos de
+                          balances) y le comía lugar al nombre («Balances y dividend…»). Del
+                          ancho del ícono (`min-w-4`): el de balances son dos circulitos. */}
+                      {!mini && <span aria-hidden="true" className="inline-flex min-w-4 h-4 shrink-0 items-center justify-center">{i.icono}</span>}
+                      <span className={`flex-1 truncate ${ve ? 'text-ink-0' : 'text-ink-1'}`}>{i.nombre}</span>
+                      {!i.sinDatos && (
+                        <span aria-hidden="true" data-accion={ve ? 'ocultar' : 'mostrar'}
+                          className={`inline-flex w-4 h-4 shrink-0 items-center justify-center ${ve ? 'text-rendi-accent' : 'text-ink-3'}`}>
+                          {ve ? <Eye size={13} /> : <EyeOff size={13} />}
+                        </span>
+                      )}
+                    </span>
+                    <span aria-hidden="true" className={`relative block h-11 overflow-hidden rounded bg-bg-0/60 ${i.sinDatos ? 'grayscale' : ''}`}>
+                      {mini ? mini(i) : <span className="flex h-full items-center justify-center">{i.icono}</span>}
+                      {viendo && (
+                        <span data-vista-previa="" className="absolute left-1 top-1 rounded bg-bg-raised/90 px-1 text-[10px] leading-4 text-data-violet">
+                          Vista previa
+                        </span>
+                      )}
+                    </span>
+                    {l ? (
+                      <span data-lectura={i.id}
+                        className={`inline-flex max-w-full min-w-0 items-center gap-1 self-start overflow-hidden whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] leading-tight ${ETIQUETA_TONO[l.tono] || ETIQUETA_TONO.neutro}`}>
+                        <span className={`truncate font-medium ${TEXTO_TONO[l.tono] || TEXTO_TONO.neutro}`}>{l.veredicto}</span>
+                        {/* El espacio no se ve (lo da el `gap`), pero sin él el lector
+                            de pantalla y el copiar dicen «Alcista8,4% arriba». Si no
+                            entra, se achica primero el número (`shrink-[4]`): la palabra
+                            es lo que importa, y se cortaba entera («● ▏1,3% arriba»). */}
+                        {l.dato && <>{' '}<span className="tabular truncate text-ink-2 shrink-[4]">{l.dato}</span></>}
+                      </span>
+                    ) : <span className="truncate px-0.5 py-0.5 text-[11px] leading-tight text-ink-3">{i.sinDatos ? 'Sin datos' : '\u00a0'}</span>}
+                    <span className="sr-only">{i.sinDatos ? `${i.nombre}: ${i.sinDatos}` : `${i.activo ? 'Ocultar' : 'Mostrar'} ${i.nombre}`}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="border-t border-line/60 mt-1.5 pt-1 flex flex-wrap items-center gap-x-2">
+            {ajustes.map(i => (
+              <button key={i.id} type="button" data-capa={i.id} aria-pressed={!!i.activo}
+                title={`${i.activo ? 'Ocultar' : 'Mostrar'} ${i.nombre}`}
+                onClick={() => { onAviso?.(null); onPrevia?.(null); i.onClick() }}
+                className="inline-flex items-center gap-1.5 min-h-9 sm:min-h-7 px-1.5 rounded text-ink-1 hover:text-ink-0 hover:bg-bg-2">
+                <span aria-hidden="true" className={`inline-flex w-3.5 h-3.5 items-center justify-center rounded-sm border ${i.activo ? 'border-rendi-accent bg-rendi-accent/15 text-rendi-accent' : 'border-line-2 text-transparent'}`}>
+                  <Check size={10} strokeWidth={3} />
+                </span>
+                {i.nombre}
+              </button>
+            ))}
             <button type="button" data-capa="fabrica" onClick={onFabrica} disabled={deFabrica}
               title={deFabrica ? `El gráfico ya está como al principio: la vista limpia, en ${NOMBRE_DEL_TIPO[TIPO_DE_FABRICA]} y en la escala de siempre` : `Vuelve a la vista limpia y pasa el gráfico a ${NOMBRE_DEL_TIPO[TIPO_DE_FABRICA]}, en la escala de siempre (no logarítmica)`}
-              className="w-full inline-flex items-center gap-1.5 min-h-9 sm:min-h-7 px-1.5 rounded text-ink-2 enabled:hover:text-ink-0 enabled:hover:bg-bg-2 disabled:opacity-50">
+              className="ml-auto inline-flex items-center gap-1.5 min-h-9 sm:min-h-7 px-1.5 rounded text-ink-2 enabled:hover:text-ink-0 enabled:hover:bg-bg-2 disabled:opacity-50">
               <RotateCcw size={13} aria-hidden="true" />Volver a lo de fábrica
             </button>
-          </li>
-        </ul>
+          </div>
+        </div>
       )}
     </div>
   )

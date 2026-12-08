@@ -36,7 +36,14 @@ export function puntosEnDias(puntos = [], dias) {
 export const RSI_CASTIGADO = 30
 export const RSI_ESTIRADO = 70
 
-const pct1 = (v) => `${Math.abs(v).toLocaleString('es-AR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%`
+// También la usa la lista de indicadores del gráfico (utils/lecturaDeLaLista.js):
+// el «8,4% arriba» de la lista y el de la tarjeta salen de acá.
+export const pct1 = (v) => `${Math.abs(v).toLocaleString('es-AR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%`
+
+// El volumen, corto: 1,2 M · 850 mil. Lo usan el globo del gráfico y la lista
+// de indicadores (utils/lecturaDeLaLista.js): el mismo número, la misma forma.
+const VOLUMEN = new Intl.NumberFormat('es-AR', { notation: 'compact', maximumFractionDigits: 1 })
+export function fmtVolumen(n) { return VOLUMEN.format(n) }
 
 /**
  * La vela de un punto, completa: apertura, máximo, mínimo y cierre. Si a la vela

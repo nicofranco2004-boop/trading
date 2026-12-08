@@ -2,8 +2,9 @@
 // clicks del gráfico. Montada de verdad en la lectura técnica
 // (testing/navegadorMinimo.js), con /api/tecnico simulado en la frontera
 // (utils/api), como BarraGrafico.test.js. Lo que se prueba:
-//   · con una herramienta de dibujo o de medir prendida, la lista abierta se
-//     pliega sola (el gráfico queda libre para tocar) y al terminar vuelve;
+//   · con una herramienta de dibujo o de medir prendida, el panel abierto se
+//     pliega solo (el gráfico queda libre para tocar) y al terminar vuelve;
+//     cerrado (como arranca desde el 08/12), queda cerrado;
 //   · plegarla así no se guarda como elección de la persona;
 //   · lo que toma los clicks es SÓLO lo que se ve (el botón y la lista), no la
 //     caja que los envuelve: el 29/10 esa caja ocupaba todo el ancho de arriba
@@ -12,6 +13,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { createElement as h } from 'react'
 import { instalarNavegadorMinimo, montar, texto, clic, medidas, enActo } from '../../testing/navegadorMinimo'
+import { abrirIndicadores } from '../../testing/panelIndicadores'
 
 const puntos = Array.from({ length: 300 }, (_, i) => {
   const d = new Date(Date.UTC(2025, 9, 1) + i * 86400000).toISOString().slice(0, 10)
@@ -140,9 +142,12 @@ const clases = (n) => (attr(n, 'class') || '').split(/\s+/)
 
 describe('D1 · la lista «Indicadores» no tapa el gráfico', () => {
   for (const id of ['horizontal', 'tendencia', 'medir']) {
-    it(`«${id}» prendida: la lista se pliega sola y al terminar vuelve como estaba`, async () => {
+    it(`«${id}» prendida: el panel abierto se pliega solo y al terminar vuelve como estaba`, async () => {
       await dibujar()
-      expect(abierta()).toBe('true')            // gráfico ancho: abierta de entrada
+      expect(abierta()).toBe('false')           // arranca cerrado (08/12), también en un gráfico ancho
+      await abrirIndicadores(montado.contenedor)
+      for (let i = 0; i < 2; i++) await montado.redibujar(el())
+      expect(abierta()).toBe('true')
       await tocar(id)
       expect(abierta()).toBe('false')
       expect(adentro(grupo(), 'UL')).toBeNull()
@@ -151,6 +156,15 @@ describe('D1 · la lista «Indicadores» no tapa el gráfico', () => {
       expect(localStorage.getItem('rendi_grafico_leyenda')).toBeNull()
     })
   }
+
+  it('cerrado, una herramienta prendida y apagada no lo abre', async () => {
+    await dibujar()
+    await tocar('medir')
+    expect(abierta()).toBe('false')
+    await apagar('medir')
+    expect(abierta()).toBe('false')
+    expect(adentro(grupo(), 'UL')).toBeNull()
+  })
 
   it('plegada por la herramienta, se puede abrir igual a mano (sin guardarlo)', async () => {
     await dibujar()
@@ -161,8 +175,10 @@ describe('D1 · la lista «Indicadores» no tapa el gráfico', () => {
     expect(localStorage.getItem('rendi_grafico_leyenda')).toBeNull()
   })
 
-  it('sólo toma clicks lo que se ve: el botón y la lista, no la caja que los envuelve', async () => {
+  it('sólo toma clicks lo que se ve: el botón y el panel, no la caja que los envuelve', async () => {
     await dibujar()
+    await abrirIndicadores(montado.contenedor)
+    for (let i = 0; i < 2; i++) await montado.redibujar(el())
     const g = grupo()
     // Ni la caja de la lista ni la capa que la pone sobre el gráfico devuelven
     // los clicks a todo lo que tienen adentro.
@@ -170,6 +186,8 @@ describe('D1 · la lista «Indicadores» no tapa el gráfico', () => {
     expect(clases(g.parentNode)).toContain('pointer-events-none')
     expect(clases(g.parentNode).some(c => c.includes('pointer-events-auto'))).toBe(false)
     expect(clases(adentro(g, 'BUTTON'))).toContain('pointer-events-auto')
-    expect(clases(adentro(g, 'UL'))).toContain('pointer-events-auto')
+    // El panel de tarjetas (lo que envuelve a la lista: encabezado, tarjetas y
+    // «Volver a lo de fábrica»).
+    expect(clases(adentro(g, 'UL').parentNode)).toContain('pointer-events-auto')
   })
 })

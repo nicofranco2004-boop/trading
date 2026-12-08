@@ -1,4 +1,5 @@
 // Los dibujos a mano del gráfico, montados de verdad (testing/navegadorMinimo.js)
+import { abrirIndicadores, cerrarIndicadores } from '../../testing/panelIndicadores'
 // con /api/tecnico simulado en la frontera, con clicks y toques sobre el
 // gráfico como los manda el navegador:
 //   · línea horizontal: un click a la altura del precio;
@@ -990,9 +991,14 @@ describe('Fibonacci y Elliott a mano (Nico, 28/10: «poder calcularlo como ellos
     const barra = todos(montado.contenedor, n => n.getAttribute?.('role') === 'toolbar')[0]
     const enLaBarra = todos(barra, n => n.nodeName === 'BUTTON').map(n => n.getAttribute('data-capa'))
     expect(enLaBarra).toEqual(['menu-lineas', 'nota', 'menu-fibonacci', 'menu-elliott', 'menu-posicion', 'medir', 'deshacer', 'rehacer', 'borrarDibujos'])
+    await abrirIndicadores(montado.contenedor); await redibujar()   // arranca cerrado (08/12)
     const lista = todos(montado.contenedor, n => n.getAttribute?.('role') === 'group' && n.getAttribute('aria-label') === 'Indicadores')[0]
+    // Las tarjetas, en orden; al pie, el interruptor del globo y «Volver a lo
+    // de fábrica» (`todos` recorre por niveles: el pie está menos adentro).
+    const tarjetas = todos(lista, n => n.nodeName === 'LI').map(n => n.getAttribute('data-fila'))
+    expect(tarjetas).toEqual(['vol', 's200', 's50', 'bb', 'rsi', 'fuerza', 'eventos'])
     const enLaLista = todos(lista, n => n.nodeName === 'BUTTON').map(n => n.getAttribute('data-capa')).filter(Boolean)
-    expect(enLaLista).toEqual(['vol', 's200', 's50', 'bb', 'rsi', 'fuerza', 'eventos', 'globo', 'fabrica'])
+    expect(enLaLista.filter(c => !tarjetas.includes(c))).toEqual(['globo', 'fabrica'])
     const tipo = todos(montado.contenedor, n => n.getAttribute?.('aria-label') === 'Tipo de gráfico')[0]
     expect(todos(tipo, n => n.nodeName === 'BUTTON').map(n => n.getAttribute('data-capa'))).toEqual(['linea', 'velas'])
   })
@@ -1014,7 +1020,9 @@ describe('Fibonacci y Elliott a mano (Nico, 28/10: «poder calcularlo como ellos
     await evento('mousemove', grafico(), { clientX: 400, clientY: 120 }); await redibujar()
     expect(globo()).toHaveLength(1)
     expect(texto(globo()[0])).toMatch(/US\$ [\d.,]+/)
+    await abrirIndicadores(montado.contenedor); await redibujar()
     await clic(montado.contenedor, boton('globo')); await redibujar()
+    await cerrarIndicadores(montado.contenedor); await redibujar()
     await evento('mousemove', grafico(), { clientX: 420, clientY: 120 }); await redibujar()
     expect(globo()).toHaveLength(0)
     // La raya del día sigue (para saber dónde estás), sólo se va el cartel.
@@ -1023,14 +1031,17 @@ describe('Fibonacci y Elliott a mano (Nico, 28/10: «poder calcularlo como ellos
     expect(JSON.parse(localStorage.getItem('rendi_grafico_capas')).globo).toBe(false)
   })
 
-  it('la lista de indicadores se pliega a un renglón y se acuerda', async () => {
+  it('el panel de indicadores arranca cerrado, se abre con su botón y no se guarda (08/12)', async () => {
     await dibujar()
     const plegar = () => buscarBoton(montado.contenedor, 'Indicadores')
-    expect(plegar().getAttribute('aria-expanded')).toBe('true')
+    expect(plegar().getAttribute('aria-expanded')).toBe('false')
     expect(texto(plegar())).toMatch(/· \d+ de \d+/)
-    await clic(montado.contenedor, plegar()); await redibujar()
     expect(boton('vol')).toBeFalsy()
-    expect(localStorage.getItem('rendi_grafico_leyenda')).toBe('cerrada')
+    await clic(montado.contenedor, plegar()); await redibujar()
+    expect(plegar().getAttribute('aria-expanded')).toBe('true')
+    expect(boton('vol')).toBeTruthy()
+    // Abierto no se anota en ningún lado: la próxima vez arranca cerrado igual.
+    expect(localStorage.getItem('rendi_grafico_leyenda')).toBeNull()
     await montado.desmontar()
     await dibujar()
     expect(plegar().getAttribute('aria-expanded')).toBe('false')

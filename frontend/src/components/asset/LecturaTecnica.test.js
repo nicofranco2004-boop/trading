@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, afterEach, beforeEach } 
 import { CAPAS_TODAS } from './BarraGrafico'
 import { createElement as h } from 'react'
 import { instalarNavegadorMinimo, montar, texto, buscar, buscarBoton, clic, enActo } from '../../testing/navegadorMinimo'
+import { abrirIndicadores } from '../../testing/panelIndicadores'
 import { elegirEnLaVista, opcionesDeLaVista, periodoElegido } from '../../testing/menuGrafico'
 
 function puntos(n, f) {
@@ -141,6 +142,9 @@ async function dibujar(props) {
   const el = () => h(LecturaTecnica, { asset: 'AAPL', symbolMiniChart: 'AAPL.BA', ...props })
   montado = await montar(el())
   for (let i = 0; i < 4; i++) await montado.redibujar(el())
+  // El panel «Indicadores» arranca cerrado (08/12): se abre como lo haría una persona.
+  await abrirIndicadores(montado.contenedor)
+  for (let i = 0; i < 2; i++) await montado.redibujar(el())
   return texto(montado.contenedor)
 }
 
@@ -455,7 +459,11 @@ describe('LecturaTecnica', () => {
     await clic(montado.contenedor, buscarBoton(montado.contenedor, 'Bandas de Bollinger'))
     for (let i = 0; i < 2; i++) await montado.redibujar(h(LecturaTecnica, { asset: 'AAPL', symbolMiniChart: 'AAPL.BA', pnlPctUsd: 0.1 }))
     const t2 = texto(montado.contenedor)
-    expect(t2).not.toContain('Entre las bandas')
+    // Se va la tarjeta (su texto)… pero «Entre las bandas» sigue en la lista
+    // «Indicadores», al lado del nombre: lo que marca hoy, prendido o no
+    // (mejora 1 del 08/12, LecturaDeLaLista.test.js).
+    expect(t2).not.toContain('más angostas que lo habitual')
+    expect(t2).toContain('Bandas de BollingerEntre las bandas')
     expect(relleno()).toBe(0)
   })
 

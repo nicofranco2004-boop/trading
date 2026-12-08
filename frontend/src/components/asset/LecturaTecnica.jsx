@@ -49,6 +49,8 @@ import { Bell, Brush, ChevronDown, LineChart, Maximize2, Minimize2, Redo2, Rotat
 import { usePrivacy } from '../../contexts/PrivacyContext'
 import AssetMiniChart from '../home/AssetMiniChart'
 import BarraGrafico, { CAPAS_DE_FABRICA, LeyendaIndicadores, capasGuardadas, guardarCapas, olvidarCapas, sonDeFabrica, TIPO_DE_FABRICA } from './BarraGrafico'
+import { lecturasDeLaLista, diaDeLaLectura, verConPrevia } from '../../utils/lecturaDeLaLista'
+import MiniIndicador from './MiniIndicador'
 import CapaFibonacci, { COLOR_FIB, ID_FIB_AUTO, TarjetaFibonacci, preciosDeLaCapa, trazosDelFibonacci, ventanaDelTramo, ventanaDesde } from './CapaFibonacci'
 import CapaElliott, { COLOR_ELLIOTT, ID_ELL_AUTO, TarjetaElliott, fechaDelConteo, preciosDelConteo, trazosDelConteo } from './CapaElliott'
 import CapaDibujos, { anchoDelCanal, colorDe, marcaDeEscala, posicionBajo, preciosAlBorde, trazosDeDibujos } from './CapaDibujos'
@@ -73,7 +75,7 @@ import {
   RSI_CASTIGADO, RSI_ESTIRADO, ADX_CLAVE, fmtAdx, tarjetas, conAvisosDeHoy, tarjetaBandas, lineaPromedio, marcas, variacionDeHoy,
   indiceDeFecha, tendenciasDistintas, velaCompleta, velasSemanales, zoomVentana, zoomEnElTope, moverVentana, RUEDAS_MINIMAS,
   ventanaInicial, margenDerecho, futuroMaximo, sumarVelaDeHoy, textoVelaDeHoy, notaDeLaMoneda, sinPrecioEnPesos,
-  mismaCuenta,
+  mismaCuenta, fmtVolumen,
 } from '../../utils/tecnico'
 import { useVelaDeHoy } from '../../hooks/useVelaDeHoy'
 import { cierreDeVela, textoCuenta } from '../../utils/cierreDeVela'
@@ -109,6 +111,9 @@ const COLOR = {
   // los dividendos.
   bandas: v('cat-olive'),
 }
+// Los colores de las líneas en los dibujitos del panel «Indicadores»
+// (MiniIndicador.jsx): los mismos de arriba, no otros.
+const COLORES_MINI = { s200: COLOR.media200, s50: COLOR.media50, bb: COLOR.bandas, prom: COLOR.promedio }
 const W = 1000
 const H = 260
 // Dos marcas de balance o dividendo más cerca que esto (en la pantalla) se
@@ -236,10 +241,6 @@ function olvidarEscala() {
 }
 
 
-// El volumen, corto: 1,2 M · 850 mil.
-const VOLUMEN = new Intl.NumberFormat('es-AR', { notation: 'compact', maximumFractionDigits: 1 })
-function fmtVolumen(n) { return VOLUMEN.format(n) }
-
 function fmtPrecio(x, moneda) {
   if (x == null) return '—'
   // Abajo de 1 (una cripto de US$ 0,0004) van cifras significativas: con dos
@@ -298,6 +299,10 @@ export default function LecturaTecnica({
   // entrada, todas (Nico, 24/10); lo que cada uno apaga queda guardado.
   const [ver, setVerEstado] = useState(capasGuardadas)
   const setVer = (f) => setVerEstado(x => { const n = typeof f === 'function' ? f(x) : f; guardarCapas(n); return n })
+  // El indicador que se está mirando «de prueba» con el mouse encima de su
+  // renglón en la lista (utils/lecturaDeLaLista.js `verConPrevia`): se dibuja
+  // mientras dure el mouse, sin prenderlo ni guardarlo.
+  const [previa, setPrevia] = useState(null)
   // Lo que dice un botón sin datos al tocarlo (en el celular no hay globo).
   const [aviso, setAviso] = useState(null)
   // Balances y dividendos de la empresa, por moneda (lo que se movió el precio
@@ -1101,6 +1106,11 @@ export default function LecturaTecnica({
     deshacer, rehacer, puedeDeshacer: historia.current.atras.length > 0, puedeRehacer: historia.current.adelante.length > 0,
     nVista, acercar, serie, cada: horas ? cadaHoras : null,
   })
+  // Al lado de cada indicador de la lista, lo que marca hoy: las palabras de las
+  // tarjetas (`lista`), no otra cuenta. Con velas de horas elegidas, nada (la
+  // lectura es del cierre diario). Y lo que se dibuja: lo elegido más la vista previa.
+  const lecturas = lecturasDeLaLista({ lista, lectura: actual.lectura, puntos: actual.puntos, cada: cadaHoras })
+  const verVista = verConPrevia(ver, previa)
   // De dónde sale el precio si no es el que cotiza en esta moneda (el MEP; en
   // pesos, un CEDEAR estimado): la MISMA frase que la imagen de «Compartir». La
   // del estimado va pegada al gráfico, que es donde está el precio que explica:
@@ -1268,9 +1278,11 @@ export default function LecturaTecnica({
             )
           ) : (
           <Grafico leyenda={
-            <LeyendaIndicadores items={botones.indicadores} onAviso={setAviso} deFabrica={deFabrica} onFabrica={volverDeFabrica} />
-          } grande={grande} puntos={dibujo.puntos} huecos={dibujo.huecos} moneda={moneda} promedio={ver.prom ? promedio : null}
-            marcas={ver.marcas ? misMarcas : []} ver={ver} tipo={tipo} cada={horas ? cadaHoras : null} cuenta={cuenta}
+            <LeyendaIndicadores items={botones.indicadores} onAviso={setAviso} deFabrica={deFabrica} onFabrica={volverDeFabrica}
+              lecturas={lecturas} dia={diaDeLaLectura(actual.lectura)} previa={previa} onPrevia={setPrevia}
+              mini={(i) => <MiniIndicador id={i.id} puntos={serie} promedio={promedio} colores={COLORES_MINI} icono={i.icono} />} />
+          } grande={grande} puntos={dibujo.puntos} huecos={dibujo.huecos} moneda={moneda} promedio={verVista.prom ? promedio : null}
+            marcas={verVista.marcas ? misMarcas : []} ver={verVista} tipo={tipo} cada={horas ? cadaHoras : null} cuenta={cuenta}
             escalaDePrecio={escalaDePrecio} onEscala={setEscalaDePrecio}
             fibonacci={ver.fib && !horas ? actual.fibonacci : null} elliott={ver.ell && !horas ? actual.elliott : null} onZoom={zoom} onMover={mover}
             pie={
@@ -1305,7 +1317,7 @@ export default function LecturaTecnica({
             }
             lugaresMinimos={lugaresMinimos}
             onAncho={setAnchoGrafico} onFechasAuto={() => setVentana(null)} fechasAMano={ventana != null} reinicioPrecio={`${moneda}|${rangoVisto}|${tipo}|${intervalo}|${escalaDePrecio}`}
-            eventos={ver.eventos ? losEventos : []}
+            eventos={verVista.eventos ? losEventos : []}
             medicion={medir.activo ? {
               a: medir.a && { k: lugarDelDia(medir.a.i), precio: medir.a.precio },
               b: medir.b && { k: lugarDelDia(medir.b.i), precio: medir.b.precio }, m: medida,
@@ -1741,7 +1753,8 @@ function botonesDeLaBarra({
           : losEventos.length ? null : 'No hay balances ni dividendos de este activo (pasa con las criptos, los índices y los fondos).'),
       operaste && capa('marcas', 'Tus compras y ventas', <IconoPuntos />, misMarcas.length ? null : 'No hay compras ni ventas tuyas de este activo.'),
       tenes && capa('prom', 'Tu precio promedio', <IconoLinea color={COLOR.promedio} punteado />, sinProm),
-      capa('globo', 'Datos al pasar el mouse', <IconoGlobo />, null),
+      // Un ajuste del gráfico, no un indicador: va abajo del panel, como interruptor.
+      { ...capa('globo', 'Datos al pasar el mouse', <IconoGlobo />, null), ajuste: true },
     ].filter(Boolean),
   }
 }
@@ -2027,6 +2040,10 @@ function CuentaRegresiva({ mercado, cada }) {
   )
 }
 
+// Lo que el área de dibujo deja a la derecha para la columna de precios (su
+// `mr-[72px]`): `ancho` mide sólo el área de dibujo, y el panel «Indicadores»
+// necesita el ancho del gráfico entero. Si cambia el margen, cambia esto.
+const LUGAR_DE_PRECIOS = 72
 function Grafico({ leyenda = null, grande = false, puntos, huecos = 0, moneda, promedio, marcas: lista, ver, tipo = 'linea', cada = null, cuenta = null, fibonacci = null, elliott = null, onZoom, onMover, onFechasAuto, fechasAMano = false, reinicioPrecio, eventos = [], medicion = null, onToque = null, dibujos = [], elegido = null, onElegir = null, trazo = null, onTerminar = null, onMoverDibujo = null, conAviso = [], onPincel = null, colorNuevo = null, resultados = {}, onAncho = null, pie = null, lugaresMinimos = RUEDAS_MINIMAS + margenDerecho(RUEDAS_MINIMAS), escala: escalaRef = null, tesis = [], escalaDePrecio = 'lineal', onEscala = null }) {
   const conVelas = tipo === 'velas'
   const enLog = esLog(escalaDePrecio)
@@ -2856,7 +2873,7 @@ function Grafico({ leyenda = null, grande = false, puntos, huecos = 0, moneda, p
 
         {/* Los indicadores, arriba a la izquierda (como TradingView): afuera del
             área que escucha el mouse, para que tocar un ojito no sea tocar el gráfico. */}
-        {leyenda && <div className="absolute left-1 top-1 right-[76px] z-20 pointer-events-none">{cloneElement(leyenda, { anchoDisponible: ancho, plegada: !!onToque })}</div>}
+        {leyenda && <div className="absolute left-1 top-1 right-[76px] z-20 pointer-events-none">{cloneElement(leyenda, { anchoDisponible: ancho + LUGAR_DE_PRECIOS, altoDisponible: alto, plegada: !!onToque })}</div>}
         {/* Columna de precios: la grilla, tu precio y el último precio. Se
             arrastra para estirar el gráfico en vertical (ver ejesGrafico.js). */}
         <div className="absolute inset-y-0 right-0 w-[68px] cursor-ns-resize touch-none select-none"

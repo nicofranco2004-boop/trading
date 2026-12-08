@@ -15,6 +15,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } 
 import { createElement as h } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { instalarNavegadorMinimo, montar, texto, enActo, medidas, clic, puntero } from '../../testing/navegadorMinimo'
+import { abrirIndicadores } from '../../testing/panelIndicadores'
 import { pasarATodo } from '../../testing/menuGrafico'
 
 // Cinco años de un papel que se multiplicó por 20: de 10 a 200, parejo en porcentaje.
@@ -78,6 +79,9 @@ async function dibujar() {
   montado = await montar(el())
   for (let i = 0; i < 4; i++) await montado.redibujar(el())
   await pasarATodo(montado.contenedor)
+  await redibujar()
+  // El panel «Indicadores» arranca cerrado (08/12): se abre como lo haría una persona.
+  await abrirIndicadores(montado.contenedor)
   await redibujar()
 }
 
