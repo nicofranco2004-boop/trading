@@ -15034,6 +15034,42 @@ _PINCEL_MAXIMO = 200
 # (frontend/src/utils/dibujos.NOTA_MAXIMA): un emoji es una.
 _NOTA_MAXIMA = 280
 
+# Las herramientas de la barra como la de TradingView (Nico, 08/12; lienzo
+# FHVyLjTbctHgYQSLmfsJcq). La lista ÚNICA de la pantalla es
+# frontend/src/utils/figuras.js (FIGURAS): cuántos puntos lleva cada una. Acá,
+# la misma, para rechazar lo que no es un dibujo.
+#   · con dos puntos (a y b): el rayo y la línea extendida (siguen hasta el
+#     borde, de un lado o de los dos), el canal de regresión (sus días; la recta
+#     la calcula la pantalla con los cierres), la caja de Gann, los rangos de
+#     fechas y de precios, la flecha, el rectángulo, el círculo (centro y borde)
+#     y el globo de texto (a dónde apunta y dónde va el texto);
+#   · con uno (a): la línea vertical, el texto, la etiqueta de precio, la
+#     bandera y el ícono (`simbolo`);
+#   · con una lista de puntos fija: los patrones (hombro-cabeza-hombro,
+#     triángulo, ABCD y XABCD);
+#   · el canal de Fibonacci, como el canal (a, b y su `ancho`), y el resaltador,
+#     como el pincel (un trazo).
+_FIGURAS_DE_DOS = ("rayo", "extendida", "regresion", "gann", "rango_fechas", "rango_precios",
+                   "flecha", "rectangulo", "circulo", "globo")
+_FIGURAS_DE_UNO = ("vertical", "texto", "etiqueta", "bandera", "icono")
+_PUNTOS_DEL_PATRON = {"hch": 7, "triangulo": 4, "abcd": 4, "xabcd": 5}
+# Los que llevan lo que ESCRIBISTE: no se ven ni se tocan mirando a un cliente
+# (ver más abajo), como las notas desde el 30/10.
+_CON_TEXTO = ("nota", "texto", "globo")
+# Los que son una recta (o un canal) en la escala en que se dibujaron (`escala`).
+_CON_ESCALA = ("tendencia", "canal", "canal_fib", "rayo", "extendida")
+# Los íconos que se pueden poner (frontend/src/utils/figuras.SIMBOLOS).
+_SIMBOLOS = ("cohete", "fuego", "plata", "sube", "baja", "atencion", "bien", "mal", "estrella",
+             "ojo", "objetivo", "diamante", "flecha_arriba", "flecha_abajo", "flecha_derecha",
+             "flecha_izquierda", "circulo", "cuadrado", "triangulo_arriba", "triangulo_abajo")
+# Lo que una pantalla de antes del 08/12 conoce. Lo demás, guardado, no lo toca
+# (ver `DibujosIn.tipos`).
+_TIPOS_HASTA_07_12 = ("tendencia", "horizontal", "fibonacci", "extension", "elliott", "canal",
+                      "pincel", "nota", "posicion")
+# Todos los que se guardan: los de antes y los del 08/12.
+_TIPOS_DE_DIBUJO = (*_TIPOS_HASTA_07_12, *_FIGURAS_DE_DOS, *_FIGURAS_DE_UNO, *_PUNTOS_DEL_PATRON,
+                    "canal_fib", "resaltador")
+
 
 def _texto_de_nota(x):
     """El texto de una nota, limpio: sin caracteres de control (salvo el salto
@@ -15076,7 +15112,8 @@ class _Dibujo(BaseModel):
     # «posicion» (Nico, 03/11), como la de TradingView: la entrada (`a`), hasta
     # dónde se mira (`b`, su día), el `objetivo` y el `stop`, y su `lado`:
     # 'compra' (el objetivo arriba de la entrada, el stop abajo) o 'venta'.
-    tipo: Literal["tendencia", "horizontal", "fibonacci", "extension", "elliott", "canal", "pincel", "nota", "posicion"]
+    # Desde el 08/12, las de la barra como la de TradingView (_FIGURAS_DE_DOS…).
+    tipo: Literal[_TIPOS_DE_DIBUJO]
     precio: Optional[float] = Field(None, gt=0, allow_inf_nan=False)
     a: Optional[_PuntoDibujo] = None
     b: Optional[_PuntoDibujo] = None
@@ -15099,6 +15136,8 @@ class _Dibujo(BaseModel):
     # Sin ella, la de siempre: 'lineal' se guarda como nada, así lo de antes
     # queda igual que estaba.
     escala: Optional[Literal["lineal", "log"]] = None
+    # Sólo el ícono: cuál (_SIMBOLOS).
+    simbolo: Optional[Literal[_SIMBOLOS]] = None
 
     @field_validator("texto", mode="before")
     @classmethod
@@ -15107,14 +15146,27 @@ class _Dibujo(BaseModel):
 
     @model_validator(mode="after")
     def _completo(self):
-        if self.tipo == "nota":
+        if self.tipo in _CON_TEXTO:
             if self.a is None:
-                raise ValueError("una nota necesita su día y su precio")
+                raise ValueError("una nota o un texto necesitan su día y su precio")
             if not self.texto:
-                raise ValueError("una nota sin texto no se guarda")
+                raise ValueError("una nota o un texto vacíos no se guardan")
         else:
-            # El texto es de las notas: otro dibujo no guarda texto suelto.
+            # El texto es de las notas y los textos: otro dibujo no guarda texto suelto.
             self.texto = None
+        if self.tipo in _FIGURAS_DE_DOS and (self.a is None or self.b is None):
+            raise ValueError("este dibujo necesita sus dos puntos")
+        if self.tipo in _FIGURAS_DE_UNO and self.a is None:
+            raise ValueError("este dibujo necesita su día y su precio")
+        if self.tipo in _PUNTOS_DEL_PATRON and len(self.puntos or []) != _PUNTOS_DEL_PATRON[self.tipo]:
+            raise ValueError("un patrón necesita todos sus puntos")
+        if self.tipo == "resaltador" and (not self.puntos or len(self.puntos) < 2):
+            raise ValueError("un trazo del resaltador necesita al menos dos puntos")
+        if self.tipo == "icono":
+            if self.simbolo is None:
+                raise ValueError("un ícono necesita cuál")
+        else:
+            self.simbolo = None
         if self.tipo == "horizontal" and self.precio is None:
             raise ValueError("una línea horizontal necesita su precio")
         if self.tipo in ("tendencia", "fibonacci") and (self.a is None or self.b is None):
@@ -15126,12 +15178,15 @@ class _Dibujo(BaseModel):
                 raise ValueError("un conteo de Elliott necesita al menos el arranque y la primera onda")
             if len(self.puntos) > _PUNTOS_ELLIOTT[self.forma]:
                 raise ValueError("un conteo de Elliott con más ondas de las que tiene su forma")
-        if self.tipo == "canal" and (self.a is None or self.b is None or not self.ancho):
+        if self.tipo in ("canal", "canal_fib") and (self.a is None or self.b is None or not self.ancho):
             raise ValueError("un canal necesita su línea (dos puntos) y su ancho")
+        # El ancho es del canal: otro dibujo no lo guarda.
+        if self.tipo not in ("canal", "canal_fib"):
+            self.ancho = None
         # El tope del ancho de un canal logarítmico NO va acá: lo mira el
         # guardado (put_tecnico_dibujos) después de dejar como estaban los que
         # una pantalla vieja no sabe tocar; acá rechazaría el pedido entero antes.
-        if self.tipo not in ("tendencia", "canal") or self.escala != "log":
+        if self.tipo not in _CON_ESCALA or self.escala != "log":
             self.escala = None
         if self.tipo == "pincel" and (not self.puntos or len(self.puntos) < 2):
             raise ValueError("un trazo del pincel necesita al menos dos puntos")
@@ -15164,10 +15219,17 @@ class DibujosIn(BaseModel):
     # esta marca, una línea o un canal logarítmico guardado que llega con su
     # mismo id queda como estaba (borrarlo, sí se puede).
     escalas: bool = False
+    # Los tipos de dibujo que la pantalla conoce (desde el 08/12, la barra como
+    # la de TradingView). Lo guardado de un tipo que NO conoce queda como estaba:
+    # una pestaña abierta desde antes descarta al leer lo que no sabe dibujar y,
+    # como la lista va entera, al guardar una línea lo borraría. Sin la lista,
+    # es una pantalla de antes: conoce `_TIPOS_HASTA_07_12`. Es la regla de las
+    # marcas de arriba hecha UNA para todos los tipos que vengan.
+    tipos: Optional[List[str]] = Field(None, max_length=100)
 
 
-def _guardados_de_tipo(conn, dueno: int, sym: str, moneda: str, tipo: str) -> list:
-    """Los dibujos de este tipo que ya están guardados en este activo y moneda (validados)."""
+def _guardados_de_tipos(conn, dueno: int, sym: str, moneda: str, tipos) -> list:
+    """Los dibujos de estos tipos que ya están guardados en este activo y moneda (validados)."""
     fila = conn.execute(
         "SELECT datos FROM dibujos_grafico WHERE user_id = ? AND asset = ? AND moneda = ?",
         (dueno, sym, moneda)).fetchone()
@@ -15177,12 +15239,17 @@ def _guardados_de_tipo(conn, dueno: int, sym: str, moneda: str, tipo: str) -> li
         return []
     out = []
     for d in crudo if isinstance(crudo, list) else []:
-        if isinstance(d, dict) and d.get("tipo") == tipo:
+        if isinstance(d, dict) and d.get("tipo") in tipos:
             try:
                 out.append(_Dibujo.model_validate(d).model_dump(exclude_none=True))
             except Exception:
                 continue
     return out
+
+
+def _guardados_de_tipo(conn, dueno: int, sym: str, moneda: str, tipo: str) -> list:
+    """Los dibujos de este tipo que ya están guardados en este activo y moneda (validados)."""
+    return _guardados_de_tipos(conn, dueno, sym, moneda, (tipo,))
 
 
 def _dueno_de_los_dibujos(request: Request, uid: int) -> int:
@@ -15223,7 +15290,7 @@ def get_tecnico_dibujos(asset: str, request: Request, moneda: str = "usd",
         except Exception:
             continue
     if dueno != uid:                                        # mirando a un cliente
-        dibujos = [d for d in dibujos if d["tipo"] != "nota"]
+        dibujos = [d for d in dibujos if d["tipo"] not in _CON_TEXTO]
     return {"dibujos": dibujos[:_DIBUJOS_MAXIMOS]}
 
 
@@ -15244,9 +15311,20 @@ def put_tecnico_dibujos(asset: str, data: DibujosIn, request: Request, moneda: s
         # notas guardadas quedan como estaban (las que lleguen, no).
         if not data.notas or dueno != uid:
             lista = [d for d in lista if d["tipo"] != "nota"] + _guardados_de_tipo(conn, dueno, sym, moneda, "nota")
+        # Lo mismo, mirando a un cliente, con los otros que llevan lo que escribiste.
+        if dueno != uid:
+            otros = tuple(t for t in _CON_TEXTO if t != "nota")
+            lista = [d for d in lista if d["tipo"] not in otros] + _guardados_de_tipos(conn, dueno, sym, moneda, otros)
         # Una pantalla que no conoce las posiciones: las guardadas quedan como estaban.
         if not data.posiciones:
             lista = [d for d in lista if d["tipo"] != "posicion"] + _guardados_de_tipo(conn, dueno, sym, moneda, "posicion")
+        # Una pantalla que no conoce algún tipo (una pestaña de antes): lo
+        # guardado de ese tipo queda como estaba. Lo que llegue de un tipo que
+        # dice no conocer, no entra (no puede haberlo dibujado).
+        conoce = set(data.tipos) if data.tipos is not None else set(_TIPOS_HASTA_07_12)
+        no_conoce = tuple(t for t in _TIPOS_DE_DIBUJO if t not in conoce)
+        if no_conoce:
+            lista = [d for d in lista if d["tipo"] not in no_conoce] + _guardados_de_tipos(conn, dueno, sym, moneda, no_conoce)
         # Una pantalla que no conoce la escala: tus líneas y canales logarítmicos, como estaban.
         if not data.escalas:
             logs = {d["id"]: d for tipo in ("tendencia", "canal")
@@ -15257,7 +15335,7 @@ def put_tecnico_dibujos(asset: str, data: DibujosIn, request: Request, moneda: s
         # (frontend utils/escalaPrecio.anchoQueVale). Con su motivo, que la
         # pantalla muestra tal cual.
         from tecnico import ANCHO_LOG_MAXIMO
-        if any(d["tipo"] == "canal" and d.get("escala") == "log" and abs(d["ancho"]) > ANCHO_LOG_MAXIMO
+        if any(d["tipo"] in ("canal", "canal_fib") and d.get("escala") == "log" and abs(d["ancho"]) > ANCHO_LOG_MAXIMO
                for d in lista):
             raise HTTPException(400, "Ese canal no entra en la escala logarítmica: sus dos líneas quedarían "
                                      "a cientos de millones de veces una de la otra.")

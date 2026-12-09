@@ -86,7 +86,7 @@ async function enElMenu(menu, opcion) {
   return b
 }
 async function tocar(nombre) {
-  // El automático se prende y se apaga desde el menú del botón «Ondas de Elliott».
+  // El automático se prende y se apaga desde el menú del botón «Patrones» (08/12).
   await clic(montado.contenedor, nombre === 'Ondas de Elliott' ? await enElMenu('menu-elliott', 'ell') : buscarBoton(montado.contenedor, nombre))
   for (let i = 0; i < 2; i++) await montado.redibujar(el())
   return texto(montado.contenedor)
@@ -138,7 +138,7 @@ describe('Ondas de Elliott en la ficha', () => {
     await clic(montado.contenedor, opcion)
     for (let i = 0; i < 2; i++) await montado.redibujar(el())
     const aviso = texto(montado.contenedor)
-    expect(aviso).toContain('Ondas de Elliott (automático): Con los máximos y mínimos de este activo no aparece ningún conteo')
+    expect(aviso).toContain('Ondas de Elliott automáticas: Con los máximos y mínimos de este activo no aparece ningún conteo')
     expect(aviso).not.toContain('El conteo dejaría de valer')
   })
 

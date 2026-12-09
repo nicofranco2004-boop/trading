@@ -31,6 +31,11 @@ import { CATALOGO } from './catalogoDelAlmacen'
 export const RECIENTES_MAXIMOS = 8
 // Con nada guardado ni nada tuyo para mostrar: el S&P 500.
 export const ACTIVO_DE_ENTRADA = 'SPY'
+// Lo que queda libre abajo en la pestaña «Gráfico» de la compu: abajo de la
+// lista del costado (components/ListaDelGrafico.jsx) y abajo del gráfico que se
+// estira hasta el borde de la ventana (LecturaTecnica, `hastaAbajo`). UNO solo,
+// así los dos terminan a la misma altura (antes eran dos 12 sueltos).
+export const MARGEN_ABAJO_PX = 12
 
 
 // Forma de ticker, la misma de `_SYMBOL_RE` del servidor (main.py): lo que no

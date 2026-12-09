@@ -20,6 +20,14 @@
 // que el servidor no pudo traer), y el botón desaparecía — sin él no había cómo
 // cambiar de activo. En pantalla completa no está: se achica y se cambia.
 //
+// En la compu (Nico, 08/12, mejora 2 del lienzo FHVyLjTbctHgYQSLmfsJcq) los
+// botones del gráfico (pantalla completa, velas/línea, plazo, moneda,
+// indicadores) suben a ese MISMO renglón del activo, a la derecha — el gráfico
+// los manda a un hueco que deja `Encabezado` —, y el gráfico se estira hasta el
+// borde de abajo de la ventana (LecturaTecnica `hastaAbajo`); el análisis queda
+// debajo, bajando. En el celular todo sigue como antes: los botones en su
+// propio renglón y el gráfico del alto de siempre.
+//
 // Una sola pantalla para compu y celular (R6): en el celular el buscador ocupa
 // el ancho de la pantalla.
 //
@@ -76,6 +84,12 @@ export default function GraficoTecnico({ lista = null }) {
   // ficha corta de la lista: la misma cuenta que /activo/:ticker.
   const [deLaFicha, setDeLaFicha] = useState(null)
   const onFicha = useCallback((x) => setDeLaFicha(x), [])
+  // En la compu, los botones del gráfico van al final del renglón del activo
+  // (Nico, 08/12: mejora 2 del lienzo, un renglón menos antes del gráfico) y el
+  // gráfico se estira hasta el borde de abajo de la ventana. `lugar`: el hueco
+  // del renglón donde los pone el gráfico (LecturaTecnica, `botonesEn`). En el
+  // celular, como siempre: sus botones en su renglón y el alto de siempre.
+  const [lugar, setLugar] = useState(null)
   // En el celular la lista es una hoja que tapa la mitad de abajo: al abrirla,
   // la página sube hasta el gráfico para que quede a la vista arriba de la hoja
   // (como en el lienzo). Debajo de la barra de arriba del celular, que es fija.
@@ -94,10 +108,12 @@ export default function GraficoTecnico({ lista = null }) {
     <div className="flex flex-col gap-2">
       {/* Se arma de nuevo con cada activo (`key`): el botón nuevo toma el foco. */}
       <Encabezado key={activo} activo={activo} recientes={recientes} cliente={cliente} enfocar={enfocar} onElegir={elegir}
-        lista={lista} extra={<BotonDeLaLista abierta={vista.abierta} onAlternar={alternarLista} />} />
+        lista={lista} extra={<BotonDeLaLista abierta={vista.abierta} onAlternar={alternarLista} />}
+        lugarDeBotones={vista.compu ? setLugar : null} />
       <div ref={filaDelGrafico} className="flex items-stretch gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
-          <GraficoDe key={activo} activo={activo} onTuyo={(s) => setActivo(s)} onAbierto={abierto} onFicha={onFicha} />
+          <GraficoDe key={activo} activo={activo} onTuyo={(s) => setActivo(s)} onAbierto={abierto} onFicha={onFicha}
+            hastaAbajo={vista.compu} botonesEn={vista.compu ? lugar : null} />
         </div>
         <ListaDelGrafico datos={datos} activo={activo} onElegir={elegir} deLaFicha={deLaFicha} vista={vista}
           cliente={cliente} recientes={recientes} libro={libro} />
@@ -106,7 +122,7 @@ export default function GraficoTecnico({ lista = null }) {
   )
 }
 
-function GraficoDe({ activo, onTuyo, onAbierto, onFicha }) {
+function GraficoDe({ activo, onTuyo, onAbierto, onFicha, hastaAbajo = false, botonesEn = null }) {
   // Lo tenés con otro nombre (pediste GGAL.BA y tu lote es GGAL de IOL; BTC y
   // tu lote es BTC-USD): el tuyo, con tu precio y tus compras. Lo decide la
   // ficha, que sabe en qué mercado está cada lote (tu GGAL de Schwab NO es
@@ -134,7 +150,7 @@ function GraficoDe({ activo, onTuyo, onAbierto, onFicha }) {
       </div>
     )
   }
-  return <LecturaTecnica key={`${activo}|${ficha.accionLocal}`} titulo={null} {...ficha.grafico} soloGrafico />
+  return <LecturaTecnica key={`${activo}|${ficha.accionLocal}`} titulo={null} {...ficha.grafico} soloGrafico hastaAbajo={hastaAbajo} botonesEn={botonesEn} />
 }
 
 function Cargando() {
@@ -151,8 +167,10 @@ function Cargando() {
 // con su propio `pie` del buscador (null: sin pie). `extra`: lo que va al final
 // del renglón (en el Gráfico, el botón «Tu lista» del celular). `lista`: la de
 // la página (useListaTecnica), de donde el buscador del asesor en su nivel saca
-// lo de sus clientes.
-export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie = PIE_DEL_GRAFICO, extra = null, lista = null }) {
+// lo de sus clientes. `lugarDeBotones`: si viene, al final del renglón queda un
+// hueco para los botones del gráfico (en el Gráfico de la compu; lo llena
+// LecturaTecnica con `botonesEn`).
+export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie = PIE_DEL_GRAFICO, extra = null, lista = null, lugarDeBotones = null }) {
   const [abierto, setAbierto] = useState(false)
   const caja = useRef(null)
   const boton = useRef(null)
@@ -184,6 +202,10 @@ export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie 
       )}
       <Link to={urlDeActivo(activo)} className="text-[13px] font-medium text-data-violet hover:underline px-1">Ver ficha →</Link>
       {extra}
+      {/* Con el alto de los botones desde el principio: llegan con el gráfico, y
+          si el renglón crecía 2 px al llegar, la lista del costado (que se mide
+          al abrir) quedaba 3 px más abajo que el gráfico. */}
+      {lugarDeBotones && <div ref={lugarDeBotones} className="ml-auto min-h-[38px]" data-lugar="botones-del-grafico" />}
       {abierto && (
         <Buscador activo={activo} recientes={recientes} cliente={cliente} caja={caja} pie={pie} lista={lista}
           onCerrar={cerrar}

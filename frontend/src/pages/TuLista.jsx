@@ -32,6 +32,7 @@ import useWatchlist from '../components/fundamentals/useWatchlist'
 import { catalogoDelBuscador } from '../utils/tickers'
 import Skeleton from '../components/Skeleton'
 import { IconoBandera } from '../components/ListaDelGrafico'
+import LineaTresMeses from '../components/LineaTresMeses'
 import { nombreDeBandera, nombresDeBanderas } from '../utils/listaDelGrafico'
 import AssetLogo from '../components/AssetLogo'
 import { PildoraTendencia } from '../components/RadiografiaTecnica'
@@ -134,17 +135,6 @@ const pct1 = (v) => `${v.toLocaleString('es-AR', { minimumFractionDigits: 1, max
 const signo = (v) => (v < 0 ? `−${pct1(-v)}` : pct1(v))
 const conSigno = (v) => (v < 0 ? `−${pct1(-v)}` : `+${pct1(v)}`)
 const ruta = (f) => `/activo/${encodeURIComponent(f.ruta)}`
-
-function Linea({ linea }) {
-  const t = trazoDeLinea(linea)
-  if (!t) return <span className="text-ink-3">—</span>
-  return (
-    <svg width="64" height="22" viewBox="0 0 64 22" aria-hidden="true" className="block">
-      <path d={t.d} fill="none" strokeWidth="1.5" strokeLinejoin="round"
-        className={t.sube ? 'stroke-rendi-pos' : 'stroke-rendi-neg'} />
-    </svg>
-  )
-}
 
 function Corto({ corto }) {
   if (!corto) return <span className="text-ink-3">—</span>
@@ -260,7 +250,7 @@ export function TablaLista({ filas, oculto = false, orden, onOrdenar, filtro = '
                       ? <span className="text-data-violet">Sí{f.peso > 0 && pesoVisible(f.peso, oculto) ? ` · ${pesoVisible(f.peso, oculto)}` : ''}</span>
                       : <span className="text-ink-2">Watchlist</span>}
                   </td>
-                  <td className="px-3 py-2.5"><Linea linea={f.linea} /></td>
+                  <td className="px-3 py-2.5"><LineaTresMeses linea={f.linea} /></td>
                   <td className="px-3 py-2.5"><PildoraTendencia {...f.fondo} /></td>
                   <td className="px-3 py-2.5">{f.vigente ? <Corto corto={f.corto} /> : <span className="text-ink-3">—</span>}</td>
                   <td className="px-3 py-2.5 text-right whitespace-nowrap tabular">

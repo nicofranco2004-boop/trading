@@ -1917,6 +1917,26 @@ function _esLoteLocalDelDemo(p) {
   return esLoteLocal({ ...p, currency: p.currency ?? b?.currency })
 }
 
+// Precio y variación del día de un símbolo del demo, con la forma del servidor
+// (main.watchlist_list y main.watchlist_cartera): `change_pct` y también
+// `change`, la variación en plata (precio − cierre anterior). Sale de PRICES y
+// PREV_CLOSE, la misma fuente de Posiciones y del mapa de calor. La usan tu
+// lista y tu cartera de la lista del gráfico: sin `change`, la columna «Var.»
+// de la lista mostraba «—» en todos los renglones del demo (08/12).
+function _cotizacionDelDemo(simbolo) {
+  const precio = PRICES[simbolo] ?? null
+  const antes = PREV_CLOSE[simbolo] ?? null
+  return {
+    price: precio,
+    change: precio != null && antes != null ? +(precio - antes).toFixed(6) : null,
+    // El % es el de la tabla del día cuando el activo está en ella (UNA sola
+    // variación por activo, la del mapa de calor: PLTR −2,10 % y no el −2,09 %
+    // que sale del cierre anterior redondeado); si no, el de PREV_CLOSE.
+    change_pct: precio == null ? null
+      : _CAMBIO_DIA[simbolo] ?? (antes ? +((precio / antes - 1) * 100).toFixed(2) : null),
+  }
+}
+
 // La cartera para la lista del gráfico (GET /watchlist/cartera del demo).
 function _carteraDelGrafico(posiciones) {
   const ars = new Set(BROKERS.filter(b => b.currency === 'ARS').map(b => b.name))
@@ -1928,14 +1948,10 @@ function _carteraDelGrafico(posiciones) {
     vistos.add(asset)
     const enPesos = ars.has(p.broker) && !esCriptoDelDemo(asset)
     const cotiza = enPesos ? `${asset}.BA` : asset
-    const precio = PRICES[cotiza] ?? null
-    const antes = PREV_CLOSE[cotiza] ?? null
     out.push({
       symbol: asset, cotiza, asset_type: p.asset_type || null,
       local: _esLoteLocalDelDemo(p),
-      price: precio,
-      change: precio != null && antes != null ? +(precio - antes).toFixed(6) : null,
-      change_pct: precio != null && antes ? +((precio / antes - 1) * 100).toFixed(2) : null,
+      ..._cotizacionDelDemo(cotiza),
       mercado: esCriptoDelDemo(asset) ? 'cripto' : enPesos ? 'byma' : 'us',
       en_horario: false, cierra: esCriptoDelDemo(asset) ? null : enPesos ? '17:00' : '18:00',
     })
@@ -3055,7 +3071,10 @@ export function handleDemoRequest(method, path, body) {
       // Shape: { items: [...] } — coincide con el backend real.
       // Si el user nunca tocó la watchlist, devolvemos la base. Una vez que la
       // tocó (agregó o quitó algo), el overlay reemplaza a la base entera.
-      const items = overlay.watchlist != null ? overlay.watchlist : WATCHLIST_BASE
+      // Con el precio y la variación de hoy de cada uno, como el servidor
+      // (antes lo guardado: sin `change`, y un activo agregado sin variación).
+      const items = (overlay.watchlist != null ? overlay.watchlist : WATCHLIST_BASE)
+        .map(w => ({ ...w, ..._cotizacionDelDemo(String(w.symbol || '').toUpperCase()) }))
       // La misma forma que el servidor (main.watchlist_list): las siete
       // banderas en orden, con el nombre que les puso el visitante.
       const banderas = _BANDERAS_DEMO.map(id => ({ id, nombre: overlay.banderas?.[id] || null }))

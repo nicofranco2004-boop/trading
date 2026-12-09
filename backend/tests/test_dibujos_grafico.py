@@ -337,6 +337,9 @@ class DibujosGraficoTest(unittest.TestCase):
 
     def test_lo_que_no_es_un_dibujo_se_rechaza(self):
         malos = [
+            # Un tipo que no existe. Era «flecha» hasta el 08/12, cuando la flecha
+            # pasó a existir (test_dibujos_figuras): sin sus dos puntos, igual se rechaza.
+            [{"id": "x", "tipo": "espiral", "precio": 1}],
             [{"id": "x", "tipo": "flecha", "precio": 1}],
             [{"id": "x", "tipo": "horizontal"}],                                   # sin precio
             [{"id": "x", "tipo": "horizontal", "precio": -5}],

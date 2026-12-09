@@ -38,6 +38,7 @@ import { useDuenoDeLaPestana } from './duenoDeLaPestana'
 import { leer, guardar, leerDe, guardarDe, borrarDe } from './almacen'
 import { CATALOGO } from './catalogoDelAlmacen'
 import { ENVIOS, enviarDe } from './enviosConDueno'
+import { FIGURAS, TIPOS_QUE_CONOCE, simboloDe } from './figuras'
 
 /** De quién es lo que se dibuja ahora en esta pestaña (utils/duenoDeLaPestana:
  *  la persona logueada y la cuenta abierta). null = nadie: no se guarda copia.
@@ -134,6 +135,18 @@ export function colorDeLosNuevos() {
 export function recordarColor(id) {
   try { guardar(CATALOGO.colorDibujo, id) } catch { /* sin almacenamiento: dura la visita */ }
 }
+// Tus herramientas preferidas (Nico, 08/12: las «Favoritas» de la barra, como
+// TradingView): los ids de las herramientas con la estrellita, en este
+// navegador. Lo que no sea una lista de textos (o un valor roto), ninguna.
+export function favoritasGuardadas() {
+  try {
+    const g = JSON.parse(leer(CATALOGO.graficoFavoritas) || '[]')
+    return Array.isArray(g) ? g.filter(x => typeof x === 'string').slice(0, 40) : []
+  } catch { return [] }
+}
+export function guardarFavoritas(lista) {
+  try { guardar(CATALOGO.graficoFavoritas, JSON.stringify(lista)) } catch { /* sin almacenamiento: dura la visita */ }
+}
 // Un conteo de Elliott a mano, en dos formas por separado (Nico, 28/10), como
 // TradingView: el IMPULSO (0, 1, 2, 3, 4, 5) y la CORRECCIÓN (el arranque y
 // A, B, C). Se puede terminar antes (un impulso que va por la 3). Los conteos
@@ -213,7 +226,7 @@ export function resultadoDePosicion(x, velas, desde, hasta) {
 /** ¿Es un dibujo que se puede dibujar? (lo guardado puede venir roto o de otra versión)
  *  horizontal: un precio · tendencia y fibonacci (retroceso): dos puntos (a, b) ·
  *  extension: tres (a, b, c) · elliott: de 2 puntos al máximo de su forma ·
- *  nota: un punto (a) y su texto. */
+ *  nota: un punto (a) y su texto · las de la barra del 08/12: utils/figuras.js. */
 export function dibujoValido(x) {
   if (!x || typeof x.id !== 'string') return false
   if (x.color != null && !COLORES_DIBUJO.some(c => c.id === x.color)) return false
@@ -231,8 +244,29 @@ export function dibujoValido(x) {
     if (x.forma != null && x.forma !== 'impulso' && x.forma !== 'correccion') return false
     return Array.isArray(x.puntos) && x.puntos.length >= 2 && x.puntos.length <= etiquetasDe(x.forma).length && x.puntos.every(punto)
   }
-  return false
+  return figuraValida(x)
 }
+
+// Las herramientas de la barra como la de TradingView (utils/figuras.js), con
+// la MISMA regla que el servidor (main._Dibujo): un dibujo que la pantalla
+// acepta y el servidor no, traba el guardado de todos los de ese activo.
+function figuraValida(x) {
+  const f = FIGURAS[x.tipo]
+  if (!f) return false
+  if (f.lista) return Array.isArray(x.puntos) && x.puntos.length === f.lista && x.puntos.every(punto)
+  if (f.trazo) return Array.isArray(x.puntos) && x.puntos.length >= 2 && x.puntos.length <= PINCEL_MAXIMO && x.puntos.every(punto)
+  if (f.ancho) return punto(x.a) && punto(x.b) && anchoQueVale(x.ancho, x.escala)
+  if (!punto(x.a) || (f.toques === 2 && !punto(x.b))) return false
+  if (f.escribe) return typeof x.texto === 'string' && !!limpiarNota(x.texto) && largoDeNota(limpiarNota(x.texto)) <= NOTA_MAXIMA
+  if (x.tipo === 'icono') return !!simboloDe(x.simbolo)
+  return true
+}
+
+/** ¿Es un dibujo que se agarra entero, sin puntas? (un punto suelto o un trazo) */
+const sinPuntas = (d) => d.tipo === 'horizontal' || d.tipo === 'pincel' || d.tipo === 'nota'
+  || FIGURAS[d.tipo]?.trazo || FIGURAS[d.tipo]?.toques === 1
+/** ¿Lleva una lista de puntos (un conteo, un trazo o un patrón)? */
+export const conLista = (d) => Array.isArray(d?.puntos)
 
 /**
  * La copia de este navegador: { dibujos, pendiente }. `pendiente`: hay un
@@ -310,8 +344,11 @@ export function subirDibujos(asset, moneda, lista, dueno) {
   if (!dueno) return Promise.resolve(false)
   const k = `${dueno}${resto(asset, moneda)}`
   const sigue = (enFila[k] || Promise.resolve(true))
-    // `notas`, `posiciones` y `escalas`: esta pantalla las conoce (si no, el servidor no las toca).
-    .then(() => enviarDe(ENVIOS.dibujos, dueno, { dibujos: lista.slice(0, DIBUJOS_MAXIMOS), notas: true, posiciones: true, escalas: true }, rutaDesdeTecnico(asset, moneda)))
+    // `notas`, `posiciones` y `escalas`: esta pantalla las conoce (si no, el
+    // servidor no las toca). `tipos`: los dibujos que sabe dibujar (desde el
+    // 08/12, la regla de esas marcas para todos): lo guardado de otro tipo
+    // (de una versión más nueva) el servidor lo deja como estaba.
+    .then(() => enviarDe(ENVIOS.dibujos, dueno, { dibujos: lista.slice(0, DIBUJOS_MAXIMOS), notas: true, posiciones: true, escalas: true, tipos: TIPOS_QUE_CONOCE }, rutaDesdeTecnico(asset, moneda)))
     // Guardada. Pero un servidor de antes del 12/11 no conoce la escala: guarda
     // la línea sin ella y contesta bien. Si la respuesta no dice que la conoce,
     // una lista con líneas logarítmicas queda pendiente (false) y se vuelve a
@@ -368,12 +405,14 @@ export function diasHabilesEntre(desde, hasta) {
 
 /**
  * Las puntas de un dibujo, con su nombre: ['a', p], ['b', p], ['c', p] o, en
- * un conteo de Elliott, [n, p] por onda. Una horizontal, un trazo o una nota
- * no tienen: se agarran enteros.
+ * un conteo de Elliott o un patrón, [n, p] por punto. Una horizontal, un trazo
+ * (pincel o resaltador), una nota o lo que va en un solo punto (la vertical,
+ * un texto, una bandera, un ícono) no tienen: se agarran enteros.
  */
 export function puntasDe(d) {
-  if (d.tipo === 'horizontal' || d.tipo === 'pincel' || d.tipo === 'nota') return []
-  if (d.tipo === 'elliott') return d.puntos.map((p, n) => [n, p])
+  if (sinPuntas(d)) return []
+  // Un conteo de Elliott o un patrón: cada punto es una punta.
+  if (conLista(d)) return d.puntos.map((p, n) => [n, p])
   // La posición, como en TradingView: la entrada (a la izquierda), el borde
   // derecho (cuánto tiempo la mirás) y el objetivo y el stop (arriba y abajo).
   if (d.tipo === 'posicion') {
@@ -382,7 +421,8 @@ export function puntasDe(d) {
   }
   // El canal se ensancha agarrando la paralela de su mitad (como TradingView),
   // en la escala del canal.
-  if (d.tipo === 'canal') return [['a', d.a], ['b', d.b], ['ancho', puntaDelAncho(d)]]
+  // El canal de Fibonacci, igual: la punta del ancho es su 100 %.
+  if (d.tipo === 'canal' || d.tipo === 'canal_fib') return [['a', d.a], ['b', d.b], ['ancho', puntaDelAncho(d)]]
   return ['a', 'b', 'c'].filter(c => d[c]).map(c => [c, d[c]])
 }
 
@@ -405,7 +445,7 @@ function puntaDelAncho(d) {
  */
 export function dibujoCorrido(d, que, correr, correrPrecio, correrPunta = correrPrecio) {
   if (d.tipo === 'horizontal') return { ...d, precio: correrPrecio(d.precio) }
-  if (d.tipo === 'canal' && que === 'ancho') {
+  if ((d.tipo === 'canal' || d.tipo === 'canal_fib') && que === 'ancho') {
     // El ancho nuevo, en la escala del canal: de su línea a donde quedó la punta.
     const punta = puntaDelAncho(d)
     const ancho = aEje(correrPunta(punta.precio), d.escala) - aEje(precioEnLaRecta(d.a, d.b, punta.k, d.escala), d.escala)
@@ -413,7 +453,7 @@ export function dibujoCorrido(d, que, correr, correrPrecio, correrPunta = correr
   }
   if (d.tipo === 'posicion') return posicionCorrida(d, que, correr, correrPrecio)
   const mueve = (nombre) => que === 'todo' || que === nombre
-  if (d.tipo === 'elliott' || d.tipo === 'pincel') return { ...d, puntos: d.puntos.map((p, n) => (mueve(n) ? correr(p) : p)) }
+  if (conLista(d)) return { ...d, puntos: d.puntos.map((p, n) => (mueve(n) ? correr(p) : p)) }
   const out = { ...d }
   for (const c of ['a', 'b', 'c']) if (d[c] && mueve(c)) out[c] = correr(d[c])
   return out

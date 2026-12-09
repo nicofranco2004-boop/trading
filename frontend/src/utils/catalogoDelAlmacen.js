@@ -123,6 +123,7 @@ export const CATALOGO = Object.freeze({
     porque: 'tu lista al costado del gráfico abierta o cerrada y «Cómo se ve» (agrupar, ordenar, qué columnas): cómo se ve, no qué tiene — las banderas y sus nombres van en la cuenta' }),
   mapaColor: e({ clave: 'rendi_mapa_color', donde: LOCAL, tipo: PREFERENCIA, porque: 'de qué se pintan los cuadritos del mapa de tu cartera' }),
   colorDibujo: e({ clave: 'rendi_dibujo_color', donde: LOCAL, tipo: PREFERENCIA, porque: 'el color de los dibujos nuevos' }),
+  graficoFavoritas: e({ clave: 'rendi_grafico_favoritas', donde: LOCAL, tipo: PREFERENCIA, porque: 'tus herramientas de dibujo preferidas (la estrellita), para la barrita flotante del gráfico' }),
   temaDeLaFicha: e({ clave: 'rendi_ficha_tema_tecnico', donde: LOCAL, tipo: PREFERENCIA, porque: 'la pestaña elegida de las tarjetas de la ficha' }),
   vistaDeLaLista: e({ prefijo: 'rendi_lista_vista:', donde: LOCAL, tipo: PREFERENCIA,
     restos: /^[^:]+:(propia|cliente:\d+)$/,   // la persona y la cuenta (buscadorRapido.claveDeActivos)

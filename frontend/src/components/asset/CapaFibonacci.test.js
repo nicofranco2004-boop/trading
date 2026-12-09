@@ -212,6 +212,6 @@ describe('Fibonacci en la ficha', () => {
     expect(t).not.toContain('61,8 % ·')
     expect((await enElMenu('menu-fibonacci', 'fib')).getAttribute('aria-disabled')).toBe('true')
     await clic(montado.contenedor, porCapa('menu-fibonacci'))   // lo cierra
-    expect(await tocarFibonacci()).toContain('Fibonacci (automático): Este activo todavía no tiene el cálculo del Fibonacci.')
+    expect(await tocarFibonacci()).toContain('Fibonacci automático: Este activo todavía no tiene el cálculo del Fibonacci.')
   })
 })

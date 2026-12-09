@@ -29,7 +29,7 @@ import { inferType, isBondPosition } from './tickers'
 import { esLocalSinTenencia, esLoteLocal } from './accionLocal'
 import { isBymaHolding } from './valuation'
 import { isCrypto } from './crypto'
-import { lecturaDeSeguido } from './listaTecnica'
+import { lecturaDeSeguido, lineaVigente } from './listaTecnica'
 import { clave, tendencia, fuerza } from './radiografia'
 import { mismoGrafico } from './graficoTecnico'
 import { nfmt, pctVar, pctVarSign, pctSigned } from './format'
@@ -374,6 +374,18 @@ export function textoDeLaRueda(f) {
   }
   const [y, m, d] = String(f.asOf || '').split('-')
   return { abierto: false, texto: f.asOf ? `Mercado cerrado · precio del cierre del ${d}/${m}` : 'Mercado cerrado' }
+}
+
+/** La línea chica de los últimos 3 meses de un renglón (Nico, 08/12: mejora 3
+ *  del lienzo, «logo, la forma del precio de los últimos 3 meses y precio con %
+ *  del día»). Sale de la lectura técnica de la página (`indice`, la de «Tu
+ *  lista»: en dólares) con su regla (listaTecnica.lineaVigente). Un renglón de
+ *  «Cartera» trae del servidor si es de BYMA (`local`); uno de tu lista, la
+ *  regla de lo que no tenés. null sin lectura o sin `indice`. */
+export function lineaDeFila(indice, f) {
+  if (!indice?.get || !f?.simbolo) return null
+  const { asset, local } = lecturaDeSeguido(f.simbolo, f.assetType)
+  return lineaVigente(indice.get(clave(asset, f.deLaCartera ? !!f.local : local)) || null)
 }
 
 /** La lectura de Rendi para la ficha corta, con las palabras de la ficha (las

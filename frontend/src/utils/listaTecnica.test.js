@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   lecturaDeSeguido, activosDeLaLista, filasDeLaLista, contarFilas, filtrarFilas, ordenarFilas,
-  haceCuanto, trazoDeLinea, motivosSinLectura,
+  haceCuanto, trazoDeLinea, motivosSinLectura, lineaVigente, lecturaVigente,
   barrasDeFuerza, resumenDeLaLista, vistaGuardada, guardarVista, nombreDeActivo, DIAS_SEMANA, dondeEstaEnLaLista,
 } from './listaTecnica'
 import { indexarLecturas, MOTIVOS_SIN_LECTURA } from './radiografia'
@@ -354,5 +354,30 @@ describe('un bono que tenés y seguís es UNA fila (revisión del 02/11)', () =>
   it('una acción sigue separando mercados: el ADR no es tu GGAL de BYMA', () => {
     const filas = filasDeLaLista({ tenencias: [{ asset: 'GGAL', local: true, peso: 1, tipo: 'STOCK' }], seguidos: [], indice: indexarLecturas([]) })
     expect(dondeEstaEnLaLista(filas, 'GGAL.BA')).toBe('cartera')
+  })
+})
+
+// La línea de 3 meses (Nico, 08/12, mejora 3 del lienzo): la tabla de «Tu
+// lista» y la lista al costado del gráfico la dibujan con UNA regla.
+describe('la línea de 3 meses: una regla para las dos listas', () => {
+  it('con lectura vigente y al menos 2 puntos, la del servidor; si no, ninguna', () => {
+    const x = lec('X', false)
+    expect(lineaVigente(x)).toBe(x.linea)
+    expect(lineaVigente({ ...x, vieja: true })).toBeNull()           // su último precio es de hace más de una semana
+    expect(lineaVigente({ ...x, disponible: false })).toBeNull()
+    expect(lineaVigente({ ...x, lectura: null })).toBeNull()
+    expect(lineaVigente({ ...x, linea: [{ d: HOY, c: 1 }] })).toBeNull()   // un punto no es una línea
+    expect(lineaVigente({ ...x, linea: null })).toBeNull()
+    expect(lineaVigente(null)).toBeNull()
+  })
+
+  it('«Sin lectura» y sin línea salen de la MISMA regla que la tabla', () => {
+    const indice = indexarLecturas([lec('X', false), lec('Y', false, {}, { vieja: true }), lec('Z', false, {}, { disponible: false })])
+    const filas = filasDeLaLista({ seguidos: [{ symbol: 'X' }, { symbol: 'Y' }, { symbol: 'Z' }], indice, hoy: HOY })
+    expect(filas.map(f => [f.asset, f.vigente, f.linea != null])).toEqual([['X', true, true], ['Y', false, false], ['Z', false, false]])
+    for (const f of filas) {
+      expect(f.vigente).toBe(lecturaVigente(indice.get(f.clave)))
+      expect(f.linea).toEqual(lineaVigente(indice.get(f.clave)))
+    }
   })
 })

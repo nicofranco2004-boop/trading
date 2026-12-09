@@ -337,3 +337,42 @@ describe('specDelGrafico: la vela de hoy (sumarVelaDeHoy)', () => {
     expect(s.subtitulo).toContain(`al ${dia(60).slice(8, 10)}/${dia(60).slice(5, 7)}/26`)
   })
 })
+
+// Las herramientas de la barra como la de TradingView (Nico, 08/12): la imagen
+// las lleva con lo que dicen en la pantalla (FigurasDibujo marcasDeFigura, la
+// misma cuenta), y NO lleva lo que escribiste (la nota, el texto, el globo).
+describe('specDelGrafico: las figuras de la barra del 08/12', () => {
+  const p = (k, precio) => ({ k, precio })
+  it('lo escrito no va: ni el texto ni el globo, como la nota', () => {
+    const s = specDelGrafico(base({ dibujos: [
+      { id: 't', tipo: 'texto', a: p(20, 120), texto: 'compré acá por el balance' },
+      { id: 'g', tipo: 'globo', a: p(20, 120), b: p(30, 140), texto: 'mi stop secreto' },
+      { id: 'n', tipo: 'nota', a: p(20, 120), texto: 'nota mía' },
+    ] }))
+    const todo = JSON.stringify(s)
+    for (const t of ['compré acá', 'mi stop secreto', 'nota mía']) expect(todo).not.toContain(t)
+    expect(s.grafico.trazos).toHaveLength(0)
+    expect(s.leyenda.map(l => l.nombre)).not.toContain('Tus dibujos')
+  })
+
+  it('lo sombreado, lo grueso del resaltador y lo que dicen: letras, proporciones, rango y precio', () => {
+    const s = specDelGrafico(base({ dibujos: [
+      { id: 'r', tipo: 'rectangulo', a: p(10, 110), b: p(20, 130) },
+      { id: 'c', tipo: 'circulo', a: p(30, 120), b: p(35, 125) },
+      { id: 'h', tipo: 'resaltador', puntos: [p(5, 100), p(8, 104), p(12, 102)] },
+      { id: 'x', tipo: 'xabcd', puntos: [p(10, 100), p(20, 140), p(30, 115), p(40, 135), p(50, 105)] },
+      { id: 'q', tipo: 'rango_precios', a: p(20, 100), b: p(30, 125) },
+      { id: 'e', tipo: 'etiqueta', a: p(25, 120) },
+    ] }))
+    const g = s.grafico
+    expect(g.poligonos.filter(x => x.alpha === 0.08)).toHaveLength(2)          // el rectángulo y el círculo
+    expect(g.poligonos.some(x => x.puntos.length >= 40)).toBe(true)             // el círculo, redondo
+    expect(g.trazos.filter(t => t.ancho === 14 && t.alpha === 0.35).length).toBeGreaterThan(0)
+    const rot = g.rotulos
+    expect(rot.filter(r => r.forma === 'circulo').map(r => r.texto)).toEqual(['X', 'A', 'B', 'C', 'D'])
+    // XABCD: AB/XA 25/40, BC/AB 20/25, CD/BC 30/20 y AD/XA 35/40.
+    expect(rot.map(r => r.texto)).toEqual(expect.arrayContaining(['0,625', '0,8', '1,5', '0,875', '+US$ 25,00 (+25,0%)', 'US$ 120,00']))
+    expect(rot.find(r => r.texto.startsWith('+US$')).borde).toBe(COLORES.positivo)   // sube: verde
+    expect(s.leyenda.map(l => l.nombre)).toContain('Tus dibujos')
+  })
+})

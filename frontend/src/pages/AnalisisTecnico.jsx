@@ -14,7 +14,11 @@
 //     el resumen del sábado y «¿Querés enterarte en el momento?»;
 //   · Gráfico (de entrada, sin ?tab; ?activo=GGAL), la primera de la fila
 //     (Nico, 30/10): sólo el gráfico, con el activo arriba a la izquierda como
-//     en TradingView (pages/GraficoTecnico.jsx);
+//     en TradingView (pages/GraficoTecnico.jsx). En esta pestaña el encabezado
+//     se achica para dejarle lugar (Nico, 08/12, mejora 2 del lienzo
+//     FHVyLjTbctHgYQSLmfsJcq): sin «Análisis de mercado» ni la bajada, y en la
+//     compu el título y las pestañas van en UN renglón, con «¿Cómo se lee
+//     esto?» como un ícono y «Pronto: Mercado» sólo si sobra ancho (≥ 1280 px);
 //   · Backtesting (?tab=backtesting; ?activo=GGAL&reglas=rsi,adx_squeeze&anios=2): qué
 //     habría pasado con US$ 100 siguiendo una regla técnica, al lado de comprar
 //     y mantener (pages/Backtesting.jsx; Nico, 04/11). Va antes de Comparar
@@ -109,7 +113,7 @@ export function urlDeCompararTuyos(filas = [], oculto = false) {
 /** La dirección de una pestaña (la de entrada va sin ?tab). */
 export const urlDePestana = (id) => (id === DE_ENTRADA ? '/analisis-tecnico' : `/analisis-tecnico?tab=${id}`)
 
-function Pestanas({ activa, cuentas, onElegir, pestanas = PESTANAS }) {
+function Pestanas({ activa, cuentas, onElegir, pestanas = PESTANAS, compacto = false }) {
   const pronto = pestanas.filter(p => p.pronto)
   // En el celular la fila se desliza de costado y las últimas no entran: la
   // abierta se trae a la vista (con ?tab=backtesting quedaba afuera, 04/11).
@@ -129,7 +133,10 @@ function Pestanas({ activa, cuentas, onElegir, pestanas = PESTANAS }) {
     else if (cb.right > cf.right) f.scrollLeft += cb.right - cf.right
   }, [activa, cuentas.lista, cuentas.senales])
   return (
-    <div className="flex items-center gap-3 mb-5 border-b border-line -mx-4 px-4 sm:mx-0 sm:px-0">
+    // Compacta (la pestaña Gráfico): sin margen abajo y, en la compu, sin su
+    // raya: la lleva el renglón entero, con el título.
+    <div className={`flex items-center gap-3 border-b border-line -mx-4 px-4 sm:mx-0 sm:px-0 ${
+      compacto ? 'lg:flex-1 lg:min-w-0 lg:border-b-0' : 'mb-5'}`}>
       <div ref={fila} role="tablist" aria-label="Partes del análisis técnico"
         className="flex items-center gap-0.5 sm:gap-1 min-w-0 overflow-x-auto overscroll-x-contain scrollbar-none">
         {pestanas.filter(p => !p.pronto).map(p => {
@@ -150,7 +157,7 @@ function Pestanas({ activa, cuentas, onElegir, pestanas = PESTANAS }) {
       </div>
       {/* Lo que todavía no está: un texto, no pestañas que no se pueden tocar. */}
       {pronto.length > 0 && (
-        <span data-tour="pronto" className="hidden sm:inline ml-auto text-[12px] text-ink-2 whitespace-nowrap px-1">
+        <span data-tour="pronto" className={`hidden ${compacto ? 'xl:inline' : 'sm:inline'} ml-auto text-[12px] text-ink-2 whitespace-nowrap px-1`}>
           Pronto: <span className="text-rendi-warn font-medium">{pronto.map(p => p.label).join(' · ')}</span>
         </span>
       )}
@@ -320,7 +327,17 @@ function Senales({ semana, hidden, filtro, onFiltro, onVer }) {
 
 /** Vuelve a abrir el recorrido por las pestañas (components/tour/TourTecnico.jsx).
  *  Solo se muestra una vez; después, sólo con este botón. */
-function ComoSeLee() {
+function ComoSeLee({ compacto = false }) {
+  // Compacto (la pestaña Gráfico): sólo el signo de pregunta, al final del
+  // renglón del título y las pestañas (en el celular, al lado del título).
+  if (compacto) {
+    return (
+      <button type="button" onClick={() => pedirTour(ID_TOUR_TECNICO)} aria-label="¿Cómo se lee esto?" title="¿Cómo se lee esto?"
+        className="inline-flex shrink-0 items-center justify-center min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 rounded-full border border-line text-ink-1 hover:text-ink-0 hover:border-ink-3 transition-colors lg:order-last">
+        <HelpCircle size={15} aria-hidden="true" />
+      </button>
+    )
+  }
   return (
     <button type="button" onClick={() => pedirTour(ID_TOUR_TECNICO)}
       className="inline-flex items-center gap-1.5 min-h-11 sm:min-h-8 px-3 rounded-full border border-line text-[13px] font-medium text-ink-1 hover:text-ink-0 hover:border-ink-3 transition-colors">
@@ -360,15 +377,34 @@ export default function AnalisisTecnico() {
   }
   const ver = (x) => navigate(rutaDeFicha(x))
 
+  const titulo = esBeta('/analisis-tecnico')
+    ? <span className="inline-flex items-center gap-2.5">Análisis técnico{' '}<EtiquetaBeta className="tracking-normal" /></span>
+    : 'Análisis técnico'
   return (
     <div className="page-shell-wide py-4">
-      <PageHeader eyebrow="Análisis de mercado"
-        title={esBeta('/analisis-tecnico')
-          ? <span className="inline-flex items-center gap-2.5">Análisis técnico{' '}<EtiquetaBeta className="tracking-normal" /></span>
-          : 'Análisis técnico'}
-        subtitle={`Cómo se están moviendo los precios de ${libro ? 'los activos de tus clientes' : 'tus activos'} y de los de tu watchlist. En dólares, con el precio de cierre del último día de mercado.`}
-        action={<ComoSeLee />} />
-      <Pestanas activa={activa} cuentas={cuentas} onElegir={elegir} pestanas={pestanas} />
+      {activa === 'grafico' ? (
+        // La pestaña Gráfico, con el lugar para el gráfico (Nico, 08/12: mejora
+        // 2 del lienzo, «que el gráfico ocupe la pantalla», como TradingView):
+        // sin el rótulo ni la explicación de arriba, y en la compu el título y
+        // las pestañas en UN renglón. En el celular, el título y la ayuda arriba
+        // y las pestañas abajo, como siempre.
+        <div className="mb-3 lg:flex lg:items-center lg:gap-6 lg:border-b lg:border-line">
+          {/* En la compu este par no es una caja (`lg:contents`): el título va
+              primero en el renglón y la ayuda, al final (`lg:order-last`). */}
+          <div className="flex items-center justify-between gap-3 pb-1 lg:contents">
+            <h1 className="min-w-0 text-[20px] font-semibold text-ink-0 tracking-tight leading-tight whitespace-nowrap">{titulo}</h1>
+            <ComoSeLee compacto />
+          </div>
+          <Pestanas activa={activa} cuentas={cuentas} onElegir={elegir} pestanas={pestanas} compacto />
+        </div>
+      ) : (
+        <>
+          <PageHeader eyebrow="Análisis de mercado" title={titulo}
+            subtitle={`Cómo se están moviendo los precios de ${libro ? 'los activos de tus clientes' : 'tus activos'} y de los de tu watchlist. En dólares, con el precio de cierre del último día de mercado.`}
+            action={<ComoSeLee />} />
+          <Pestanas activa={activa} cuentas={cuentas} onElegir={elegir} pestanas={pestanas} />
+        </>
+      )}
       <div role="tabpanel" id="analisis-tecnico-panel" aria-labelledby={`analisis-tecnico-tab-${activa}`}>
         {activa === 'panorama' && <Panorama lista={lista} filas={filas} semana={semana} hidden={hidden} onVer={ver} onPestana={elegir} />}
         {activa === 'lista' && <TuLista datos={lista} filas={filas} />}

@@ -20,6 +20,12 @@
 //   · «+» busca con el MISMO buscador del botón del activo
 //     (utils/graficoTecnico.opcionesDelBuscador): «Apple» ofrece la acción en
 //     dólares y el CEDEAR en pesos.
+//   · Cada renglón (Nico, 08/12, mejora 3 del lienzo FHVyLjTbctHgYQSLmfsJcq):
+//     logo, ticker y nombre; la línea de los últimos 3 meses (la MISMA de la
+//     tabla de «Tu lista»: components/LineaTresMeses, en dólares, de la lectura
+//     técnica que la página ya trae — utils/listaDelGrafico.lineaDeFila, sin
+//     pedir nada más al servidor); y el precio con cuánto se movió hoy abajo.
+//     Sin lectura vigente, el hueco de la línea queda vacío.
 //   · Abajo, la ficha corta del que estás mirando (sólo en la compu: en el
 //     celular el menú de cada renglón hace lo mismo).
 //   · Arriba, «Lista» o «Cartera» (Nico, 10/11): con «Cartera», lo que tenés,
@@ -35,15 +41,16 @@ import {
   ArrowDown, ArrowUp, Bell, Check, ChevronDown, PanelRightClose, Pencil, Plus, Search, SlidersHorizontal, Trash2, X,
 } from 'lucide-react'
 import AssetLogo from './AssetLogo'
+import LineaTresMeses from './LineaTresMeses'
 import { useAnchoMinimo } from '../hooks/useIsMobile'
 import { usePrivacy } from '../contexts/PrivacyContext'
 import { urlDeActivo, miradaSinTenencia } from '../utils/buscadorRapido'
-import { opcionesDelBuscador, mismoGrafico } from '../utils/graficoTecnico'
+import { MARGEN_ABAJO_PX, opcionesDelBuscador, mismoGrafico } from '../utils/graficoTecnico'
 import { lecturaDeSeguido, nombreDeActivo } from '../utils/listaTecnica'
 import { clave } from '../utils/radiografia'
 import {
   AGRUPAR, BANDERAS, ORDENAR, ORDENAR_CARTERA, armarCartera, armarLista, banderaAlAgregar, colorDeBandera, enSuLugar, filaDelActivo, tipoDelLote,
-  guardarVista, lecturaCorta, loTenes, mover, nombreDeBandera, numerosDe, textoDeLaRueda, textoLoTenes,
+  guardarVista, lecturaCorta, lineaDeFila, loTenes, mover, nombreDeBandera, numerosDe, textoDeLaRueda, textoLoTenes,
   tipoDeSimbolo, tipoInfo, vistaGuardada,
 } from '../utils/listaDelGrafico'
 
@@ -51,6 +58,12 @@ const TOPE = 100   // main.WATCHLIST_TOPE
 const TONO = { 1: 'text-rendi-pos', '-1': 'text-rendi-neg', 0: 'text-ink-2' }
 const TONO_FONDO = { 1: 'bg-rendi-pos/15', '-1': 'bg-rendi-neg/15', 0: 'bg-bg-2' }
 const MANTENER_MS = 500   // mantener apretado en el celular
+// Las columnas de la compu: el activo (logo, ticker y nombre), la línea de 3
+// meses y el precio con cuánto se movió hoy abajo (Nico, 08/12, mejora 3 del
+// lienzo). Con «Var.» la de la derecha es más ancha: lleva también la plata.
+// Los títulos y los renglones usan las MISMAS, así quedan alineados.
+const COLUMNAS = { conVar: 'grid-cols-[minmax(0,1fr)_56px_96px]', sinVar: 'grid-cols-[minmax(0,1fr)_56px_76px]' }
+const COLUMNAS_RENGLON = { conVar: 'lg:grid-cols-[minmax(0,1fr)_56px_96px]', sinVar: 'lg:grid-cols-[minmax(0,1fr)_56px_76px]' }
 
 // ─── Si está abierta y «Cómo se ve»: en este navegador ──────────────────────
 
@@ -67,8 +80,9 @@ export function useVistaDeLaLista() {
   return { vista, abierta: vista.abierta ?? compu, compu, cambiar }
 }
 
-// Cuánto se deja libre abajo de la lista en la compu y el alto mínimo.
-const MARGEN_PX = 12
+// Cuánto se deja libre abajo de la lista en la compu (el mismo que abajo del
+// gráfico: utils/graficoTecnico.MARGEN_ABAJO_PX) y el alto mínimo.
+const MARGEN_PX = MARGEN_ABAJO_PX
 const ALTO_MINIMO_PX = 480
 // Dónde se pega arriba al bajar la página: debajo de la burbuja de Mervall-E,
 // que flota arriba a la derecha (components/voz/RendiMate, en
@@ -287,11 +301,10 @@ export default function ListaDelGrafico({ datos, activo, onElegir, deLaFicha = n
               {/* Los títulos de las columnas, en la compu. */}
               <div aria-hidden="true" className="hidden h-[26px] shrink-0 grid-cols-[28px_minmax(0,1fr)] items-center border-y border-line pr-2.5 text-[11.5px] text-ink-2 lg:grid">
                 <span />
-                <div className={`grid items-center gap-1.5 ${vista.verVar ? 'grid-cols-[minmax(0,1fr)_70px_56px_60px]' : 'grid-cols-[minmax(0,1fr)_82px_64px]'}`}>
+                <div className={`grid items-center gap-2 ${COLUMNAS[vista.verVar ? 'conVar' : 'sinVar']}`}>
                   <span>Activo</span>
-                  <span className="text-right">Último</span>
-                  {vista.verVar && <span className="text-right">Var.</span>}
-                  <span className="text-right">Var. %</span>
+                  <span className="text-center" title="Cómo se movió en los últimos 3 meses, en dólares (la línea del análisis técnico)">3 meses</span>
+                  <span className="text-right">{vista.verVar ? 'Precio · Var. hoy' : 'Precio · hoy'}</span>
                 </div>
               </div>
 
@@ -335,7 +348,7 @@ export default function ListaDelGrafico({ datos, activo, onElegir, deLaFicha = n
                           // lista que abre lo mismo (si lo seguís); si no, no hay.
                           const deLaLista = enTuLista(f)
                           return (
-                            <Renglon key={f.simbolo} f={f} sec={sec} verVar={vista.verVar}
+                            <Renglon key={f.simbolo} f={f} sec={sec} verVar={vista.verVar} linea={lineaDeFila(datos.indice, f)}
                               actual={(enCartera ? actualCartera : actual)?.simbolo === f.simbolo}
                               tenes={!enCartera && loTenes(f, datos.tenencias)} libro={libro} nombres={datos.nombres}
                               bandera={deLaLista ? deLaLista.bandera : undefined} conBandera={!!deLaLista}
@@ -426,7 +439,7 @@ function CargandoLista() {
 
 // `bandera` / `conBandera`: en tu cartera, la del renglón de tu lista (sin él,
 // no hay banderita ni menú).
-function Renglon({ f, sec, actual, verVar, tenes, libro = false, nombres, bandera = f.bandera, conBandera = true, puedeMover, arrastrar, arrastrando, soltar, onElegir, onBandera, onMenu, onMoverUno, onArrastrar, onSoltarSobre, onSoltar }) {
+function Renglon({ f, sec, actual, verVar, linea = null, tenes, libro = false, nombres, bandera = f.bandera, conBandera = true, puedeMover, arrastrar, arrastrando, soltar, onElegir, onBandera, onMenu, onMoverUno, onArrastrar, onSoltarSobre, onSoltar }) {
   const n = numerosDe(f)
   const t = tipoInfo(f.tipo)
   const nb = nombreDeBandera(bandera, nombres)
@@ -479,32 +492,36 @@ function Renglon({ f, sec, actual, verVar, tenes, libro = false, nombres, bander
           if (!puedeMover || !e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
           e.preventDefault(); onMoverUno(e.key === 'ArrowUp' ? -1 : 1)
         }}
-        className={`flex min-h-14 min-w-0 flex-1 select-none items-center gap-3 pl-4 pr-3.5 text-left lg:grid lg:h-9 lg:min-h-0 lg:gap-1.5 lg:p-0 ${
-          verVar ? 'lg:grid-cols-[minmax(0,1fr)_70px_56px_60px]' : 'lg:grid-cols-[minmax(0,1fr)_82px_64px]'}`}>
-        <span className="flex min-w-0 flex-1 items-center gap-2.5 lg:gap-[7px]">
+        className={`flex min-h-14 min-w-0 flex-1 select-none items-center gap-3 pl-4 pr-3.5 text-left lg:grid lg:h-11 lg:min-h-0 lg:gap-2 lg:p-0 ${
+          COLUMNAS_RENGLON[verVar ? 'conVar' : 'sinVar']}`}>
+        <span className="flex min-w-0 flex-1 items-center gap-2.5 lg:gap-2">
           <AssetLogo asset={f.ticker} size={32} className="lg:hidden" />
-          <AssetLogo asset={f.ticker} size={20} className="hidden lg:flex" />
+          <AssetLogo asset={f.ticker} size={26} className="hidden lg:flex" />
           <span className="min-w-0">
             <span className="flex items-center gap-1.5">
               <span className="whitespace-nowrap text-[15px] font-semibold lg:text-[13.5px]">{f.ticker}</span>
               {sec.mixta && t.tag && <span className="rounded-sm border border-line-2 px-1 text-[10px] font-semibold text-ink-1">{t.tag}</span>}
               {tenes && <span title={libro ? 'Lo tiene alguno de tus clientes' : 'Lo tenés en tu cartera'} className="h-1.5 w-1.5 shrink-0 rounded-full bg-data-violet" />}
             </span>
-            {nombre && <span className="block truncate text-[12.5px] text-ink-2 lg:hidden">{nombre}</span>}
+            {nombre && <span className="block truncate text-[12.5px] text-ink-2 lg:text-[11.5px] lg:leading-tight">{nombre}</span>}
           </span>
         </span>
+        {/* La forma de los últimos 3 meses (en el lugar fijo de su columna, con o sin línea). */}
+        <span className="flex w-14 shrink-0 justify-center">
+          <LineaTresMeses linea={linea} ancho={56} alto={24} vacio={null} />
+        </span>
         {f.pendiente ? (
-          <span className="esqueleto ml-auto h-3 w-16 rounded-sm bg-bg-2 lg:col-span-3" aria-label="Cargando el precio" />
+          <span className="esqueleto ml-auto h-3 w-16 rounded-sm bg-bg-2 lg:justify-self-end" aria-label="Cargando el precio" />
         ) : (
-          <>
-            <span className="tabular hidden text-right text-[13px] lg:block">{n.precio}</span>
-            {verVar && <span className={`tabular hidden text-right text-[13px] lg:block ${TONO[n.tono]}`}>{n.cambio}</span>}
-            <span className={`tabular hidden text-right text-[13px] font-medium lg:block ${TONO[n.tono]}`}>{n.pct}</span>
-            <span className="flex flex-col items-end gap-0.5 lg:hidden">
-              <span className="tabular text-[15px]">{n.precio}</span>
-              <span className={`tabular rounded px-1.5 py-px text-[12.5px] font-semibold ${TONO[n.tono]} ${TONO_FONDO[n.tono]}`}>{n.pct}</span>
+          // El precio y, abajo, cuánto se movió hoy (con «Var.» en «Cómo se ve»,
+          // también en plata, en la compu). En el celular el % va en su pastilla.
+          <span className="flex flex-col items-end gap-0.5 lg:gap-0">
+            <span className="tabular text-[15px] lg:text-[13px]">{n.precio}</span>
+            <span className="flex items-baseline gap-1.5 whitespace-nowrap">
+              {verVar && <span className={`tabular hidden text-[11.5px] lg:inline ${TONO[n.tono]}`}>{n.cambio}</span>}
+              <span className={`tabular rounded px-1.5 py-px text-[12.5px] font-semibold lg:rounded-none lg:bg-transparent lg:p-0 lg:text-[11.5px] lg:font-medium ${TONO[n.tono]} ${TONO_FONDO[n.tono]}`}>{n.pct}</span>
             </span>
-          </>
+          </span>
         )}
       </button>
     </div>

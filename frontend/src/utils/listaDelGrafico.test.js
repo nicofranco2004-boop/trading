@@ -9,8 +9,9 @@ import { instalarNavegadorMinimo } from '../testing/navegadorMinimo'
 import {
   BANDERAS, armarCartera, armarLista, banderaAlAgregar, pesosDeTuCartera, tipoEnTuCartera, colorDeBandera, enSuLugar, filaDe, filaDelActivo, guardarVista,
   lecturaCorta, loTenes, mover, nombreDeBandera, nombresDeBanderas, numerosDe, textoDeLaRueda, textoLoTenes,
-  tipoDeSimbolo, tipoDelLote, vistaGuardada, VISTA_DE_ENTRADA,
+  tipoDeSimbolo, tipoDelLote, vistaGuardada, VISTA_DE_ENTRADA, lineaDeFila,
 } from './listaDelGrafico'
+import { clave, indexarLecturas } from './radiografia'
 
 const AQUI = dirname(fileURLToPath(import.meta.url))
 const MAIN_PY = readFileSync(resolve(AQUI, '../../../backend/main.py'), 'utf8')
@@ -256,5 +257,37 @@ describe('«Cómo se ve» queda en este navegador', () => {
     expect(vistaGuardada()).toMatchObject({ agrupar: 'bandera', orden: 'tuyo', abierta: null })
     localStorage.setItem('rendi_grafico_lista', '{roto')
     expect(vistaGuardada()).toEqual({ ...VISTA_DE_ENTRADA })
+  })
+})
+
+// La línea de los últimos 3 meses de cada renglón (Nico, 08/12, mejora 3 del
+// lienzo): la de la lectura técnica que la página ya trae (el `indice`), del
+// MISMO papel que abre el gráfico al tocarlo.
+describe('la línea de 3 meses de cada renglón', () => {
+  // Cada lectura con su propia línea, para saber de cuál salió.
+  const lec = (asset, local, extra = {}) => ({
+    asset, local, disponible: true, lectura: { rsi: 50 },
+    linea: [{ d: '2026-09-08', c: 10 }, { d: '2026-12-07', c: `${asset}|${local}` }], ...extra,
+  })
+  const indice = indexarLecturas([lec('GGAL', true), lec('GGAL', false), lec('AAPL', false), lec('PLTR', false, { vieja: true })])
+  const de = (asset, local) => indice.get(clave(asset, local)).linea
+
+  it('«Lista»: GGAL.BA es la de BYMA; el CEDEAR, la de su acción de afuera', () => {
+    expect(lineaDeFila(indice, filaDe({ symbol: 'GGAL.BA' }))).toBe(de('GGAL', true))
+    expect(lineaDeFila(indice, filaDe({ symbol: 'AAPL.BA' }))).toBe(de('AAPL', false))
+    expect(lineaDeFila(indice, filaDe({ symbol: 'AAPL' }))).toBe(de('AAPL', false))
+  })
+
+  it('«Cartera»: manda dónde lo tenés según el servidor (`local`), no cómo se escribe', () => {
+    // El ADR de Galicia en Schwab y la acción en BYMA: el mismo «GGAL», dos líneas.
+    expect(lineaDeFila(indice, filaDe({ symbol: 'GGAL', cotiza: 'GGAL', local: false }))).toBe(de('GGAL', false))
+    expect(lineaDeFila(indice, filaDe({ symbol: 'GGAL', cotiza: 'GGAL.BA', local: true }))).toBe(de('GGAL', true))
+  })
+
+  it('sin lectura vigente, sin lectura o sin índice: ninguna (el hueco queda vacío)', () => {
+    expect(lineaDeFila(indice, filaDe({ symbol: 'PLTR' }))).toBeNull()
+    expect(lineaDeFila(indice, filaDe({ symbol: 'MSFT' }))).toBeNull()
+    expect(lineaDeFila(null, filaDe({ symbol: 'AAPL' }))).toBeNull()
+    expect(lineaDeFila(indice, null)).toBeNull()
   })
 })

@@ -3,9 +3,15 @@
 // ════════════════════════════════════════════════════════════════════════════
 // Dos lugares, cada uno con lo suyo (Nico, 28/10: «quedó demasiado cargada la
 // barra lateral… ponelo como aparece en TradingView»):
-//   · BarraGrafico, al costado: las herramientas de ANÁLISIS — líneas de
-//     tendencia y horizontales, Fibonacci y Elliott (UN botón cada uno, con un
-//     menú: el automático o marcarlo a mano), medir y borrar tus dibujos.
+//   · BarraGrafico, al costado: las herramientas de ANÁLISIS. Desde el 08/12,
+//     la MISMA barra que TradingView (Nico: «mismas herramientas y mismos
+//     logos»; lienzo FHVyLjTbctHgYQSLmfsJcq), con íconos propios
+//     (IconosHerramientas.jsx): los cursores; los grupos de herramientas
+//     (líneas, Fibonacci y Gann, patrones, pronóstico y medición, formas,
+//     texto y notas, íconos), cada uno UN botón con su menú, con el ícono de
+//     cada herramienta y su estrellita de favorita; medir y acercar una zona;
+//     imán, seguir dibujando, bloquear, ocultar y borrar; la lista de tus
+//     dibujos y tus favoritas (BarraFavoritas, la barrita flotante).
 //   · LeyendaIndicadores, arriba a la izquierda del gráfico: los INDICADORES
 //     (volumen, promedios, RSI, fuerza de la tendencia, balances, lo tuyo). Desde
 //     el 08/12, un botón que abre un panel de tarjetas, como el de Roxom: cada
@@ -29,15 +35,15 @@
 // con botones de 44 × 44 px y también sólo el ícono (Nico, 29/10: con el nombre
 // al lado era un renglón más antes del gráfico). El nombre queda para el lector
 // de pantalla y, en los que abren un menú, como título del menú.
-// El menú de Fibonacci y Elliott se abre al lado del botón (o debajo, si al lado
-// no entra) y por encima de todo: adentro de la fila que se desliza quedaría cortado.
+// El menú de cada grupo se abre al lado del botón (o debajo, si al lado no
+// entra) y por encima de todo: adentro de la fila que se desliza quedaría cortado.
 //
 // Algo sin datos para este activo (sin volumen, sin conteo de Elliott, sin
 // compras tuyas) no se esconde: queda gris y, al tocarlo, dice por qué.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import useCerrarAlTocarAfuera from '../../hooks/useCerrarAlTocarAfuera'
-import { Check, ChevronDown, Eye, EyeOff, RotateCcw, X } from 'lucide-react'
+import { Check, ChevronDown, Eye, EyeOff, RotateCcw, Star, Trash2, X } from 'lucide-react'
 import { borrar as borrarDelAlmacen, guardar as guardarEnAlmacen, leer as leerDelAlmacen } from '../../utils/almacen'
 import { CATALOGO } from '../../utils/catalogoDelAlmacen'
 import { CON_VISTA_PREVIA } from '../../utils/lecturaDeLaLista'
@@ -94,28 +100,52 @@ export const sonDeFabrica = (capas) => Object.keys(CAPAS_DE_FABRICA).every(k => 
  *                  interruptor (hace algo), se ve neutro,
  *     herramienta — se prende para usarla (medir, dibujar): apagada se ve como
  *                  un botón común,
- *     menu       — en vez de onClick, las opciones que abre (Fibonacci y
- *                  Elliott: automático o a mano): [{ id, nombre, detalle,
- *                  activo, interruptor, sinDatos, onClick }],
+ *     menu       — en vez de onClick, las opciones que abre (un grupo de
+ *                  herramientas; Fibonacci y Elliott: automático o a mano):
+ *                  [{ id, nombre, detalle, activo, interruptor, sinDatos,
+ *                  onClick, icono, favorita, onFavorita, onBorrar }].
+ *                  `icono`: el de la herramienta (en vez del tilde);
+ *                  `favorita`/`onFavorita`: su estrellita; `onBorrar`: un
+ *                  tachito al costado (la lista de tus dibujos),
+ *     cuadricula — además del menú, grillas de botones chicos (los íconos):
+ *                  [{ titulo, items: [{ id, glifo, nombre, emoji, activo, onClick }] }],
  *     estado     — el texto del globo,
  *     sinDatos   — por qué no se puede usar en este activo (deshabilitado) }
  * `onAviso(texto)`: al tocar algo sin datos, la explicación (en el celular no
  * hay globo al pasar el mouse); null al tocar cualquier otra cosa.
  */
 export default function BarraGrafico({ grupos, onAviso }) {
+  // En la compu la barra va parada al costado y toma el alto del gráfico SIN
+  // decidirlo (por eso va `absolute` adentro de su columna): con los 17 botones
+  // es más alta que el gráfico, y si lo decidiera, el gráfico estirado hasta el
+  // borde de la ventana (LecturaTecnica `hastaAbajo`) se medía con la barra y
+  // quedaba en su mínimo (medido 08/12). Si no entra, se desliza (como
+  // TradingView). En el celular es una fila arriba del gráfico, que se desliza
+  // de costado.
   return (
-    <div role="toolbar" aria-label="Herramientas del gráfico" data-tour="grafico-herramientas"
-      className="flex sm:flex-col gap-1.5 sm:gap-1 -mx-3 px-3 sm:mx-0 sm:px-0 pb-1.5 sm:pb-0 overflow-x-auto sm:overflow-visible shrink-0 sm:self-start">
-      {grupos.filter(g => g.length).map((g, k) => (
-        <div key={k} className={`flex sm:flex-col gap-1.5 sm:gap-1 shrink-0 ${k > 0 ? 'border-l sm:border-l-0 sm:border-t border-line/70 pl-1.5 sm:pl-0 sm:pt-1' : ''}`}>
-          {g.map(b => (b.menu ? <BotonConMenu key={b.id} b={b} onAviso={onAviso} /> : <Boton key={b.id} b={b} onAviso={onAviso} />))}
-        </div>
-      ))}
+    <div className="shrink-0 sm:relative sm:w-9">
+      <div role="toolbar" aria-label="Herramientas del gráfico" data-tour="grafico-herramientas"
+        className="flex sm:flex-col gap-1.5 sm:gap-1 -mx-3 px-3 sm:mx-0 sm:px-0 pb-1.5 sm:pb-0 overflow-x-auto scrollbar-none sm:absolute sm:inset-y-0 sm:left-0 sm:w-9 sm:overflow-x-hidden sm:overflow-y-auto">
+        {grupos.filter(g => g.length).map((g, k) => (
+          <div key={k} className={`flex sm:flex-col gap-1.5 sm:gap-1 shrink-0 ${k > 0 ? 'border-l sm:border-l-0 sm:border-t border-line/70 pl-1.5 sm:pl-0 sm:pt-1' : ''}`}>
+            {g.map(b => (b.menu ? <BotonConMenu key={b.id} b={b} onAviso={onAviso} /> : <Boton key={b.id} b={b} onAviso={onAviso} />))}
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
 
 function Boton({ b, onAviso, refBoton, abierto }) {
+  // El globo con el nombre va FIJO en la pantalla, al lado del botón: adentro
+  // de la barra que se desliza quedaría cortado. Al pasar el mouse o con el
+  // foco del teclado (sólo compu).
+  const [globo, setGlobo] = useState(null)
+  const mostrarGlobo = (el) => {
+    if (typeof window === 'undefined' || (window.innerWidth || 0) < 640 || !el?.getBoundingClientRect) return
+    const r = el.getBoundingClientRect()
+    setGlobo({ left: r.right + 8, top: r.top + r.height / 2 })
+  }
   const interruptor = typeof b.activo === 'boolean'
   const estado = b.sinDatos || b.estado || ''
   const clase = b.sinDatos
@@ -128,11 +158,15 @@ function Boton({ b, onAviso, refBoton, abierto }) {
       aria-haspopup={b.menu ? 'menu' : undefined} aria-expanded={b.menu ? !!abierto : undefined}
       aria-disabled={b.sinDatos ? true : undefined}
       onClick={() => {
+        setGlobo(null)
         if (b.sinDatos) { onAviso?.(`${b.nombre}: ${b.sinDatos}`); return }
         onAviso?.(null)
         b.onClick()
       }}
-      className={`group relative shrink-0 inline-flex items-center justify-center h-11 w-11 sm:h-9 sm:w-9 rounded-lg border text-[12.5px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-rendi-accent ${clase}`}>
+      onMouseEnter={(e) => mostrarGlobo(e.currentTarget)} onMouseLeave={() => setGlobo(null)}
+      onFocus={(e) => { let teclado = false; try { teclado = e.currentTarget.matches(':focus-visible') } catch { /* navegador viejo */ } if (teclado) mostrarGlobo(e.currentTarget) }}
+      onBlur={() => setGlobo(null)}
+      className={`group relative shrink-0 inline-flex items-center justify-center h-11 w-11 sm:h-9 sm:w-9 rounded-lg border text-[12.5px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-rendi-accent ${clase}`}>
       <span aria-hidden="true" className={`relative inline-flex items-center justify-center w-5 h-5 ${b.sinDatos ? 'opacity-45 grayscale' : ''}`}>
         {b.icono}
       </span>
@@ -142,8 +176,8 @@ function Boton({ b, onAviso, refBoton, abierto }) {
       {b.sinDatos && <span className="sr-only">{`: ${b.sinDatos}`}</span>}
       {/* El globo con el nombre, al pasar el mouse o con el foco (sólo compu). */}
       {!abierto && (
-        <span aria-hidden="true"
-          className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-2 z-30 hidden sm:group-hover:block sm:group-focus-visible:block w-max max-w-[16rem] rounded border border-line-2 bg-bg-raised px-2 py-1 text-left text-[11.5px] leading-snug shadow-sm">
+        <span aria-hidden="true" style={globo || undefined}
+          className={`pointer-events-none fixed -translate-y-1/2 z-[70] ${globo ? 'block' : 'hidden'} w-max max-w-[16rem] rounded border border-line-2 bg-bg-raised px-2 py-1 text-left text-[11.5px] leading-snug shadow-sm`}>
           <span className="block font-semibold text-ink-0">{b.nombre}</span>
           {estado && <span className="block text-ink-2">{estado}</span>}
         </span>
@@ -168,10 +202,18 @@ function BotonConMenu({ b, onAviso }) {
     window.addEventListener('resize', cerrar)
     return () => { window.removeEventListener('scroll', cerrar, true); window.removeEventListener('resize', cerrar) }
   }, [lugar])
+  // Abajo de todo (la lista de tus dibujos, las favoritas) el menú se saldría
+  // de la pantalla: ya dibujado, se mide y se sube lo que haga falta.
+  useLayoutEffect(() => {
+    if (!lugar || !menu.current || typeof window === 'undefined') return
+    const alto = menu.current.getBoundingClientRect?.().height || 0
+    const tope = Math.max(8, (window.innerHeight || 0) - alto - 8)
+    if (alto > 0 && lugar.top > tope) setLugar(l => (l ? { ...l, top: tope } : l))
+  }, [lugar])
   const abrir = () => {
     if (lugar) { setLugar(null); return }
     const r = boton.current?.getBoundingClientRect?.() || { left: 0, right: 0, top: 0, bottom: 0 }
-    const ancho = 256
+    const ancho = ANCHO_MENU
     const vw = typeof window !== 'undefined' ? window.innerWidth || 1024 : 1024
     // Al lado del botón si entra (la barra parada de la compu); si no, debajo
     // (la fila del celular), sin salirse de la pantalla.
@@ -184,31 +226,109 @@ function BotonConMenu({ b, onAviso }) {
       <Boton b={{ ...b, onClick: abrir }} onAviso={onAviso} refBoton={boton} abierto={!!lugar} />
       {lugar && (
         <div ref={menu} role="menu" aria-label={b.nombre}
-          className="fixed z-[60] w-64 rounded-lg border border-line-2 bg-bg-raised p-1 shadow-lg"
+          className="fixed z-[60] w-72 max-h-[80vh] overflow-y-auto rounded-lg border border-line-2 bg-bg-raised p-1 shadow-lg"
           style={{ left: lugar.left, top: lugar.top }}>
           <div className="px-2.5 pt-1.5 pb-1 text-[12px] font-semibold text-ink-0">{b.nombre}</div>
           {b.menu.map(o => (
-            <button key={o.id} type="button" data-capa={o.id}
-              role={o.interruptor ? 'menuitemcheckbox' : 'menuitem'}
-              aria-checked={o.interruptor && !o.sinDatos ? !!o.activo : undefined}
-              aria-disabled={o.sinDatos ? true : undefined}
-              onClick={() => {
-                setLugar(null)
-                if (o.sinDatos) { onAviso?.(`${b.nombre} (${o.nombre.toLowerCase()}): ${o.sinDatos}`); return }
-                onAviso?.(null)
-                o.onClick()
-              }}
-              className={`w-full flex items-start gap-2 rounded px-2.5 py-2 min-h-11 sm:min-h-0 text-left hover:bg-bg-2 ${o.sinDatos ? 'opacity-55 cursor-not-allowed' : ''}`}>
-              <span aria-hidden="true" className={`mt-0.5 inline-flex items-center justify-center w-4 h-4 rounded border text-[10px] font-bold ${o.activo && !o.sinDatos ? 'border-rendi-accent bg-rendi-accent text-bg-0' : 'border-line-2 text-transparent'}`}>✓</span>
-              <span className="min-w-0">
-                <span className="block text-[12.5px] text-ink-0">{o.nombre}</span>
-                <span className="block text-[11.5px] text-ink-2 leading-snug">{o.sinDatos || o.detalle}</span>
-              </span>
-            </button>
+            <div key={o.id} className="flex items-stretch gap-0.5">
+              <button type="button" data-capa={o.id}
+                role={o.interruptor ? 'menuitemcheckbox' : 'menuitem'}
+                aria-checked={o.interruptor && !o.sinDatos ? !!o.activo : undefined}
+                aria-current={!o.interruptor && o.activo ? 'true' : undefined}
+                aria-disabled={o.sinDatos ? true : undefined}
+                onClick={() => {
+                  setLugar(null)
+                  // Cada opción dice qué es por sí sola («Fibonacci automático»).
+                  if (o.sinDatos) { onAviso?.(`${o.nombre}: ${o.sinDatos}`); return }
+                  onAviso?.(null)
+                  o.onClick()
+                }}
+                className={`min-w-0 flex-1 flex items-start gap-2 rounded px-2.5 py-2 min-h-11 sm:min-h-0 text-left hover:bg-bg-2 ${o.activo && !o.interruptor ? 'bg-rendi-accent/10' : ''} ${o.sinDatos ? 'opacity-55 cursor-not-allowed' : ''}`}>
+                {o.icono && !o.interruptor ? (
+                  <span aria-hidden="true" className={`mt-px inline-flex items-center justify-center w-5 h-5 shrink-0 ${o.activo ? 'text-rendi-accent' : 'text-ink-1'}`}>{o.icono}</span>
+                ) : (
+                  <span aria-hidden="true" className={`mt-0.5 inline-flex items-center justify-center w-4 h-4 shrink-0 rounded border text-[10px] font-bold ${o.activo && !o.sinDatos ? 'border-rendi-accent bg-rendi-accent text-bg-0' : 'border-line-2 text-transparent'}`}>✓</span>
+                )}
+                <span className="min-w-0">
+                  <span className="block text-[12.5px] text-ink-0">{o.nombre}</span>
+                  <span className="block text-[11.5px] text-ink-2 leading-snug">{o.sinDatos || o.detalle}</span>
+                </span>
+              </button>
+              {/* La estrellita: la herramienta va a la barrita de tus favoritas. */}
+              {o.onFavorita && (
+                <button type="button" data-favorita={o.id} aria-pressed={!!o.favorita}
+                  aria-label={o.favorita ? `Sacar ${o.nombre} de tus favoritas` : `Agregar ${o.nombre} a tus favoritas`}
+                  title={o.favorita ? 'Sacar de tus favoritas' : 'Agregar a tus favoritas'}
+                  onClick={() => o.onFavorita()}
+                  className={`shrink-0 inline-flex items-center justify-center w-9 rounded hover:bg-bg-2 ${o.favorita ? 'text-data-amber' : 'text-ink-3 hover:text-ink-1'}`}>
+                  <Star size={15} fill={o.favorita ? 'currentColor' : 'none'} aria-hidden="true" />
+                </button>
+              )}
+              {o.onBorrar && (
+                <button type="button" data-borrar={o.id} aria-label={`Borrar ${o.nombre}`} title="Borrar"
+                  onClick={() => { setLugar(null); onAviso?.(null); o.onBorrar() }}
+                  className="shrink-0 inline-flex items-center justify-center w-9 rounded text-ink-2 hover:text-rendi-neg hover:bg-bg-2">
+                  <Trash2 size={15} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          ))}
+          {/* Los íconos: una grilla por clase (emojis; flechas y formas). */}
+          {(b.cuadricula || []).map(g => (
+            <div key={g.titulo} className="px-1.5 pb-1.5">
+              <div className="px-1 pt-1.5 pb-1 text-[11.5px] text-ink-2">{g.titulo}</div>
+              <div role="group" aria-label={g.titulo} className="grid grid-cols-6 gap-1">
+                {g.items.map(x => (
+                  <button key={x.id} type="button" data-capa={x.id} role="menuitem" aria-label={x.nombre} title={x.nombre}
+                    aria-current={x.activo ? 'true' : undefined} aria-disabled={x.sinDatos ? true : undefined}
+                    onClick={() => {
+                      setLugar(null)
+                      if (x.sinDatos) { onAviso?.(`${b.nombre}: ${x.sinDatos}`); return }
+                      onAviso?.(null)
+                      x.onClick()
+                    }}
+                    className={`inline-flex items-center justify-center h-10 sm:h-9 rounded border text-[18px] leading-none ${x.activo ? 'border-rendi-accent bg-rendi-accent/15' : 'border-line bg-bg-2 hover:border-ink-3'} ${x.emoji ? '' : 'font-bold text-ink-0'}`}>
+                    {x.glifo}
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
       )}
     </>
+  )
+}
+
+// El ancho del menú de un grupo (el del lienzo: 300 px; w-72 son 288).
+const ANCHO_MENU = 288
+
+/**
+ * La barrita flotante con tus herramientas favoritas (Nico, 08/12: las
+ * «Favoritas» de TradingView): las que marcaste con la estrellita en los
+ * menús, una al lado de la otra, sin abrir ningún menú. Va abajo en el medio
+ * del gráfico (arriba están los indicadores). `items`: las opciones de los
+ * menús, tal cual (su ícono, su nombre, prendida o no, qué hace).
+ */
+export function BarraFavoritas({ items, onAviso }) {
+  if (!items?.length) return null
+  return (
+    <div role="toolbar" aria-label="Tus herramientas favoritas" data-favoritas=""
+      className="flex items-center gap-0.5 rounded-lg border border-line-2 bg-bg-raised/95 p-0.5 shadow-md">
+      {items.map(o => (
+        <button key={o.id} type="button" data-capa={`fav-${o.id}`} aria-pressed={!!o.activo} title={o.nombre}
+          aria-disabled={o.sinDatos ? true : undefined}
+          onClick={() => {
+            if (o.sinDatos) { onAviso?.(`${o.nombre}: ${o.sinDatos}`); return }
+            onAviso?.(null)
+            o.onClick()
+          }}
+          className={`inline-flex items-center justify-center h-10 w-10 sm:h-8 sm:w-8 rounded ${o.activo ? 'bg-rendi-accent/15 text-rendi-accent' : 'text-ink-1 hover:bg-bg-2 hover:text-ink-0'} ${o.sinDatos ? 'opacity-50 cursor-not-allowed' : ''}`}>
+          <span aria-hidden="true" className="inline-flex items-center justify-center w-5 h-5">{o.icono}</span>
+          <span className="sr-only">{o.nombre}</span>
+        </button>
+      ))}
+    </div>
   )
 }
 

@@ -43,14 +43,19 @@
 // lectura de hoy» (el párrafo a pedido, uno por activo y por día, que ven todos,
 // y las preguntas para seguir en el chat); en la pestaña «Gráfico», que no tiene
 // esa tarjeta, debajo de la leyenda.
+//
+// En la pestaña «Gráfico», en la compu (Nico, 08/12), el gráfico se estira
+// hasta el borde de abajo de la ventana (`hastaAbajo`) y sus botones suben al
+// renglón del activo de esa página (`botonesEn`). En la ficha no cambia nada.
 
 import { cloneElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import useCerrarAlTocarAfuera from '../../hooks/useCerrarAlTocarAfuera'
 import { Bell, Brush, ChevronDown, LineChart, Maximize2, Minimize2, Redo2, RotateCcw, Ruler, StickyNote, Trash2, Undo2 } from 'lucide-react'
 import { usePrivacy } from '../../contexts/PrivacyContext'
 import AssetMiniChart from '../home/AssetMiniChart'
 import ManijaDeAlto, { altoDelPanel, altosGuardados, guardarAltos, olvidarAltos } from './ManijaDeAlto'
-import BarraGrafico, { CAPAS_DE_FABRICA, LeyendaIndicadores, capasGuardadas, guardarCapas, olvidarCapas, sonDeFabrica, TIPO_DE_FABRICA } from './BarraGrafico'
+import BarraGrafico, { BarraFavoritas, CAPAS_DE_FABRICA, LeyendaIndicadores, capasGuardadas, guardarCapas, olvidarCapas, sonDeFabrica, TIPO_DE_FABRICA } from './BarraGrafico'
 import { lecturasDeLaLista, diaDeLaLectura, verConPrevia } from '../../utils/lecturaDeLaLista'
 import MiniIndicador from './MiniIndicador'
 import CapaFibonacci, { COLOR_FIB, ID_FIB_AUTO, TarjetaFibonacci, preciosDeLaCapa, trazosDelFibonacci, ventanaDelTramo, ventanaDesde } from './CapaFibonacci'
@@ -67,11 +72,16 @@ import { factorDeFechas, fechaDeLaMira, marcasDeFechas, marcasDePrecioEn, empeza
 import { ESCALA_DE_FABRICA, anchoQueVale, armarEscala, cabeEnLaEscala, escalaDe, esLog, ladoDeAfuera, largoEnEje, precioALaAltura, precioCorrido, rangoConAire } from '../../utils/escalaPrecio'
 import { PRIORIDAD, taparRotulos } from '../../utils/rotulos'
 import { ANCHO_DEL_GRAFICO, archivoDelGrafico, specDelGrafico } from '../../utils/imagenGrafico'
+// Lo que queda libre abajo del gráfico estirado hasta el borde (`hastaAbajo`):
+// el mismo margen de la lista del costado, así los dos terminan a la misma altura.
+import { MARGEN_ABAJO_PX } from '../../utils/graficoTecnico'
 import {
   DIBUJOS_MAXIMOS, copiaLocal, etiquetasDe, diaDelPunto, dibujoCorrido, dibujoTocado, dibujosDelServidor, dibujosGuardados, guardarDibujos, idNuevo,
   marcarSubidos, PINCEL_MAXIMO, COLORES_DIBUJO, colorDeLosNuevos, recordarColor, precioRedondo, puntasDe, puntoDelDia, subirDibujos,
-  limpiarNota, useDuenoDeLaCopia, posicionNueva, resultadoDePosicion,
+  limpiarNota, useDuenoDeLaCopia, posicionNueva, resultadoDePosicion, favoritasGuardadas, guardarFavoritas,
 } from '../../utils/dibujos'
+import { CON_TEXTO, FIGURAS, SIMBOLOS, pasoDe, regresion, simboloDe, toquesDe } from '../../utils/figuras'
+import { IconoDe } from './IconosHerramientas'
 import {
   haciaDondeVa,
   RSI_CASTIGADO, RSI_ESTIRADO, ADX_CLAVE, fmtAdx, tarjetas, conAvisosDeHoy, tarjetaBandas, lineaPromedio, marcas, variacionDeHoy,
@@ -93,6 +103,11 @@ import { borrar as borrarDelAlmacen, guardar as guardarEnAlmacen, leer as leerDe
 import { CATALOGO } from '../../utils/catalogoDelAlmacen'
 
 const v = (t) => `rgb(var(--${t}))`
+// El cursor del mouse sobre el gráfico según el puntero elegido en la barra
+// (Nico, 08/12): la cruz, un punto (sin flecha: el punto se dibuja), la flecha
+// de siempre o la goma de borrar.
+const CLASE_PUNTERO = { cruz: 'cursor-crosshair', punto: 'cursor-none', flecha: 'cursor-default', goma: 'cursor-default' }
+
 const COLOR = {
   precio: v('ink-0'),
   media200: v('rendi-accent'),
@@ -285,6 +300,12 @@ export default function LecturaTecnica({
   // ficha van la lectura y las tarjetas en pestañas (LecturaDeHoy.jsx,
   // TarjetasPorTema.jsx).
   soloGrafico = false,
+  // La pestaña «Gráfico» en la compu (Nico, 08/12: mejora 2 del lienzo, «que el
+  // gráfico ocupe la pantalla»): el gráfico se estira hasta el borde de abajo
+  // de la ventana (`hastaAbajo`) y sus botones van en el renglón del activo de
+  // la página (`botonesEn`, el lugar que deja pages/GraficoTecnico.jsx). En
+  // pantalla completa, todo como siempre.
+  hastaAbajo = false, botonesEn = null,
 }) {
   const { hidden: oculto } = usePrivacy()
   const [moneda, setMoneda] = useState(() => (lineaDeLaDireccion()?.moneda === 'ars' ? 'ars' : 'usd'))
@@ -322,9 +343,34 @@ export default function LecturaTecnica({
   // Una herramienta por vez: medir, dibujar o ninguna.
   const [dibujar, setDibujarEstado] = useState({ tipo: null, puntos: [] })
   const setMedir = (f) => { setDibujarEstado({ tipo: null, puntos: [] }); setMedirEstado(f) }
+  // Lo de la barra como la de TradingView (Nico, 08/12), por esta visita:
+  // `puntero` (la cruz, un punto, la flecha o la goma de borrar), el imán
+  // (pega cada toque al precio de apertura, cierre, máximo o mínimo de su
+  // vela), seguir dibujando (la herramienta queda elegida después de cada
+  // dibujo), bloquear (que no se muevan sin querer) y ocultar (no se ven, no
+  // se borran).
+  const [puntero, setPuntero] = useState('cruz')
+  const [iman, setIman] = useState(false)
+  const [seguirDibujando, setSeguirDibujando] = useState(false)
+  const [bloqueados, setBloqueados] = useState(false)
+  const [ocultos, setOcultos] = useState(false)
+  // Tus herramientas preferidas (la estrellita de cada una en los menús) y la
+  // barrita flotante que las muestra: quedan en este navegador (utils/dibujos).
+  const [favoritas, setFavoritas] = useState(favoritasGuardadas)
+  const [verFavoritas, setVerFavoritas] = useState(() => favoritasGuardadas().length > 0)
+  const alternarFavorita = (id) => {
+    const nuevas = favoritas.includes(id) ? favoritas.filter(x => x !== id) : [...favoritas, id]
+    setFavoritas(nuevas); guardarFavoritas(nuevas)
+    if (!favoritas.includes(id)) setVerFavoritas(true)
+  }
   // Prender una herramienta suelta lo elegido: si no, con una nota elegida y
   // otra escribiéndose, Suprimir borraba la elegida sin que se viera.
-  const setDibujar = (f) => { setMedirEstado({ activo: false, a: null, b: null }); setElegido(null); setDibujarEstado(f) }
+  // Con una herramienta elegida, tus dibujos se vuelven a ver (si no, dibujarías
+  // a ciegas encima de los ocultos); y el puntero vuelve a ser la cruz.
+  const setDibujar = (f) => {
+    setMedirEstado({ activo: false, a: null, b: null }); setElegido(null); setDibujarEstado(f)
+    if (f?.tipo) { setOcultos(false); setPuntero(p => (p === 'goma' ? 'cruz' : p)) }
+  }
   useEffect(() => {
     setMedirEstado(m => ({ ...m, a: null, b: null }))
     setDibujarEstado(d => ({ ...d, puntos: [] }))
@@ -346,11 +392,12 @@ export default function LecturaTecnica({
   const [textoNota, setTextoNota] = useState('')
   const [editandoNota, setEditandoNota] = useState(false)
   useEffect(() => { setEditandoNota(false) }, [elegido])
-  useEffect(() => { if (dibujar.tipo !== 'nota') setTextoNota('') }, [dibujar.tipo])
+  useEffect(() => { if (!seEscribe(dibujar.tipo)) setTextoNota('') }, [dibujar.tipo])
   // Mirando la cuenta de un cliente (asesor), tus notas no van: son tuyas y no
   // dicen de qué cliente son (el servidor tampoco las manda ni las toca ahí).
+  // Desde el 08/12, tampoco tus textos y globos de texto (utils/figuras CON_TEXTO).
   const conNotas = !getClientContext()
-  const misDibujos = (dibujos[moneda] ?? dibujosGuardados(asset, moneda, dueno)).filter(d => conNotas || d.tipo !== 'nota')
+  const misDibujos = (dibujos[moneda] ?? dibujosGuardados(asset, moneda, dueno)).filter(d => conNotas || !CON_TEXTO.includes(d.tipo))
   // Las monedas en las que ya dibujaste algo en esta visita: si los de la
   // cuenta llegan después, no pisan lo recién dibujado.
   const tocados = useRef(new Set())
@@ -491,7 +538,7 @@ export default function LecturaTecnica({
   // la tesis se borra donde se edita (la ficha) y el grupo es varias cosas.
   // Con una nota escribiéndose o corrigiéndose, las teclas son del texto
   // (aunque el foco haya quedado afuera): ni Suprimir ni Cmd+Z tocan los dibujos.
-  const escribiendo = (dibujar.tipo === 'nota' && dibujar.puntos.length > 0) || editandoNota
+  const escribiendo = (seEscribe(dibujar.tipo) && dibujar.puntos.length >= toquesParaEscribir(dibujar.tipo)) || editandoNota
   borrarRef.current = elegido && !escribiendo && !dibujar.tipo && !esClaveDeTesis(elegido) && !esClaveDeGrupo(elegido) ? () => borrarDibujo(elegido) : null
   const cancelarRef = useRef(null)
   const deshacerRef = useRef(null)
@@ -575,8 +622,11 @@ export default function LecturaTecnica({
   // En pantalla completa el gráfico ocupa todo el alto que queda (Nico, 08/12:
   // «que la pantalla completa muestre únicamente el gráfico… en TradingView se
   // ve mucho más amplio»): lo mide Marco y llega acá en px. Al achicar, se olvida.
+  // Fuera de pantalla completa, con `hastaAbajo`, lo mismo: el alto que entra
+  // hasta el borde de abajo de la ventana. Sin ninguno de los dos, se olvida.
   const [altoGrande, setAltoGrande] = useState(null)
-  useEffect(() => { if (!grande) setAltoGrande(null) }, [grande])
+  const ajustado = grande || hastaAbajo
+  useEffect(() => { if (!ajustado) setAltoGrande(null) }, [ajustado])
   useEffect(() => {
     if (!grande) return
     const antes = document.body.style.overflow
@@ -697,8 +747,8 @@ export default function LecturaTecnica({
   // `recientes`: cuántos días es «Lo reciente» (null = no hace falta).
   // `arriba`: «La lectura de hoy», encima del marco. Su lugar existe siempre
   // (null mientras carga): así el marco no se vuelve a armar al llegar los datos.
-  const marco = (hijos, { conPesos = datos.ars?.disponible !== false, visto = ventana ? null : rango ?? (anchoGrafico > 0 && anchoGrafico < ANCHO_ANGOSTO ? 'reciente' : 'todo'), recientes = null, textoReciente = null, compartir = null, antesDeCompartir = null, arriba = null, analisis = null } = {}) => (
-    <>{arriba}<Marco analisis={analisis} onAlto={setAltoGrande} moneda={moneda} setMoneda={setMoneda} rango={visto} setRango={elegirRango} recientes={recientes} textoReciente={textoReciente} compartir={compartir} antesDeCompartir={antesDeCompartir} archivo={archivoDelGrafico(asset)}
+  const marco = (hijos, { conPesos = datos.ars?.disponible !== false, visto = ventana ? null : rango ?? (anchoGrafico > 0 && anchoGrafico < ANCHO_ANGOSTO ? 'reciente' : 'todo'), recientes = null, textoReciente = null, compartir = null, antesDeCompartir = null, arriba = null, analisis = null, deshacer = null } = {}) => (
+    <>{arriba}<Marco analisis={analisis} deshacer={deshacer} onAlto={setAltoGrande} hastaAbajo={hastaAbajo} botonesEn={botonesEn} moneda={moneda} setMoneda={setMoneda} rango={visto} setRango={elegirRango} recientes={recientes} textoReciente={textoReciente} compartir={compartir} antesDeCompartir={antesDeCompartir} archivo={archivoDelGrafico(asset)}
       conPesos={conPesos} conTuyo={!!primera} tipo={tipo} setTipo={setTipo} intervalo={intervalo} setIntervalo={elegirIntervalo}
       grande={grande} setGrande={setGrande} titulo={titulo}>{hijos}</Marco></>
   )
@@ -707,7 +757,7 @@ export default function LecturaTecnica({
   // La MISMA altura que el gráfico (altoDelGrafico), también en pantalla
   // completa: era un 22rem fijo y, al pasar a 4H con las velas tardando, el
   // gráfico ampliado se achicaba y volvía a agrandarse (Nico, 31/10).
-  const areaCargando = altoDelArea(grande, altoGrande)
+  const areaCargando = altoDelArea(grande, ajustado ? altoGrande : null)
   const cargando = <div role="status" aria-label="Cargando gráfico" data-area-grafico="cargando" style={areaCargando.style} className={`${areaCargando.className} rounded-lg bg-bg-2/40 esqueleto`} />
   if (actual === undefined) {
     return moneda === 'usd' && datos.ars === undefined && !datos.usd ? (
@@ -869,17 +919,52 @@ export default function LecturaTecnica({
   const puntoGuardado = (i, precio, f = 0) => (porHora
     ? porHora.puntoDelLugar(i + f, precio, { fraccion: f > 0 }) : puntoDelDia(actual.puntos, i, precio, f))
   const lugarGuardado = (q) => (porHora ? porHora.lugarDelPunto(q) : diaDelPunto(actual.puntos, q))
+  // Después de un dibujo, la herramienta se apaga (como TradingView), salvo con
+  // «Seguir dibujando» prendido: queda elegida para hacer otro igual.
+  const terminado = () => setDibujarEstado(d => ({ tipo: seguirDibujando ? d.tipo : null, puntos: [], ...(seguirDibujando && d.simbolo ? { simbolo: d.simbolo } : {}) }))
   const tocar = (k, precio) => {
     if (!(precio > 0)) return
     const p = { i: diaDelLugar(k), precio }
     const guardado = (q) => puntoGuardado(q.i, q.precio)
-    if (dibujar.tipo === 'nota') {
+    if (seEscribe(dibujar.tipo) && dibujar.tipo !== 'nota') {
+      // El texto y el globo (utils/figuras): sus toques y después el texto (el
+      // cartel de arriba). Tocar de nuevo antes de guardar cambia de lugar el último.
+      const n = toquesDe(dibujar.tipo)
+      const puntos = dibujar.puntos.length >= n ? [...dibujar.puntos.slice(0, n - 1), p] : [...dibujar.puntos, p]
+      setDibujarEstado({ tipo: dibujar.tipo, puntos })
+    } else if (FIGURAS[dibujar.tipo]) {
+      const tipo = dibujar.tipo, f = FIGURAS[tipo]
+      const puntos = [...dibujar.puntos, p]
+      if (puntos.length < toquesDe(tipo)) { setDibujarEstado({ ...dibujar, puntos }); return }
+      if (f.ancho) {
+        // El canal de Fibonacci, como el canal: el tercer toque es el ancho (su 100 %).
+        const [a, b] = puntos.map(guardado)
+        const crudo = anchoDelCanal({ k: puntos[0].i, precio: puntos[0].precio }, { k: puntos[1].i, precio: puntos[1].precio }, { k: p.i, precio: p.precio }, escalaDePrecio)
+        const ancho = Math.round(crudo * 1e4) / 1e4 || crudo
+        if (anchoQueVale(ancho, escalaDePrecio)) cambiarDibujos([...misDibujos, { id: idNuevo(), tipo, a, b, ancho, ...marcaDeEscala(escalaDePrecio) }])
+        else if (crudo !== 0) setAviso('Ese canal no entra en la escala logarítmica: sus líneas quedarían a cientos de millones de veces una de la otra. Probá con la base menos empinada o con el tercer toque más cerca de ella.')
+      } else if (f.lista) {
+        cambiarDibujos([...misDibujos, { id: idNuevo(), tipo, puntos: puntos.map(guardado) }])
+      } else {
+        const [a, b] = puntos.map(guardado)
+        cambiarDibujos([...misDibujos, { id: idNuevo(), tipo, a, ...(b ? { b } : {}),
+          ...(f.escala ? marcaDeEscala(escalaDePrecio) : {}), ...(tipo === 'icono' ? { simbolo: dibujar.simbolo || 'cohete' } : {}) }])
+      }
+      terminado()
+    } else if (dibujar.tipo === 'zona') {
+      // «Acercar una zona»: dos toques y el gráfico muestra lo que queda entre los dos días.
+      if (!dibujar.puntos.length) { setDibujarEstado({ tipo: 'zona', puntos: [p] }); return }
+      const i1 = Math.min(dibujar.puntos[0].i, p.i), i2 = Math.max(dibujar.puntos[0].i, p.i)
+      const n = Math.max(RUEDAS_MINIMAS * (semanales ? 5 : 1), i2 - i1 + 1)
+      setVentana({ n, fin: Math.min(i1 + n, total + futuroMaximo(n)) })
+      setDibujarEstado({ tipo: null, puntos: [] })
+    } else if (dibujar.tipo === 'nota') {
       // Una nota: el punto y después el texto (el cartel de arriba). Tocar
       // otro punto antes de guardar la cambia de lugar.
       setDibujarEstado({ tipo: 'nota', puntos: [p] })
     } else if (dibujar.tipo === 'horizontal') {
       cambiarDibujos([...misDibujos, { id: idNuevo(), tipo: 'horizontal', precio: precioRedondo(precio) }])
-      setDibujarEstado({ tipo: null, puntos: [] })     // una línea por vez, como TradingView
+      terminado()     // una línea por vez, como TradingView (salvo «Seguir dibujando»)
     } else if (dibujar.tipo === 'tendencia' || dibujar.tipo === 'fibonacci') {
       if (!dibujar.puntos.length) { setDibujarEstado({ tipo: dibujar.tipo, puntos: [p] }); return }
       // La tendencia recuerda la escala en que se dibujó (recta en ella, también
@@ -894,7 +979,7 @@ export default function LecturaTecnica({
         // En 1H/4H el automático no se ve: se dice, si no, al volver a 1D no estaba.
         if (horas && ver.fib) setAviso('Se apagó el Fibonacci automático de las velas diarias, para que no se mezcle con el tuyo. Se vuelve a prender desde el botón Fibonacci, en 1D.')
       }
-      setDibujarEstado({ tipo: null, puntos: [] })
+      terminado()
     } else if (dibujar.tipo === 'canal') {
       // El canal paralelo (Nico, 29/10): dos toques para la línea de abajo y
       // el tercero, a la altura de la paralela (arriba o abajo).
@@ -907,13 +992,13 @@ export default function LecturaTecnica({
       // La misma regla que la cuenta: uno que no vale trabaría el guardado de todos tus dibujos.
       if (anchoQueVale(ancho, escalaDePrecio)) cambiarDibujos([...misDibujos, { id: idNuevo(), tipo: 'canal', a, b, ancho, ...marcaDeEscala(escalaDePrecio) }])
       else if (crudo !== 0) setAviso('Ese canal no entra en la escala logarítmica: sus dos líneas quedarían a cientos de millones de veces una de la otra. Probá con la primera línea menos empinada o con el tercer toque más cerca de ella.')
-      setDibujarEstado({ tipo: null, puntos: [] })
+      terminado()
     } else if (dibujar.tipo === 'extension') {
       const puntos = [...dibujar.puntos, p]
       if (puntos.length < 3) { setDibujarEstado({ tipo: 'extension', puntos }); return }
       const [a, b, c] = puntos.map(guardado)
       cambiarDibujos([...misDibujos, { id: idNuevo(), tipo: 'extension', a, b, c }])
-      setDibujarEstado({ tipo: null, puntos: [] })
+      terminado()
     } else if (LADO_POSICION[dibujar.tipo]) {
       // La posición (Nico, 03/11): un toque, en la entrada. Sale como en
       // TradingView: unas velas hacia adelante y con el stop a un 8 % de lo
@@ -926,7 +1011,7 @@ export default function LecturaTecnica({
       const a = guardado(p)
       const b = puntoGuardado(diaDelLugar(k + VELAS_DE_LA_POSICION), precio)
       cambiarDibujos([...misDibujos, { id: idNuevo(), ...posicionNueva(LADO_POSICION[dibujar.tipo], a, b, riesgo) }])
-      setDibujarEstado({ tipo: null, puntos: [] })
+      terminado()
     } else if (FORMA_ELLIOTT[dibujar.tipo]) {
       // El segundo click de un doble click cae en el mismo lugar que el
       // primero: no es una onda nueva (el doble click termina el conteo).
@@ -947,9 +1032,9 @@ export default function LecturaTecnica({
     if (puntos.length >= 2 && forma) {
       cambiarDibujos([...misDibujos, { id: idNuevo(), tipo: 'elliott', forma, puntos: puntos.map(q => puntoGuardado(q.i, q.precio)) }], { apaga: 'ell' })
       setVer(x => ({ ...x, ell: false }))
-      if (horas && ver.ell) setAviso('Se apagó el conteo automático de Elliott de las velas diarias, para que no se mezcle con el tuyo. Se vuelve a prender desde el botón Ondas de Elliott, en 1D.')
+      if (horas && ver.ell) setAviso('Se apagó el conteo automático de Elliott de las velas diarias, para que no se mezcle con el tuyo. Se vuelve a prender desde el botón Patrones, en 1D.')
     }
-    setDibujarEstado({ tipo: null, puntos: [] })
+    terminado()
   }
   // Un trazo del pincel (Nico, 29/10), ya soltado: cada punto a su día, con
   // la fracción del lugar para que no quede en escalones. La herramienta
@@ -962,7 +1047,23 @@ export default function LecturaTecnica({
       const base = Math.max(0, Math.floor(q.k))
       return puntoGuardado(diaDelLugar(base), q.precio, q.k - base)
     })
-    if (puntos.length >= 2) cambiarDibujos([...misDibujos, { id: idNuevo(), tipo: 'pincel', puntos: puntos.slice(0, PINCEL_MAXIMO) }])
+    // El resaltador (Nico, 08/12) es un trazo igual, que se ve grueso y transparente.
+    const tipo = dibujar.tipo === 'resaltador' ? 'resaltador' : 'pincel'
+    if (puntos.length >= 2) cambiarDibujos([...misDibujos, { id: idNuevo(), tipo, puntos: puntos.slice(0, PINCEL_MAXIMO) }])
+  }
+  // El imán (Nico, 08/12): el precio tocado va al más cercano de su vela
+  // (apertura, máximo, mínimo o cierre), como el imán fuerte de TradingView.
+  // `k`: el lugar en lo que se ve. Hacia adelante (sin vela) queda donde se tocó.
+  const imantar = (k, precio) => {
+    const v = dibujo.puntos[k]
+    const precios = v ? [v.o, v.h, v.l, v.c].filter(x => x > 0) : []
+    return precios.length ? precios.reduce((m, x) => (Math.abs(x - precio) < Math.abs(m - precio) ? x : m)) : precio
+  }
+  // La goma de borrar: un dibujo tuyo (o el Fibonacci o el conteo automáticos,
+  // que se apagan) se borra; una banderita de tu tesis no se borra desde acá: se elige.
+  const borrarConGoma = (id) => {
+    if (esClaveDeTesis(id) || esClaveDeGrupo(id)) { setElegido(id); return }
+    borrarDibujo(id)
   }
   // Doble click o click derecho en el gráfico mientras se cuenta: «hasta acá».
   const terminarDesdeElGrafico = () => {
@@ -1009,6 +1110,34 @@ export default function LecturaTecnica({
       setNotaAviso({ texto: `Moviste ${canal ? 'tu canal' : 'tu línea'}. El aviso ${canal ? 'lo' : 'la'} sigue: desde la próxima rueda mira esta posición.`, deshacer: true })
     }
   }
+  // Lo que se calcula con las velas, para un dibujo ya en lo que se ve (con
+  // `k`): la recta del canal de regresión (los cierres entre sus dos días, de
+  // la serie de esta temporalidad) y lo que mide un rango de fechas (cuántas
+  // velas y cuántos días corridos). La misma cuenta para lo guardado y para lo
+  // que se está dibujando (CapaDibujos `completar`).
+  function completarConVelas(d) {
+    if (d.tipo !== 'regresion' && d.tipo !== 'rango_fechas') return d
+    if (!d.a || !d.b) return d
+    const [p, q] = d.a.k <= d.b.k ? [d.a, d.b] : [d.b, d.a]
+    if (d.tipo === 'rango_fechas') {
+      const velas = Math.round(q.k - p.k)
+      const i1 = diaDelLugar(Math.round(p.k)), i2 = diaDelLugar(Math.round(q.k))
+      const f1 = serieConHoy[Math.min(Math.max(0, i1), serieConHoy.length - 1)]?.d
+      const f2 = serieConHoy[Math.min(Math.max(0, i2), serieConHoy.length - 1)]?.d
+      const corridos = f1 && f2 && i2 <= serieConHoy.length - 1 ? Math.round((Date.parse(f2) - Date.parse(f1)) / 86400000) : null
+      const unidad = horas ? 'velas' : semanales ? 'semanas' : 'ruedas'
+      const textoVelas = `${velas} ${velas === 1 ? unidad.slice(0, -1) : unidad}`
+      return { ...d, rotulo: corridos != null && !horas ? `${textoVelas} · ${corridos} ${corridos === 1 ? 'día' : 'días'}` : textoVelas }
+    }
+    // La regresión: con los cierres de TODAS las velas entre los dos días,
+    // también las que quedan fuera de lo que se ve (así no cambia al mover el
+    // gráfico; en 1H/4H, las horas). En semanales, las semanas que se ven.
+    const vela = (k) => (semanales ? dibujo.puntos[k] : serieConHoy[inicioVista + k])
+    const cierres = []
+    for (let k = Math.ceil(p.k); k <= Math.floor(q.k); k++) cierres.push({ k, c: vela(k)?.c })
+    const r = regresion(cierres)
+    return r ? { ...d, recta: { k1: p.k, k2: q.k, p1: r.en(p.k), p2: r.en(q.k), desvio: r.desvio } } : d
+  }
   // Los dibujos en lo que se ve: cada punto en su lugar (`k`) y su precio.
   // En 1H/4H el lugar ya trae la fracción de la vela; un dibujo con algún
   // punto sin lugar (antes de las velas de horas que hay) no se dibuja ahí.
@@ -1016,10 +1145,12 @@ export default function LecturaTecnica({
     const i = lugarGuardado(q)
     return i == null ? null : { k: lugarDelDia(i) + (porHora ? 0 : (q.f || 0)), precio: q.precio }
   }
+  // Lo que lleva una lista de puntos (un conteo, un trazo, un patrón) los pasa todos.
   const dibujosEnVista = misDibujos.map(d => (d.tipo === 'horizontal' ? d
-    : d.tipo === 'elliott' || d.tipo === 'pincel' ? { ...d, puntos: d.puntos.map(enVista) }
+    : Array.isArray(d.puntos) ? { ...d, puntos: d.puntos.map(enVista) }
       : { ...d, a: enVista(d.a), ...(d.b ? { b: enVista(d.b) } : {}), ...(d.c ? { c: enVista(d.c) } : {}) }))
     .filter(d => !(d.puntos || [d.a, d.b, d.c]).some(q => q === null))
+    .map(completarConVelas)
   const sinLugarEnHoras = porHora ? misDibujos.length - dibujosEnVista.length : 0
   // Qué pasó con cada posición desde la entrada, con las velas que hay (en
   // semanales, las diarias: el objetivo o el stop se tocan un día, no una
@@ -1043,10 +1174,20 @@ export default function LecturaTecnica({
     return { id: t.id, texto: t.texto, escrita_el: t.escrita_el, k: lugarDelDia(i), precio: serieConHoy[i].c }
   }).filter(Boolean)
   // La nota nueva, ya escrita: se guarda con el resto (deshacer la incluye).
+  // Dónde está un dibujo, para la lista de tus dibujos: su precio, o su día y
+  // su precio; lo que escribiste, su comienzo.
+  const dondeDelDibujo = (d) => {
+    if (d.tipo === 'horizontal') return fmtPrecio(d.precio, moneda)
+    if (CON_TEXTO.includes(d.tipo)) { const t = String(d.texto || ''); return `«${t.length > 40 ? `${t.slice(0, 40)}…` : t}»` }
+    const p = d.a || d.puntos?.[0]
+    return p ? `${fechaCorta(p.d)}${p.mas ? ` (+${p.mas})` : ''} · ${fmtPrecio(p.precio, moneda)}` : ''
+  }
+  // Lo mismo para el texto y el globo de texto (utils/figuras: `escribe`).
   const guardarNota = () => {
-    const texto = limpiarNota(textoNota), p = dibujar.puntos[0]
-    if (!texto || !p) return
-    cambiarDibujos([...misDibujos, { id: idNuevo(), tipo: 'nota', a: puntoGuardado(p.i, p.precio), texto }])
+    const tipo = dibujar.tipo, texto = limpiarNota(textoNota)
+    const [p, q] = dibujar.puntos
+    if (!texto || !p || (tipo === 'globo' && !q)) return
+    cambiarDibujos([...misDibujos, { id: idNuevo(), tipo, a: puntoGuardado(p.i, p.precio), ...(tipo === 'globo' ? { b: puntoGuardado(q.i, q.precio) } : {}), texto }])
     setDibujarEstado({ tipo: null, puntos: [] })
     setTextoNota('')
   }
@@ -1099,13 +1240,14 @@ export default function LecturaTecnica({
   // El cartel de las notas: escribiendo una nueva (con su punto ya tocado) o
   // con una nota, una versión de tu tesis o un grupo de banderitas elegido.
   const cartelDeNotas = borrarTodos ? null
-    : dibujar.tipo === 'nota' ? (dibujar.puntos.length ? 'escribir' : null)
-      : !dibujar.tipo && elegido && (queEsElegido === 'nota' || esClaveDeTesis(elegido) || esClaveDeGrupo(elegido)) ? 'elegido' : null
+    : seEscribe(dibujar.tipo) ? (dibujar.puntos.length >= toquesParaEscribir(dibujar.tipo) ? 'escribir' : null)
+      : !dibujar.tipo && elegido && (CON_TEXTO.includes(queEsElegido) || esClaveDeTesis(elegido) || esClaveDeGrupo(elegido)) ? 'elegido' : null
   const lugaresMinimos = (RUEDAS_MINIMAS + margenDerecho(RUEDAS_MINIMAS)) / (semanales ? 5 : 1)
   const compartir = () => specDelGrafico({
     activo: asset, moneda, puntos: dibujo.puntos, huecos: dibujo.huecos, lo: escala.current?.min, hi: escala.current?.max,
     escalaDePrecio: escala.current?.escalaDePrecio,
-    ver, tipo, semanales, cada: horas ? cadaHoras : null, dibujos: dibujosEnVista,
+    // Con «Ocultar dibujos» prendido, la imagen tampoco los lleva: lleva lo que se ve.
+    ver, tipo, semanales, cada: horas ? cadaHoras : null, dibujos: ocultos ? [] : dibujosEnVista,
     fibonacci: horas ? null : actual.fibonacci, elliott: horas ? null : actual.elliott,
     eventos: losEventos, convertida: actual.convertida, escala: actual.escala, fechaDatos: actual.lectura?.fecha,
     precio: (x) => fmtPrecio(x, moneda), volAlto: VOL_ALTO, adxTope: ADX_TOPE, squeeze: SQUEEZE, ultimaFecha,
@@ -1120,9 +1262,28 @@ export default function LecturaTecnica({
     misMarcas, promedio, moneda, pnlPctUsd, lineaSinTc, medir, setMedir,
     tenes: pnlPctUsd != null, operaste: pnlPctUsd != null || lotes.length > 0 || operaciones.length > 0,
     dibujar, setDibujar, cuantosDibujos: misDibujos.length, conNotas, cuantosSon: cuantosSon(misDibujos), pedirBorrarTodos: () => { setElegido(null); setBorrarTodos(true) },
-    deshacer, rehacer, puedeDeshacer: historia.current.atras.length > 0, puedeRehacer: historia.current.adelante.length > 0,
     nVista, acercar, serie, cada: horas ? cadaHoras : null,
+    puntero, setPuntero, iman, setIman, seguirDibujando, setSeguirDibujando, bloqueados, setBloqueados, ocultos, setOcultos,
+    verFavoritas, setVerFavoritas, favoritas, alternarFavorita, listaDeDibujos: misDibujos, elegido, setElegido,
+    elegirDibujo: setElegido, borrarUnDibujo: borrarDibujo, nombreDelDibujo, dondeDelDibujo,
   })
+  // Deshacer y rehacer (Nico, 29/10) van arriba, con los botones del gráfico
+  // (como en TradingView), desde que la barra del costado es la del lienzo (08/12).
+  const deshacerRehacer = (
+    <div className="inline-flex gap-0.5 bg-bg-2 border border-line rounded-lg p-0.5" role="group" aria-label="Deshacer y rehacer">
+      {[['deshacer', 'Deshacer', 'Vuelve atrás el último cambio de tus dibujos (Cmd/Ctrl+Z)', <Undo2 key="d" size={16} aria-hidden="true" />,
+        historia.current.atras.length > 0, deshacer, 'Todavía no hay nada para deshacer.'],
+      ['rehacer', 'Rehacer', 'Vuelve a hacer lo que deshiciste (Cmd/Ctrl+Shift+Z)', <Redo2 key="r" size={16} aria-hidden="true" />,
+        historia.current.adelante.length > 0, rehacer, 'No hay nada para rehacer: primero deshacé algo.'],
+      ].map(([id, nombre, ayuda, icono, puede, hacer, motivo]) => (
+        <button key={id} type="button" data-capa={id} aria-disabled={puede ? undefined : true} title={puede ? `${nombre}: ${ayuda}` : `${nombre}: ${motivo}`}
+          onClick={() => { if (puede) { setAviso(null); hacer() } else setAviso(`${nombre}: ${motivo}`) }}
+          className={`inline-flex items-center justify-center min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 rounded transition-colors ${puede ? 'text-ink-1 hover:text-ink-0 hover:bg-bg-1' : 'text-ink-3 opacity-50 cursor-not-allowed'}`}>
+          {icono}<span className="sr-only">{nombre}</span>
+        </button>
+      ))}
+    </div>
+  )
   // Al lado de cada indicador de la lista, lo que marca hoy: las palabras de las
   // tarjetas (`lista`), no otra cuenta. Con velas de horas elegidas, nada (la
   // lectura es del cierre diario). Y lo que se dibuja: lo elegido más la vista previa.
@@ -1202,9 +1363,9 @@ export default function LecturaTecnica({
             // Tus notas y tu tesis (NotasGrafico.jsx): escribir la nueva, o
             // leer, corregir, colorear o borrar la elegida. Arriba del
             // gráfico y a todo el ancho: en el celular, se lee entera.
-            <div role="group" aria-label={cartelDeNotas === 'escribir' ? 'Tu nota nueva' : 'Tu nota'}
+            <div role="group" aria-label={cartelDeNotas === 'escribir' ? (NUEVO_ESCRITO[dibujar.tipo] || 'Tu nota nueva') : (ESCRITO_ELEGIDO[queEsElegido] || 'Tu nota')}
               className="mb-2 rounded-lg border border-data-cyan/40 bg-data-cyan/10 px-3 py-2 text-[12.5px] text-ink-1 leading-relaxed">
-              <CartelDeNotas modo={cartelDeNotas} elegido={elegido} notas={misDibujos.filter(d => d.tipo === 'nota')} tesis={tesis}
+              <CartelDeNotas modo={cartelDeNotas} tipo={dibujar.tipo || 'nota'} elegido={elegido} notas={misDibujos.filter(d => CON_TEXTO.includes(d.tipo))} tesis={tesis}
                 texto={textoNota} setTexto={setTextoNota} onGuardar={guardarNota}
                 onCancelar={() => { setDibujarEstado({ tipo: null, puntos: [] }); setTextoNota('') }}
                 editando={editandoNota} setEditando={setEditandoNota} onCorregir={corregirNota}
@@ -1223,7 +1384,7 @@ export default function LecturaTecnica({
               <span className="flex-1 min-w-[12rem]">
                 {borrarTodos ? `¿Borrar ${cuantosSon(misDibujos)} de este activo en ${moneda === 'usd' ? 'dólares' : 'pesos'}? No se puede deshacer.`
                   : dibujar.tipo ? textoDibujando(dibujar)
-                    : ELEGIDO[queEsElegido]?.[0]}
+                    : elegidoDe(queEsElegido)?.[0]}
               </span>
               {borrarTodos ? (
                 <>
@@ -1239,7 +1400,7 @@ export default function LecturaTecnica({
                 <>
                   <button type="button" onClick={() => borrarDibujo(elegido)}
                     className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-8 px-3 rounded-lg border border-rendi-neg/50 bg-rendi-neg/10 text-ink-0 font-medium">
-                    <Trash2 size={14} aria-hidden="true" />{ELEGIDO[queEsElegido]?.[1] || 'Borrar esta línea'}
+                    <Trash2 size={14} aria-hidden="true" />{elegidoDe(queEsElegido)?.[1] || 'Borrar esta línea'}
                   </button>
                   {elegido !== ID_FIB_AUTO && elegido !== ID_ELL_AUTO && queEsElegido !== 'posicion' && misDibujos.some(d => d.id === elegido) && (
                     <ColoresDelDibujo actual={misDibujos.find(d => d.id === elegido)?.color || 'cian'} onElegir={(c) => {
@@ -1265,7 +1426,7 @@ export default function LecturaTecnica({
                   <button type="button" onClick={() => setDibujarEstado({ tipo: null, puntos: [] })}
                     className="min-h-10 sm:min-h-8 px-3 rounded-lg border border-line-2 text-ink-1 hover:text-ink-0">
                     {/* Con el pincel lo dibujado ya quedó guardado: no se cancela nada, se termina. */}
-                    {dibujar.tipo === 'pincel' ? 'Listo' : 'Cancelar'}
+                    {dibujar.tipo === 'pincel' || dibujar.tipo === 'resaltador' ? 'Listo' : 'Cancelar'}
                   </button>
                 </>
               )}
@@ -1275,7 +1436,7 @@ export default function LecturaTecnica({
             // 1H o 4H todavía sin sus velas: cargando, o lo que pasó (la
             // lectura y las tarjetas de abajo siguen siendo las diarias).
             porHoras.datos === undefined ? cargando : (
-              <div role="status" data-area-grafico="sin-velas" style={altoDelArea(grande, altoGrande).style} className={`${altoDelArea(grande, altoGrande).className} flex flex-col items-center justify-center gap-3 text-center text-sm text-ink-1 px-4`}>
+              <div role="status" data-area-grafico="sin-velas" style={altoDelArea(grande, ajustado ? altoGrande : null).style} className={`${altoDelArea(grande, ajustado ? altoGrande : null).className} flex flex-col items-center justify-center gap-3 text-center text-sm text-ink-1 px-4`}>
                 {porHoras.datos?.error
                   ? `No se pudieron traer las velas de ${INTERVALOS_POR_HORA[cadaHoras].nombre}.`
                   : porHoras.datos?.motivo === 'tope'
@@ -1298,7 +1459,8 @@ export default function LecturaTecnica({
             <LeyendaIndicadores items={botones.indicadores} onAviso={setAviso} deFabrica={deFabrica} onFabrica={volverDeFabrica}
               lecturas={lecturas} dia={diaDeLaLectura(actual.lectura)} previa={previa} onPrevia={setPrevia}
               mini={(i) => <MiniIndicador id={i.id} puntos={serie} promedio={promedio} colores={COLORES_MINI} icono={i.icono} />} />
-          } grande={grande} altoFijo={altoGrande} puntos={dibujo.puntos} huecos={dibujo.huecos} moneda={moneda} promedio={verVista.prom ? promedio : null}
+          } flotante={verFavoritas && botones.favoritas.length ? <BarraFavoritas items={botones.favoritas} onAviso={setAviso} /> : null}
+            grande={grande} altoFijo={ajustado ? altoGrande : null} puntos={dibujo.puntos} huecos={dibujo.huecos} moneda={moneda} promedio={verVista.prom ? promedio : null}
             marcas={verVista.marcas ? misMarcas : []} ver={verVista} tipo={tipo} cada={horas ? cadaHoras : null} cuenta={cuenta}
             escalaDePrecio={escalaDePrecio} onEscala={setEscalaDePrecio}
             altosPaneles={altosPaneles} onAltoPanel={setAltoPanel}
@@ -1342,12 +1504,16 @@ export default function LecturaTecnica({
               // Con el primer punto puesto, lo que daría la medición hasta el mouse.
               hasta: medir.a && !medir.b ? (k, precio) => medirEntre(serieConHoy, medir.a, { i: diaDelLugar(k), precio }) : null,
             } : null}
-            onToque={herramienta && herramienta !== 'pincel' ? tocar : null} onTerminar={terminarDesdeElGrafico}
-            onPincel={herramienta === 'pincel' ? trazarPincel : null}
+            onToque={herramienta && !esTrazo(herramienta) ? tocar : null} onTerminar={terminarDesdeElGrafico}
+            onPincel={esTrazo(herramienta) ? trazarPincel : null} tipoDeTrazo={herramienta}
             colorNuevo={colorNuevo === 'cian' ? null : colorNuevo}
-            dibujos={dibujosEnVista} resultados={resultados} elegido={elegido} onElegir={setElegido} onMoverDibujo={moverDibujo} escala={escala} tesis={tesisEnVista}
+            // «Ocultar dibujos» no los borra: no se ven ni se tocan. «Bloquear», no se arrastran.
+            dibujos={ocultos ? [] : dibujosEnVista} resultados={resultados} elegido={elegido} onElegir={setElegido} onMoverDibujo={bloqueados ? null : moverDibujo} escala={escala} tesis={tesisEnVista}
+            puntero={puntero} imantar={iman ? imantar : null} completar={completarConVelas}
+            onBorrarDibujo={puntero === 'goma' && !herramienta ? borrarConGoma : null}
             conAviso={misDibujos.filter(d => alertaDeLinea(avisos.items, { asset, moneda, dibujo: d.id })).map(d => d.id)}
-            trazo={dibujar.puntos.length ? { tipo: dibujar.tipo, puntos: dibujar.puntos.map(q => ({ k: lugarDelDia(q.i), precio: q.precio })) } : null} />
+            trazo={dibujar.puntos.length || (dibujar.tipo && toquesDe(dibujar.tipo) === 1)
+              ? { tipo: dibujar.tipo, puntos: dibujar.puntos.map(q => ({ k: lugarDelDia(q.i), precio: q.precio })), texto: textoNota, simbolo: dibujar.simbolo } : null} />
           )}
           {rangoVisto === 'tuyo' && !ventana && primera && primera < serie[0].d && (
             <p className="text-[11.5px] text-ink-2 mt-1">Lo tenés desde el {fechaCorta(primera)}; el gráfico empieza el {fechaCorta(serie[0].d)}, porque desde ahí hay historia de precios guardada.</p>
@@ -1358,6 +1524,7 @@ export default function LecturaTecnica({
     </>,
     // «Lo reciente» en palabras, por las fechas que abarca (en 1H/4H no son días de mercado).
     { visto: ventana ? null : rangoVisto, recientes, textoReciente: recientes ? cuantoEsReciente(serie[total - recientes].d, serie[total - 1].d) : null, compartir, antesDeCompartir,
+      deshacer: deshacerRehacer,
       // Lo que detecta Rendi, abajo del gráfico. En pantalla completa se ve
       // sólo con «Ver análisis» (Marco).
       analisis: <>
@@ -1410,6 +1577,15 @@ function EnCurso({ puntos, actualizada, demora = 0 }) {
 
 // Las herramientas de Elliott a mano y la forma de conteo que dibujan.
 const FORMA_ELLIOTT = { impulso: 'impulso', correccion: 'correccion' }
+// Lo que se escribe después de sus toques (Nico, 30/10 y 08/12): la nota (un
+// toque), el texto (uno) y el globo de texto (dos: a qué apunta y dónde va).
+const seEscribe = (tipo) => tipo === 'nota' || !!FIGURAS[tipo]?.escribe
+// El nombre del cartel de lo que se escribe (para el lector de pantalla).
+const NUEVO_ESCRITO = { nota: 'Tu nota nueva', texto: 'Tu texto nuevo', globo: 'Tu globo de texto nuevo' }
+const ESCRITO_ELEGIDO = { texto: 'Tu texto', globo: 'Tu globo de texto' }
+// Las que se dibujan arrastrando (un trazo), no con toques: el pincel y el resaltador.
+const esTrazo = (tipo) => tipo === 'pincel' || tipo === 'resaltador'
+const toquesParaEscribir = (tipo) => (tipo === 'nota' ? 1 : toquesDe(tipo))
 // Las de la posición y su lado; cuántas velas mide al crearla.
 const LADO_POSICION = { 'posicion-compra': 'compra', 'posicion-venta': 'venta' }
 const VELAS_DE_LA_POSICION = 20
@@ -1417,6 +1593,12 @@ const VELAS_DE_LA_POSICION = 20
 // Lo que dice el cartel mientras se dibuja. «Esc cancela», como TradingView.
 function textoDibujando({ tipo, puntos }) {
   const esc = ' (Esc cancela.)'
+  // Las de la barra del 08/12: lo que dice cada toque está en utils/figuras.
+  if (FIGURAS[tipo]) return pasoDe(tipo, puntos.length) + (FIGURAS[tipo].trazo ? '' : esc)
+  if (tipo === 'zona') {
+    return (puntos.length ? 'Ahora tocá dónde termina la zona: el gráfico muestra lo que queda entre los dos días.'
+      : 'Acercar una zona: tocá dónde empieza lo que querés ver de cerca.') + esc
+  }
   if (tipo === 'horizontal') return 'Tocá la altura del gráfico (el precio) donde va la línea horizontal.' + esc
   if (tipo === 'nota') return 'Tocá el punto del gráfico donde va tu nota: el día y el precio. Después la escribís.' + esc
   if (LADO_POSICION[tipo]) {
@@ -1459,14 +1641,16 @@ function cuantosSon(lista) {
   return d && n ? `tus ${dib} y ${n === 1 ? 'tu' : 'tus'} ${not}` : n ? (n === 1 ? 'tu nota' : `tus ${not}`) : (d === 1 ? 'tu dibujo' : `tus ${dib}`)
 }
 
-// El cartel de un dibujo elegido: [qué es, el botón de borrar].
+// El cartel de un dibujo elegido: [qué es, el botón de borrar]. Los de la
+// barra del 08/12, desde utils/figuras.
+const elegidoDe = (tipo) => ELEGIDO[tipo] || FIGURAS[tipo]?.elegido
 const ELEGIDO = {
   horizontal: ['Línea horizontal seleccionada. Arrastrala para cambiarle el precio.', 'Borrar esta línea'],
   tendencia: ['Línea de tendencia seleccionada. Arrastrala para moverla, o arrastrá una punta para corregirla.', 'Borrar esta línea'],
   fibonacci: ['Fibonacci seleccionado. Arrastralo para moverlo, o arrastrá una punta para corregir el tramo.', 'Borrar este Fibonacci'],
   extension: ['Extensión de Fibonacci seleccionada. Arrastrala para moverla, o arrastrá uno de sus puntos para corregirla.', 'Borrar esta extensión'],
   fibAuto: ['Fibonacci automático seleccionado. Si lo borrás, se desactiva; podés volver a activarlo desde el botón Fibonacci de la barra.', 'Borrar el Fibonacci automático'],
-  ellAuto: ['Conteo automático de Elliott seleccionado. Si lo borrás, se desactiva; podés volver a activarlo desde el botón Ondas de Elliott de la barra.', 'Borrar el conteo automático'],
+  ellAuto: ['Conteo automático de Elliott seleccionado. Si lo borrás, se desactiva; podés volver a activarlo desde el botón Patrones de la barra.', 'Borrar el conteo automático'],
   elliott: ['Conteo de Elliott seleccionado. Arrastralo para moverlo, o arrastrá una onda para corregirla.', 'Borrar este conteo'],
   canal: ['Canal seleccionado. Arrastralo para moverlo, arrastrá una punta para corregir la línea, o la paralela para ensancharlo.', 'Borrar este canal'],
   pincel: ['Trazo seleccionado. Arrastralo para moverlo.', 'Borrar este trazo'],
@@ -1480,7 +1664,7 @@ function periodoDeMovimiento(m) {
   return dias >= 700 ? 'Últimos 2 años' : `Desde el ${fechaCorta(m.desde)}`
 }
 
-function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReciente = null, conPesos = true, conTuyo = false, tipo, setTipo, intervalo, setIntervalo, grande = false, setGrande, titulo, compartir = null, antesDeCompartir = null, archivo, analisis = null, onAlto = null, children }) {
+function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReciente = null, conPesos = true, conTuyo = false, tipo, setTipo, intervalo, setIntervalo, grande = false, setGrande, titulo, compartir = null, antesDeCompartir = null, archivo, analisis = null, onAlto = null, hastaAbajo = false, botonesEn = null, deshacer = null, children }) {
   // En la ficha, ya ampliado (Nico, 24/10: «que sea automáticamente ampliado»).
   // Con «Pantalla completa», la MISMA sección fija sobre toda la página (no es
   // otra vista: mismos datos, mismos botones; R6). Arriba a la derecha, en UN
@@ -1499,20 +1683,40 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
   useEffect(() => { if (!grande) setVerAnalisis(false) }, [grande])
   const seccion = useRef(null)
   const caja = useRef(null)
+  const elGrafico = useRef(null)
   const elAnalisis = useRef(null)
-  // El alto que entra: lo que sobra (o falta) abajo de la caja, sumado al alto
-  // de hoy del gráfico. Con el análisis abierto no se mide: el botón ya no va
-  // contra el borde.
+  // Fuera de pantalla completa, en la pestaña «Gráfico» de la compu
+  // (`hastaAbajo`; Nico, 08/12: «que el gráfico ocupe la pantalla», mejora 2
+  // del lienzo): el gráfico, con el RSI y lo que haya prendido abajo, termina
+  // en el borde de abajo de la ventana, como la lista del costado
+  // (ListaDelGrafico.jsx, que deja el mismo margen). El análisis sigue debajo,
+  // bajando la página, como siempre.
+  const ajustaAbajo = !grande && hastaAbajo
+  // El alto que entra: lo que sobra (o falta) abajo, sumado al alto de hoy del
+  // gráfico. En pantalla completa, abajo de la caja (con «Ver análisis»); con el
+  // análisis abierto no se mide: el botón ya no va contra el borde. Con
+  // `hastaAbajo`, abajo del gráfico y sus paneles, medido en la PÁGINA (no en
+  // la pantalla): con la página bajada, el alto no cambia.
   const ajustar = useRef(null)
   ajustar.current = () => {
-    if (!grande || verAnalisis || !onAlto) return
-    const sec = seccion.current
+    if (!onAlto || !(grande ? !verAnalisis : ajustaAbajo)) return
     const area = areaDelGrafico(caja.current)
-    if (!sec || !area || !(sec.clientHeight > 0)) return
-    const arriba = sec.getBoundingClientRect().top
-    const abajoDeLaCaja = caja.current.getBoundingClientRect().bottom - arriba + (sec.scrollTop || 0)
-    const margen = parseFloat(getComputedStyle(sec).paddingBottom) || 0
-    const nuevo = altoQueEntra(area.getBoundingClientRect().height, sec.clientHeight - margen - abajoDeLaCaja)
+    if (!area) return
+    let sobra
+    if (grande) {
+      const sec = seccion.current
+      if (!sec || !(sec.clientHeight > 0)) return
+      const arriba = sec.getBoundingClientRect().top
+      const abajoDeLaCaja = caja.current.getBoundingClientRect().bottom - arriba + (sec.scrollTop || 0)
+      const margen = parseFloat(getComputedStyle(sec).paddingBottom) || 0
+      sobra = sec.clientHeight - margen - abajoDeLaCaja
+    } else {
+      const fin = elGrafico.current
+      if (!fin || !(window.innerHeight > 0)) return
+      const abajoEnLaPagina = fin.getBoundingClientRect().bottom + (window.scrollY || 0)
+      sobra = window.innerHeight - MARGEN_ABAJO_PX - abajoEnLaPagina
+    }
+    const nuevo = altoQueEntra(area.getBoundingClientRect().height, sobra)
     if (nuevo != null) onAlto(nuevo)
   }
   // Se vuelve a medir en DOS momentos:
@@ -1525,56 +1729,79 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
   // avisa cuando la caja cambia de tamaño, y si en el mismo instante un panel
   // se achica 40 px y el gráfico crece 40 por el ajuste anterior, la caja queda
   // igual, no avisa, y esos 40 quedaban de hueco abajo de «Ver análisis».
+  //   · fuera de pantalla completa, también cuando cambia el alto de la
+  //     ventana (la sección no cambia de tamaño y el vigilante no avisa).
   useLayoutEffect(() => { ajustar.current() })
+  const seAjusta = grande ? !verAnalisis : ajustaAbajo
   useLayoutEffect(() => {
-    if (!grande || verAnalisis || !onAlto || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => ajustar.current())
-    if (seccion.current) ro.observe(seccion.current)
-    if (caja.current) ro.observe(caja.current)
-    return () => ro.disconnect()
-  }, [grande, verAnalisis, onAlto])
+    if (!seAjusta || !onAlto) return undefined
+    const medir = () => ajustar.current()
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(medir)
+    if (ro && seccion.current) ro.observe(seccion.current)
+    if (ro && caja.current) ro.observe(caja.current)
+    if (!grande) window.addEventListener('resize', medir)
+    return () => { ro?.disconnect(); window.removeEventListener('resize', medir) }
+  }, [seAjusta, grande, onAlto])
   // Al abrirlo, se va hasta el análisis (abajo del gráfico).
   useEffect(() => {
     if (verAnalisis) elAnalisis.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }, [verAnalisis])
+  // Los botones de arriba a la derecha (deshacer y rehacer, pantalla completa,
+  // línea o velas, cada cuánto es una vela y la moneda con el período).
+  // data-tour: lo ilumina el recorrido de Análisis técnico (tour/pasosTecnico.js).
+  const botones = (
+    <div data-tour="grafico-vista" className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+      {/* «Compartir»: la imagen del gráfico (CompartirGrafico.jsx); sólo con
+          gráfico. En el celular va al lado de la ayuda, abajo de las fechas. */}
+      {deshacer}
+      {compartir && <CompartirGrafico armar={compartir} antes={antesDeCompartir} archivo={archivo} className="hidden sm:inline-flex" />}
+      {setGrande && (
+        <button type="button" data-capa="pantalla" onClick={() => setGrande(!grande)} aria-pressed={grande}
+          title={grande ? 'Volver a la ficha, con el menú de Rendi (también con Esc)' : 'Ver el gráfico en pantalla completa'}
+          className={`inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 sm:min-h-8 sm:min-w-0 sm:px-3 rounded-lg border text-xs font-medium transition-colors ${grande ? 'border-line-2 bg-bg-2 text-ink-0 hover:border-ink-3' : 'border-rendi-accent/55 bg-rendi-accent/15 text-ink-0 hover:border-rendi-accent'}`}>
+          {grande ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
+          <span className="sr-only sm:not-sr-only">{grande ? 'Achicar' : 'Pantalla completa'}</span>
+        </button>
+      )}
+      {setTipo && (
+        <div className="inline-flex gap-0.5 bg-bg-2 border border-line rounded-lg p-0.5" role="group" aria-label="Tipo de gráfico">
+          {[['linea', 'Línea', <LineChart key="l" size={16} aria-hidden="true" />], ['velas', 'Velas', <IconoVelas key="v" />]].map(([id, nombre, icono]) => (
+            <button key={id} type="button" data-capa={id} onClick={() => setTipo(id)} aria-pressed={tipo === id}
+              title={`Gráfico de ${nombre.toLowerCase()}`}
+              className={`inline-flex items-center justify-center min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 rounded transition-colors ${tipo === id ? 'bg-bg-1 text-ink-0 shadow-sm' : 'text-ink-2 hover:text-ink-0 opacity-70 hover:opacity-100'}`}>
+              {icono}<span className="sr-only">{nombre}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {tipo === 'velas' && setIntervalo && (
+        <ElegirIntervalo valor={intervalo} alElegir={setIntervalo} />
+      )}
+      <ElegirVista moneda={moneda} setMoneda={setMoneda} conPesos={conPesos}
+        rango={rango} setRango={setRango} recientes={recientes} textoReciente={textoReciente} conTuyo={conTuyo} />
+    </div>
+  )
   return (
     <section ref={seccion} aria-label="Análisis técnico" role={grande ? 'dialog' : undefined} aria-modal={grande || undefined}
       className={grande ? 'fixed inset-0 z-[70] overflow-y-auto bg-bg-0 px-2 py-2 sm:px-4 sm:py-3' : 'mb-5'}>
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        {titulo ? <div className="text-[12.5px] text-ink-2 font-medium">{titulo}</div> : <span />}
-        {/* data-tour: lo ilumina el recorrido de Análisis técnico (tour/pasosTecnico.js). */}
-        <div data-tour="grafico-vista" className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-          {/* «Compartir»: la imagen del gráfico (CompartirGrafico.jsx); sólo con
-              gráfico. En el celular va al lado de la ayuda, abajo de las fechas. */}
-          {compartir && <CompartirGrafico armar={compartir} antes={antesDeCompartir} archivo={archivo} className="hidden sm:inline-flex" />}
-          {setGrande && (
-            <button type="button" data-capa="pantalla" onClick={() => setGrande(!grande)} aria-pressed={grande}
-              title={grande ? 'Volver a la ficha, con el menú de Rendi (también con Esc)' : 'Ver el gráfico en pantalla completa'}
-              className={`inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 sm:min-h-8 sm:min-w-0 sm:px-3 rounded-lg border text-xs font-medium transition-colors ${grande ? 'border-line-2 bg-bg-2 text-ink-0 hover:border-ink-3' : 'border-rendi-accent/55 bg-rendi-accent/15 text-ink-0 hover:border-rendi-accent'}`}>
-              {grande ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
-              <span className="sr-only sm:not-sr-only">{grande ? 'Achicar' : 'Pantalla completa'}</span>
-            </button>
-          )}
-          {setTipo && (
-            <div className="inline-flex gap-0.5 bg-bg-2 border border-line rounded-lg p-0.5" role="group" aria-label="Tipo de gráfico">
-              {[['linea', 'Línea', <LineChart key="l" size={16} aria-hidden="true" />], ['velas', 'Velas', <IconoVelas key="v" />]].map(([id, nombre, icono]) => (
-                <button key={id} type="button" data-capa={id} onClick={() => setTipo(id)} aria-pressed={tipo === id}
-                  title={`Gráfico de ${nombre.toLowerCase()}`}
-                  className={`inline-flex items-center justify-center min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 rounded transition-colors ${tipo === id ? 'bg-bg-1 text-ink-0 shadow-sm' : 'text-ink-2 hover:text-ink-0 opacity-70 hover:opacity-100'}`}>
-                  {icono}<span className="sr-only">{nombre}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {tipo === 'velas' && setIntervalo && (
-            <ElegirIntervalo valor={intervalo} alElegir={setIntervalo} />
-          )}
-          <ElegirVista moneda={moneda} setMoneda={setMoneda} conPesos={conPesos}
-            rango={rango} setRango={setRango} recientes={recientes} textoReciente={textoReciente} conTuyo={conTuyo} />
+      {/* Los botones van en su renglón, arriba del gráfico; en la pestaña
+          «Gráfico» de la compu, en el renglón del activo de la página
+          (`botonesEn`; Nico, 08/12, mejora 2 del lienzo): un renglón menos
+          antes del gráfico. En pantalla completa, siempre acá. */}
+      {botonesEn && !grande ? (
+        <>
+          {titulo && <div className="text-[12.5px] text-ink-2 font-medium mb-2">{titulo}</div>}
+          {createPortal(botones, botonesEn)}
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          {titulo ? <div className="text-[12.5px] text-ink-2 font-medium">{titulo}</div> : <span />}
+          {botones}
         </div>
-      </div>
+      )}
       <div ref={caja} className={`bg-bg-1 border border-line/60 rounded-xl ${grande ? 'p-2 sm:p-3' : 'p-3 sm:p-4'}`}>
-        {children}
+        {/* El gráfico y sus paneles: hasta acá llega lo que se estira con `hastaAbajo`. */}
+        <div ref={elGrafico} data-grafico-y-paneles="">{children}</div>
         {grande && analisis && (
           <div className="mt-2 flex justify-center">
             <button type="button" data-capa="ver-analisis" aria-expanded={verAnalisis} onClick={() => setVerAnalisis(!verAnalisis)}
@@ -1707,7 +1934,11 @@ function botonesDeLaBarra({
   actual, ver, alternar, losEventos, eventosCargando, misMarcas, promedio, moneda,
   pnlPctUsd, lineaSinTc, tenes, operaste, medir, setMedir, nVista, acercar,
   dibujar, setDibujar, cuantosDibujos, cuantosSon: cuantosLista = '', conNotas = true, pedirBorrarTodos,
-  deshacer, rehacer, puedeDeshacer, puedeRehacer, serie = actual.puntos, cada = null,
+  serie = actual.puntos, cada = null,
+  puntero = 'cruz', setPuntero = () => {}, iman = false, setIman = () => {}, seguirDibujando = false, setSeguirDibujando = () => {},
+  bloqueados = false, setBloqueados = () => {}, ocultos = false, setOcultos = () => {}, verFavoritas = false, setVerFavoritas = () => {},
+  favoritas = [], alternarFavorita = () => {}, listaDeDibujos = [], elegido = null, setElegido = () => {}, elegirDibujo = () => {},
+  borrarUnDibujo = () => {}, nombreDelDibujo = (d) => d.tipo, dondeDelDibujo = () => '',
 }) {
   const capa = (id, nombre, icono, sinDatos, onClick) => ({
     id, nombre, icono, activo: !sinDatos && !!ver[id], sinDatos: sinDatos || null, onClick: onClick || (() => alternar(id)),
@@ -1735,88 +1966,142 @@ function botonesDeLaBarra({
       : moneda === 'ars' && pnlPctUsd != null ? 'En pesos, sólo se dibuja si compraste todo en pesos y el gráfico es el de la Bolsa de Buenos Aires.'
         : 'Falta el resultado de tu compra para ubicar la línea.'
   const lleno = cuantosDibujos >= DIBUJOS_MAXIMOS ? `Llegaste a ${DIBUJOS_MAXIMOS} dibujos en este activo: borrá alguno para hacer otro.` : null
-  const aMano = (id, nombre, detalle) => ({
-    id, nombre, detalle, activo: dibujar.tipo === id, sinDatos: lleno,
-    onClick: () => setDibujar({ tipo: id, puntos: [] }),
+  // Una herramienta de dibujo en el menú de su grupo: su nombre, qué hace, su
+  // ícono y su estrellita de favorita (la barrita flotante, `favoritas`).
+  const aMano = (id, nombre, detalle, icono = <IconoDe id={id} />, extra = {}) => ({
+    id, nombre, detalle, icono, activo: dibujar.tipo === id, sinDatos: lleno,
+    favorita: favoritas.includes(id), onFavorita: () => alternarFavorita(id),
+    onClick: () => setDibujar({ tipo: id, puntos: [] }), ...extra,
   })
-  return {
-    // La barra del costado: las herramientas de análisis (Nico, 28/10).
-    // Agrupada por lo que hace, como TradingView (Nico, 29/10): las líneas y
-    // el pincel en UN botón con su menú; Fibonacci y Elliott; medir, solo;
-    // deshacer y rehacer; borrar.
-    barra: [
-      [
-        { id: 'menu-lineas', nombre: 'Líneas y pincel', icono: (LINEAS.find(l => l.id === dibujar.tipo) || LINEAS[0]).icono,
-          activo: LINEAS.some(l => l.id === dibujar.tipo),
-          estado: LINEAS.find(l => l.id === dibujar.tipo)?.estado || 'Tendencia, horizontal, canal o a mano alzada',
-          menu: LINEAS.map(l => aMano(l.id, l.nombre, l.detalle)) },
-        // Una nota de texto en un punto (Nico, 30/10): «compré acá por el balance».
-        // Mirando a un cliente, no (ver `conNotas`).
-        conNotas && { id: 'nota', nombre: 'Nota', icono: <StickyNote size={17} color={COLOR.dibujo} />, activo: dibujar.tipo === 'nota', herramienta: true,
-          sinDatos: lleno, estado: dibujar.tipo === 'nota' ? 'Tocá el punto del gráfico' : 'Escribí una nota en un día y un precio; sólo la ves vos',
-          onClick: () => setDibujar(dibujar.tipo === 'nota' ? { tipo: null, puntos: [] } : { tipo: 'nota', puntos: [] }) },
-      ].filter(Boolean),
-      // Fibonacci y Elliott: el automático y el «a mano» desde UN lugar.
-      [
-        { id: 'menu-fibonacci', nombre: 'Fibonacci', icono: <IconoFibonacci />,
-          activo: (!sinFib && !!ver.fib) || dibujar.tipo === 'fibonacci' || dibujar.tipo === 'extension',
-          estado: dibujar.tipo === 'fibonacci' || dibujar.tipo === 'extension' ? 'Marcando a mano' : !sinFib && ver.fib ? 'Activado: lo calcula Rendi' : 'Lo calcula Rendi o lo marcás a mano',
-          menu: [
-            { id: 'fib', nombre: 'Automático', interruptor: true, activo: !!ver.fib, sinDatos: sinFib,
-              detalle: 'Rendi mide el último tramo de suba o de bajada (o el impulso entero de 5 ondas, si el conteo de Elliott lo encuentra) y dibuja sus niveles.',
-              onClick: () => {
-                // Al prenderlo, el gráfico se acerca al tramo medido (si se ve chico).
-                if (!ver.fib) acercar(ventanaDelTramo(actual.puntos, fib, nVista))
-                alternar('fib')
-              } },
-            aMano('fibonacci', 'Retroceso a mano', 'Marcá el tramo: dónde empieza y dónde termina. Desactiva el automático.'),
-            aMano('extension', 'Extensión a mano', 'Tres toques: dónde empieza y dónde termina un movimiento, y dónde terminó su retroceso. Proyecta niveles hacia adelante.'),
-          ] },
-        { id: 'menu-elliott', nombre: 'Ondas de Elliott', icono: <IconoElliott />,
-          activo: (!sinEll && !!ver.ell) || !!FORMA_ELLIOTT[dibujar.tipo],
-          estado: FORMA_ELLIOTT[dibujar.tipo] ? 'Contando a mano' : !sinEll && ver.ell ? 'Activado: lo calcula Rendi' : 'Lo calcula Rendi o lo marcás a mano',
-          menu: [
-            { id: 'ell', nombre: 'Automático', interruptor: true, activo: !!ver.ell, sinDatos: sinEll,
-              detalle: 'Rendi busca un conteo posible sobre los máximos y mínimos del gráfico.',
-              onClick: () => {
-                if (!ver.ell) acercar(ventanaDesde(actual.puntos, fechaDelConteo(ell), nVista))
-                alternar('ell')
-              } },
-            aMano('impulso', 'Impulso 1-5 a mano', 'Tocá el 0 y las ondas 1 a 5. Desactiva el automático.'),
-            aMano('correccion', 'Corrección A-B-C a mano', 'Tocá dónde empieza y las ondas A, B y C. Desactiva el automático.'),
-          ] },
-      ],
+  const deFigura = (id) => aMano(id, FIGURAS[id].nombre, FIGURAS[id].detalle)
+  // Un botón con su menú (un grupo de herramientas, como TradingView): muestra
+  // el ícono de la que se está usando o, si ninguna, el del grupo.
+  const grupo = (id, nombre, icono, items, estado) => {
+    const lista = items.filter(Boolean)
+    const usando = lista.find(o => o.activo && !o.interruptor)
+    return { id, nombre, icono: usando?.icono || icono, menu: lista,
+      activo: lista.some(o => o.activo && !o.sinDatos),
+      estado: usando ? `Usando: ${usando.nombre}` : estado }
+  }
+  const interruptor = (id, nombre, icono, activo, estado, onClick) => ({ id, nombre, icono, activo, herramienta: true, estado, onClick })
+  const sinHerramienta = !dibujar.tipo && !medir.activo
+  // Los íconos (Nico, 08/12): una grilla de emojis y otra de flechas y formas.
+  const cuadroDeIconos = [
+    ['Emojis', SIMBOLOS.filter(x => x.emoji)], ['Íconos y flechas', SIMBOLOS.filter(x => !x.emoji)],
+  ].map(([titulo, lista]) => ({
+    titulo,
+    items: lista.map(x => ({ id: `icono-${x.id}`, glifo: x.glifo, nombre: x.nombre, emoji: !!x.emoji,
+      activo: dibujar.tipo === 'icono' && dibujar.simbolo === x.id, sinDatos: lleno,
+      onClick: () => setDibujar({ tipo: 'icono', puntos: [], simbolo: x.id }) })),
+  }))
+  const grupos = [
+    // ── Los cursores y las herramientas de dibujo (como la barra de TradingView) ──
+    [
+      grupo('menu-cursores', 'Cursores', <IconoDe id={CURSORES.find(c => c.id === puntero)?.icono || 'cruz'} />,
+        CURSORES.map(c => ({ id: `cursor-${c.id}`, nombre: c.nombre, detalle: c.detalle, icono: <IconoDe id={c.icono} />,
+          activo: sinHerramienta && puntero === c.id,
+          onClick: () => { setDibujar({ tipo: null, puntos: [] }); setMedir({ activo: false, a: null, b: null }); setPuntero(c.id) } })),
+        'La cruz, un punto, la flecha o la goma de borrar'),
+      grupo('menu-lineas', 'Líneas de tendencia', <IconoDe id="lineas" />, [
+        ...LINEAS.filter(l => l.id !== 'pincel').map(l => aMano(l.id, l.nombre, l.detalle, l.icono)),
+        deFigura('rayo'), deFigura('extendida'), deFigura('vertical'), deFigura('regresion'),
+      ], 'Tendencia, horizontal, canal, rayo, vertical y regresión'),
+      grupo('menu-fibonacci', 'Fibonacci y Gann', <IconoFibonacci />, [
+        { id: 'fib', nombre: 'Fibonacci automático', interruptor: true, activo: !!ver.fib, sinDatos: sinFib,
+          detalle: 'Rendi mide el último tramo de suba o de bajada (o el impulso entero de 5 ondas, si el conteo de Elliott lo encuentra) y dibuja sus niveles.',
+          onClick: () => {
+            // Al prenderlo, el gráfico se acerca al tramo medido (si se ve chico).
+            if (!ver.fib) acercar(ventanaDelTramo(actual.puntos, fib, nVista))
+            alternar('fib')
+          } },
+        aMano('fibonacci', 'Retroceso de Fibonacci a mano', 'Marcá el tramo: dónde empieza y dónde termina. Desactiva el automático.', <IconoFibonacci color={COLOR.dibujo} />),
+        aMano('extension', 'Extensión de Fibonacci', 'Tres toques: dónde empieza y dónde termina un movimiento, y dónde terminó su retroceso. Proyecta niveles hacia adelante.', <IconoFibonacci color={COLOR.dibujo} />),
+        deFigura('canal_fib'), deFigura('gann'),
+      ], 'Lo calcula Rendi o lo marcás a mano'),
+      grupo('menu-elliott', 'Patrones', <IconoDe id="patrones" />, [
+        { id: 'ell', nombre: 'Ondas de Elliott automáticas', interruptor: true, activo: !!ver.ell, sinDatos: sinEll,
+          detalle: 'Rendi busca un conteo posible sobre los máximos y mínimos del gráfico.',
+          onClick: () => {
+            if (!ver.ell) acercar(ventanaDesde(actual.puntos, fechaDelConteo(ell), nVista))
+            alternar('ell')
+          } },
+        aMano('impulso', 'Impulso de Elliott 1-5 a mano', 'Tocá el 0 y las ondas 1 a 5. Desactiva el automático.', <IconoElliott color={COLOR.dibujo} />),
+        aMano('correccion', 'Corrección de Elliott A-B-C a mano', 'Tocá dónde empieza y las ondas A, B y C. Desactiva el automático.', <IconoElliott color={COLOR.dibujo} />),
+        deFigura('hch'), deFigura('triangulo'), deFigura('abcd'), deFigura('xabcd'),
+      ], 'Ondas de Elliott, hombro-cabeza-hombro, triángulo, ABCD'),
       // La posición (Nico, 03/11), como la de TradingView: tu entrada, tu
       // objetivo y tu stop, con cuánto ganás o perdés en cada uno.
-      [
-        { id: 'menu-posicion', nombre: 'Posición: objetivo y stop', icono: <IconoPosicion />,
-          activo: !!LADO_POSICION[dibujar.tipo],
-          estado: LADO_POSICION[dibujar.tipo] ? 'Tocá dónde entraste' : 'Marcá tu entrada, tu objetivo (take profit) y tu stop (stop loss)',
-          menu: [
-            aMano('posicion-compra', 'Posición de compra (larga)', 'Ganás si sube: el objetivo va arriba de tu entrada y el stop, abajo.'),
-            aMano('posicion-venta', 'Posición de venta (corta)', 'Ganás si baja: el objetivo va abajo de tu entrada y el stop, arriba.'),
-          ] },
-      ],
-      [
-        { id: 'medir', nombre: 'Medir entre dos puntos', icono: <Ruler size={18} />, activo: medir.activo, herramienta: true,
-          estado: medir.activo ? 'Tocá dos puntos del gráfico' : 'Cuánto sube o baja entre dos puntos, también hacia adelante',
-          onClick: () => setMedir(m => ({ activo: !m.activo, a: null, b: null })) },
-      ],
-      [
-        { id: 'deshacer', nombre: 'Deshacer', icono: <Undo2 size={17} />,
-          sinDatos: puedeDeshacer ? null : 'Todavía no hay nada para deshacer.',
-          estado: 'Vuelve atrás el último cambio de tus dibujos (Cmd/Ctrl+Z)', onClick: deshacer },
-        { id: 'rehacer', nombre: 'Rehacer', icono: <Redo2 size={17} />,
-          sinDatos: puedeRehacer ? null : 'No hay nada para rehacer: primero deshacé algo.',
-          estado: 'Vuelve a hacer lo que deshiciste (Cmd/Ctrl+Shift+Z)', onClick: rehacer },
-      ],
-      [
-        { id: 'borrarDibujos', nombre: 'Borrar mis dibujos', icono: <Trash2 size={17} />,
-          sinDatos: cuantosDibujos ? null : 'Todavía no dibujaste ni anotaste nada en este activo (en esta moneda).',
-          estado: `${cuantosLista.charAt(0).toUpperCase()}${cuantosLista.slice(1)} de este activo. Para borrar uno solo, tocalo en el gráfico.`,
-          onClick: pedirBorrarTodos },
-      ],
+      grupo('menu-posicion', 'Pronóstico y medición', <IconoPosicion />, [
+        aMano('posicion-compra', 'Posición de compra (larga)', 'Ganás si sube: el objetivo va arriba de tu entrada y el stop, abajo.', <IconoPosicion />),
+        aMano('posicion-venta', 'Posición de venta (corta)', 'Ganás si baja: el objetivo va abajo de tu entrada y el stop, arriba.', <IconoPosicion />),
+        deFigura('rango_fechas'), deFigura('rango_precios'),
+      ], 'Tu objetivo y tu stop, o cuánto hay entre dos fechas o dos precios'),
+      grupo('menu-formas', 'Formas y pincel', <IconoDe id="formas" />, [
+        aMano('pincel', 'Pincel', 'Para marcar a mano alzada, como con una birome.', <Brush size={17} color={COLOR.dibujo} />),
+        deFigura('resaltador'), deFigura('flecha'), deFigura('rectangulo'), deFigura('circulo'),
+      ], 'Pincel, resaltador, flecha, rectángulo y círculo'),
+      // Lo que se escribe (la nota, el texto y el globo) es tuyo: mirando a un
+      // cliente no va (ver `conNotas`).
+      grupo('menu-texto', 'Texto y notas', <IconoDe id="textos" />, [
+        conNotas && aMano('nota', 'Nota', 'Escribí una nota en un día y un precio, con su banderita; sólo la ves vos.', <StickyNote size={17} color={COLOR.dibujo} />),
+        conNotas && deFigura('texto'), deFigura('etiqueta'), conNotas && deFigura('globo'), deFigura('bandera'),
+      ], conNotas ? 'Notas, textos, etiquetas de precio y banderas' : 'Etiquetas de precio y banderas'),
+      { ...grupo('menu-iconos', 'Íconos', <IconoDe id="iconos" />, [], 'Emojis, flechas y formas para marcar un punto'),
+        activo: dibujar.tipo === 'icono', cuadricula: cuadroDeIconos },
     ],
+    [
+      { id: 'medir', nombre: 'Medir entre dos puntos', icono: <Ruler size={18} />, activo: medir.activo, herramienta: true,
+        estado: medir.activo ? 'Tocá dos puntos del gráfico' : 'Cuánto sube o baja entre dos puntos, también hacia adelante',
+        onClick: () => setMedir(m => ({ activo: !m.activo, a: null, b: null })) },
+      { id: 'zona', nombre: 'Acercar una zona', icono: <IconoDe id="zona" />, activo: dibujar.tipo === 'zona', herramienta: true,
+        estado: dibujar.tipo === 'zona' ? 'Tocá dónde empieza y dónde termina' : 'Marcás dos días y el gráfico muestra lo que hay entre ellos',
+        onClick: () => setDibujar(dibujar.tipo === 'zona' ? { tipo: null, puntos: [] } : { tipo: 'zona', puntos: [] }) },
+    ],
+    [
+      interruptor('iman', 'Imán', <IconoDe id="iman" />, iman,
+        iman ? 'Prendido: cada toque va al precio de apertura, cierre, máximo o mínimo de su vela' : 'Pega cada toque a la apertura, el cierre, el máximo o el mínimo de su vela',
+        () => setIman(!iman)),
+      interruptor('seguir', 'Seguir dibujando', <IconoDe id="seguir" />, seguirDibujando,
+        seguirDibujando ? 'Prendido: la herramienta queda elegida después de cada dibujo (Esc para dejarla)' : 'La herramienta queda elegida después de cada dibujo, para hacer varios seguidos',
+        () => setSeguirDibujando(!seguirDibujando)),
+      interruptor('bloquear', 'Bloquear dibujos', <IconoDe id="bloquear" />, bloqueados,
+        bloqueados ? 'Bloqueados: no se mueven aunque los arrastres' : 'Que tus dibujos no se muevan sin querer',
+        () => setBloqueados(!bloqueados)),
+      interruptor('ocultar', 'Ocultar dibujos', <IconoDe id="ocultar" />, ocultos,
+        ocultos ? 'Ocultos: no se ven ni se borran; tocá de nuevo para verlos' : 'Esconde todos tus dibujos sin borrarlos',
+        () => { setElegido(null); setOcultos(!ocultos) }),
+      { id: 'borrarDibujos', nombre: 'Borrar mis dibujos', icono: <Trash2 size={17} />,
+        sinDatos: cuantosDibujos ? null : 'Todavía no dibujaste ni anotaste nada en este activo (en esta moneda).',
+        estado: `${cuantosLista.charAt(0).toUpperCase()}${cuantosLista.slice(1)} de este activo. Para borrar uno solo, tocalo en el gráfico.`,
+        onClick: pedirBorrarTodos },
+    ],
+    [
+      // La lista de tus dibujos de este activo: tocar uno lo elige (y lo
+      // muestra, si estaban ocultos); el tachito lo borra.
+      { ...grupo('menu-lista', 'Lista de dibujos', <IconoDe id="lista" />,
+        listaDeDibujos.map(d => ({ id: `dibujo-${d.id}`, nombre: nombreDelDibujo(d), detalle: dondeDelDibujo(d),
+          icono: iconoDelDibujo(d), activo: elegido === d.id,
+          onClick: () => { setOcultos(false); elegirDibujo(d.id) }, onBorrar: () => borrarUnDibujo(d.id) })),
+        'Todos tus dibujos de este activo, para elegir o borrar uno'),
+      sinDatos: listaDeDibujos.length ? null : 'Todavía no dibujaste nada en este activo (en esta moneda).', activo: false },
+      interruptor('favoritas', 'Favoritas', <IconoDe id="favoritas" />, verFavoritas,
+        favoritas.length ? (verFavoritas ? 'Se ve la barrita con tus preferidas' : 'Muestra una barrita con tus herramientas preferidas')
+          : 'Marcá tus preferidas con la estrellita de cada herramienta en los menús',
+        () => setVerFavoritas(!verFavoritas)),
+    ],
+  ]
+  // Las preferidas, para la barrita flotante: las herramientas marcadas con
+  // la estrellita, en el orden de la barra.
+  const preferidas = grupos.flat().flatMap(b => b.menu || []).filter(o => o.favorita)
+  return {
+    // La barra del costado: las herramientas de análisis (Nico, 28/10), como
+    // la de TradingView (Nico, 08/12; lienzo FHVyLjTbctHgYQSLmfsJcq): los
+    // cursores y los grupos de herramientas, cada uno con su menú; medir y
+    // acercar una zona; imán, seguir dibujando, bloquear, ocultar y borrar; la
+    // lista de tus dibujos y tus favoritas. Deshacer y rehacer van arriba, con
+    // los botones del gráfico (Marco).
+    barra: grupos,
+    favoritas: preferidas,
     // La lista de arriba a la izquierda del gráfico: los indicadores, con su ojito.
     indicadores: [
       capa('vol', 'Volumen', <IconoVolumen />, serie.some(p => p.v > 0) ? null : 'No hay datos de volumen para este activo.'),
@@ -1932,6 +2217,36 @@ const LINEAS = [
   { id: 'pincel', nombre: 'Pincel', icono: <Brush size={17} color={COLOR.dibujo} />, estado: 'Dibujá con el mouse apretado',
     detalle: 'Para marcar a mano alzada, como con una birome.' },
 ]
+
+// Los cursores de la barra (Nico, 08/12), como los de TradingView.
+const CURSORES = [
+  { id: 'cruz', icono: 'cruz', nombre: 'Cruz', detalle: 'Las dos líneas que siguen al mouse, con su precio y su fecha (la de siempre).' },
+  { id: 'punto', icono: 'punto', nombre: 'Punto', detalle: 'Un punto chico donde está el mouse, sin las líneas: tapa menos.' },
+  { id: 'flecha', icono: 'flecha_cursor', nombre: 'Flecha', detalle: 'La flecha de siempre, sin líneas.' },
+  { id: 'goma', icono: 'goma', nombre: 'Goma de borrar', detalle: 'Tocá un dibujo y se borra. Se puede deshacer.' },
+]
+
+// Cómo se llama cada dibujo en la lista de tus dibujos (los del 08/12, desde utils/figuras).
+const NOMBRE_DEL_TIPO = {
+  tendencia: 'Línea de tendencia', horizontal: 'Línea horizontal', fibonacci: 'Retroceso de Fibonacci',
+  extension: 'Extensión de Fibonacci', elliott: 'Conteo de Elliott', canal: 'Canal paralelo', pincel: 'Trazo del pincel', nota: 'Nota',
+}
+function nombreDelDibujo(d) {
+  if (d.tipo === 'posicion') return d.lado === 'venta' ? 'Posición de venta' : 'Posición de compra'
+  if (d.tipo === 'icono') return `Ícono: ${simboloDe(d.simbolo)?.nombre || ''}`.replace(/: $/, '')
+  return NOMBRE_DEL_TIPO[d.tipo] || FIGURAS[d.tipo]?.nombre || 'Dibujo'
+}
+// Su ícono en la lista: el de su herramienta.
+function iconoDelDibujo(d) {
+  if (d.tipo === 'icono') return <span className="text-[15px] leading-none">{simboloDe(d.simbolo)?.glifo}</span>
+  const viejo = LINEAS.find(l => l.id === d.tipo)?.icono
+  if (viejo) return viejo
+  if (d.tipo === 'fibonacci' || d.tipo === 'extension') return <IconoFibonacci color={COLOR.dibujo} />
+  if (d.tipo === 'elliott') return <IconoElliott color={COLOR.dibujo} />
+  if (d.tipo === 'posicion') return <IconoPosicion />
+  if (d.tipo === 'nota') return <StickyNote size={17} color={COLOR.dibujo} />
+  return <IconoDe id={d.tipo} />
+}
 
 // El color de tu dibujo elegido (Nico, 29/10): siete, del tema. El elegido queda
 // guardado en el dibujo y pasa a ser el de los nuevos.
@@ -2095,12 +2410,13 @@ function BarraAdx({ adx }) {
 // achicaba al cambiar de intervalo (Nico, 31/10).
 const altoDelGrafico = (grande) => (grande ? 'h-[68vh] min-h-72 sm:h-[74vh]' : 'h-[42vh] min-h-56 sm:h-[58vh] sm:min-h-64')
 // El alto del área del gráfico y de lo que la reemplaza mientras carga (el gris,
-// el cartel de 1H/4H sin velas): en pantalla completa, el que entra en la
-// pantalla (`fijo`, en px, lo mide Marco); si todavía no se midió, o fuera de
-// pantalla completa, el de siempre. El MISMO para los tres: al pasar a 4H con
-// las velas tardando no se achica ni se agranda (Nico, 31/10).
+// el cartel de 1H/4H sin velas): el que entra en la pantalla (`fijo`, en px, lo
+// mide Marco), en pantalla completa o en la pestaña «Gráfico» de la compu; si
+// todavía no se midió, o donde no se ajusta (null), el de siempre. El MISMO para
+// los tres: al pasar a 4H con las velas tardando no se achica ni se agranda
+// (Nico, 31/10).
 function altoDelArea(grande, fijo) {
-  return grande && fijo > 0
+  return fijo > 0
     ? { className: '', style: { height: `${fijo}px` } }
     : { className: altoDelGrafico(grande), style: undefined }
 }
@@ -2157,7 +2473,7 @@ function CuentaRegresiva({ mercado, cada }) {
 // `mr-[72px]`): `ancho` mide sólo el área de dibujo, y el panel «Indicadores»
 // necesita el ancho del gráfico entero. Si cambia el margen, cambia esto.
 const LUGAR_DE_PRECIOS = 72
-function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huecos = 0, moneda, promedio, marcas: lista, ver, tipo = 'linea', cada = null, cuenta = null, fibonacci = null, elliott = null, onZoom, onMover, onFechasAuto, fechasAMano = false, reinicioPrecio, eventos = [], medicion = null, onToque = null, dibujos = [], elegido = null, onElegir = null, trazo = null, onTerminar = null, onMoverDibujo = null, conAviso = [], onPincel = null, colorNuevo = null, resultados = {}, onAncho = null, pie = null, lugaresMinimos = RUEDAS_MINIMAS + margenDerecho(RUEDAS_MINIMAS), escala: escalaRef = null, tesis = [], escalaDePrecio = 'lineal', onEscala = null, altosPaneles = {}, onAltoPanel = null }) {
+function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huecos = 0, moneda, promedio, marcas: lista, ver, tipo = 'linea', cada = null, cuenta = null, fibonacci = null, elliott = null, onZoom, onMover, onFechasAuto, fechasAMano = false, reinicioPrecio, eventos = [], medicion = null, onToque = null, dibujos = [], elegido = null, onElegir = null, trazo = null, onTerminar = null, onMoverDibujo = null, conAviso = [], onPincel = null, colorNuevo = null, resultados = {}, onAncho = null, pie = null, lugaresMinimos = RUEDAS_MINIMAS + margenDerecho(RUEDAS_MINIMAS), escala: escalaRef = null, tesis = [], escalaDePrecio = 'lineal', onEscala = null, altosPaneles = {}, onAltoPanel = null, puntero = 'cruz', imantar = null, onBorrarDibujo = null, completar = null, tipoDeTrazo = 'pincel', flotante = null }) {
   const conVelas = tipo === 'velas'
   // Los dibujos de los paneles de abajo: la rayita de cada uno mide de acá el alto del que arranca.
   const areaRsi = useRef(null)
@@ -2460,10 +2776,12 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
     if (!r || !r.height) return null
     return precioALaAltura(min, max, (clientY - r.top) / r.height, escalaDePrecio)
   }
+  // Con el imán (Nico, 08/12), el precio va al más cercano de su vela:
+  // apertura, cierre, máximo o mínimo (`imantar`, LecturaTecnica).
   function tocarEn(clientX, clientY) {
-    const k = lugarEn(clientX), precio = precioEn(clientY)
-    if (k == null || !(precio > 0)) return false
-    onToque(k, precio)
+    const k = lugarEn(clientX), crudo = precioEn(clientY)
+    if (k == null || !(crudo > 0)) return false
+    onToque(k, imantar ? imantar(k, crudo) : crudo)
     return true
   }
   // Mover y corregir un dibujo ya hecho (Nico, 28/10), como TradingView:
@@ -2478,7 +2796,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
       (x) => precioCorrido(x, agarrado.dp, escalaDePrecio), (x) => precioCorrido(x, agarrado.dp, escalaDePrecio, false)))) : dibujos
   // Tus dibujos en pantalla (CapaDibujos.jsx), como trazos: para saber a cuál
   // se le tocó encima y para el precio de las horizontales en la columna.
-  const trazos = trazosDeDibujos(vistos, pctX, pctY, conAviso, escalaDePrecio)
+  const trazos = trazosDeDibujos(vistos, pctX, pctY, conAviso, escalaDePrecio, { ancho, alto })
   // Lo que se puede elegir tocándolo: tus dibujos y también el Fibonacci y el
   // conteo AUTOMÁTICOS (elegirlos y borrarlos los apaga).
   const elegibles = [...trazos, ...trazosDelFibonacci(fibonacci, puntos, pctX, pctY), ...trazosDelConteo(elliott, puntos, pctX, pctY)]
@@ -2543,7 +2861,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
   // Qué se agarra apretando en (clientX, clientY): uno de TUS dibujos (el
   // automático no se mueve: es una cuenta) y de dónde. `soloId`: con el dedo, el elegido.
   function agarreEn(clientX, clientY, radio, soloId) {
-    if (!onMoverDibujo || onToque || onPincel) return null
+    if (!onMoverDibujo || onToque || onPincel || onBorrarDibujo) return null
     const id = dibujoBajo(clientX, clientY, radio)
     const d = id && (!soloId || id === soloId) ? dibujos.find(x => x.id === id) : null
     if (!d) return null
@@ -2566,7 +2884,13 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
     if (g && (g.dk || g.dp)) onMoverDibujo(g.id, g.que, g.dk, g.dp)
     if (g) onElegir?.(g.id)
   }
+  // Con la goma de borrar (Nico, 08/12), tocar un dibujo lo borra en vez de elegirlo.
   function elegirEn(clientX, clientY, radio) {
+    if (onBorrarDibujo) {
+      const id = dibujoBajo(clientX, clientY, radio)
+      if (id) onBorrarDibujo(id)
+      return !!id
+    }
     if (!onElegir) return false
     const id = dibujoBajo(clientX, clientY, radio)
     if (id || elegido) onElegir(id)
@@ -2580,6 +2904,9 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
   // Dónde está el mouse, mientras se mide: la cruz con su precio y, con el
   // primer punto puesto, lo que daría la medición hasta ahí.
   const [cursor, setCursor] = useState(null)
+  // La cruz se ve con el puntero «Cruz» (el de siempre) y siempre que se está
+  // dibujando o midiendo: ahí hace falta la precisión.
+  const cruzVisible = puntero === 'cruz' || !!onToque || !!onPincel
 
   // Balances y dividendos dentro de lo que se ve, con su lugar (Galicia paga
   // todos los meses: en el celular eran doce «D» pisadas).
@@ -2670,7 +2997,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             precio puede asomar sobre el borde. */}
         {/* Siempre ampliado (Nico, 24/10). En el celular, un alto que deja ver
             la barra y el RSI sin comerse la pantalla; en compu, el de antes con «Agrandar». */}
-        <div ref={ref} data-area-grafico="grafico" style={altoDelArea(grande, altoFijo).style} className={`relative mr-[72px] ${altoDelArea(grande, altoFijo).className} select-none touch-pan-y ${agarrado ? 'cursor-grabbing' : sobreDibujo ? 'cursor-pointer' : 'cursor-crosshair'} ${precioMano ? 'overflow-hidden' : ''}`}
+        <div ref={ref} data-area-grafico="grafico" style={altoDelArea(grande, altoFijo).style} className={`relative mr-[72px] ${altoDelArea(grande, altoFijo).className} select-none touch-pan-y ${agarrado ? 'cursor-grabbing' : sobreDibujo ? 'cursor-pointer' : CLASE_PUNTERO[cruzVisible ? 'cruz' : puntero] || 'cursor-default'} ${precioMano ? 'overflow-hidden' : ''}`}
           onMouseDown={e => {
             if (e.button != null && e.button !== 0) return
             if (onPincel) { arrastre.current = { pincel: true }; empezarPincel(e.clientX, e.clientY); return }
@@ -2720,7 +3047,11 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             mover(e.clientX)
             // La cruz del mouse, siempre (como TradingView): su precio en la
             // columna y su día en la fila de fechas.
-            setCursor({ k: lugarEn(e.clientX), precio: precioEn(e.clientY) })
+            // Con el imán y una herramienta, la cruz ya va al precio donde caería el toque.
+            const kCursor = lugarEn(e.clientX), precioCursor = precioEn(e.clientY)
+            const rc = ref.current.getBoundingClientRect()
+            setCursor({ k: kCursor, precio: imantar && onToque && precioCursor > 0 ? imantar(kCursor, precioCursor) : precioCursor,
+              x: rc.width ? ((e.clientX - rc.left) / rc.width) * 100 : null })
             if (!onToque && onElegir && !onPincel) setSobreDibujo(a ? null : dibujoBajo(e.clientX, e.clientY, 8))
           }}
           onMouseLeave={() => {
@@ -2888,8 +3219,8 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
           <CapaElliott elliott={elliott} puntos={puntos} pctX={pctX} pctY={pctY} precio={(x) => fmtPrecio(x, moneda)}
             marcado={sobreDibujo === ID_ELL_AUTO || elegido === ID_ELL_AUTO} />
           {/* Tus dibujos, y lo que se está dibujando (hasta el mouse). */}
-          <CapaDibujos dibujos={pincel ? [...vistos, { id: '__pincel__', tipo: 'pincel', puntos: pincel, ...(colorNuevo ? { color: colorNuevo } : {}) }] : vistos} extendidos={conAviso} colorNuevo={colorNuevo} resultados={agarrado ? {} : resultados} elegido={elegido} resaltado={agarrado?.id || sobreDibujo} trazo={notaNueva ? null : trazo} cursor={onToque && !notaNueva ? cursor : null}
-            pctX={pctX} pctY={pctY} precio={(x) => fmtPrecio(x, moneda)} escalaDePrecio={escalaDePrecio} />
+          <CapaDibujos dibujos={pincel ? [...vistos, { id: '__pincel__', tipo: tipoDeTrazo === 'resaltador' ? 'resaltador' : 'pincel', puntos: pincel, ...(colorNuevo ? { color: colorNuevo } : {}) }] : vistos} extendidos={conAviso} colorNuevo={colorNuevo} resultados={agarrado ? {} : resultados} elegido={elegido} resaltado={agarrado?.id || sobreDibujo} trazo={notaNueva ? null : trazo} cursor={onToque && !notaNueva ? cursor : null}
+            pctX={pctX} pctY={pctY} precio={(x) => fmtPrecio(x, moneda)} escalaDePrecio={escalaDePrecio} medidas={{ ancho, alto }} completar={completar} />
           {/* Tus notas y tu tesis: banderitas (sin línea). */}
           <Banderitas grupos={banderitas} elegido={elegido} resaltado={agarrado?.id || sobreDibujo} ancho={ancho} />
           {/* Marcas y el punto del mouse van en HTML: un círculo dentro de un
@@ -2922,11 +3253,16 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             <div aria-hidden="true" data-raya-ultimo="" className="pointer-events-none absolute inset-x-0 h-0 border-t border-dashed"
               style={{ top: `${pctY(ultimo.c)}%`, borderColor: colorDelDia, opacity: 0.55 }} />
           )}
-          {cursor?.precio != null && (
+          {cursor?.precio != null && cruzVisible && (
             <>
               <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 h-0 border-t border-dashed border-ink-2/70" style={{ top: `${yDe(cursor.precio)}%` }} />
               {hover == null && <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-ink-2/50" style={{ left: `${pctX(cursor.k)}%` }} />}
             </>
+          )}
+          {/* El puntero «Punto» (Nico, 08/12): un punto chico donde está el mouse, sin la cruz. */}
+          {cursor?.precio != null && !cruzVisible && puntero === 'punto' && cursor.x != null && (
+            <span aria-hidden="true" data-puntero="punto" className="pointer-events-none absolute w-1.5 h-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink-0"
+              style={{ left: `${cursor.x}%`, top: `${yDe(cursor.precio)}%` }} />
           )}
           {ph && (
             <>
@@ -2991,6 +3327,9 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
         {/* Los indicadores, arriba a la izquierda (como TradingView): afuera del
             área que escucha el mouse, para que tocar un ojito no sea tocar el gráfico. */}
         {leyenda && <div className="absolute left-1 top-1 right-[76px] z-20 pointer-events-none">{cloneElement(leyenda, { anchoDisponible: ancho + LUGAR_DE_PRECIOS, altoDisponible: alto, plegada: !!onToque })}</div>}
+        {/* La barrita de tus herramientas favoritas (BarraFavoritas), abajo en el
+            medio del gráfico de precio: arriba están los indicadores. */}
+        {flotante && <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-84px)] overflow-x-auto">{flotante}</div>}
         {/* Columna de precios: la grilla, tu precio y el último precio. Se
             arrastra para estirar el gráfico en vertical (ver ejesGrafico.js). */}
         <div className="absolute inset-y-0 right-0 w-[68px] cursor-ns-resize touch-none select-none"

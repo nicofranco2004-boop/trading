@@ -58,6 +58,26 @@ describe('el demo guarda las banderas del visitante', () => {
     expect(de.NVDA.change).toBeGreaterThan(0)
   })
 
+  // Nico, 08/12 (mejora 3 del lienzo): el renglón muestra cuánto se movió hoy
+  // en plata y en %. El servidor manda las dos (main.watchlist_list); el demo
+  // mandaba sólo el % y la plata salía «—».
+  it('GET /watchlist trae cuánto se movió hoy en plata y en %, con el mismo signo', () => {
+    const { items } = lista()
+    for (const i of items) {
+      expect(Number.isFinite(i.change), i.symbol).toBe(true)
+      expect(Math.sign(i.change), i.symbol).toBe(Math.sign(i.change_pct))
+    }
+    // El % es el del mapa de calor (−2,10 %), no el −2,09 % del cierre redondeado.
+    expect(items.find(i => i.symbol === 'PLTR').change_pct).toBe(-2.1)
+  })
+
+  it('un activo en «Lista» y en «Cartera» se movió lo mismo en las dos', () => {
+    handleDemoRequest('POST', '/watchlist', { symbol: 'NVDA' })
+    const enLista = lista().items.find(i => i.symbol === 'NVDA')
+    const enCartera = handleDemoRequest('GET', '/watchlist/cartera').items.find(i => i.symbol === 'NVDA')
+    expect([enLista.price, enLista.change, enLista.change_pct]).toEqual([enCartera.price, enCartera.change, enCartera.change_pct])
+  })
+
   it('una bandera que no existe no se nombra', () => {
     const r = handleDemoRequest('PUT', '/watchlist/banderas/dorada', { nombre: 'x' })
     expect(r.__demoBlocked).toBe(true)

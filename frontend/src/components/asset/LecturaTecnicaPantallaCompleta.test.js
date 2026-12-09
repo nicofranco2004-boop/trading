@@ -248,3 +248,96 @@ describe('pantalla completa: sólo el gráfico, y «Ver análisis» abajo', () =
     expect(altoQueEntra(0, 100)).toBeNull()                    // todavía no se midió nada
   })
 })
+
+// Nico, 08/12 (mejora 2 del lienzo FHVyLjTbctHgYQSLmfsJcq): en la pestaña
+// «Gráfico» de la compu el gráfico ocupa la pantalla — llega al borde de abajo
+// de la ventana — y sus botones suben al renglón del activo de la página.
+describe('pestaña «Gráfico» en la compu: hasta abajo y los botones en el renglón del activo', () => {
+  // (Mientras se monta la primera vez todavía no hay `montado`: el alto de entrada.)
+  const area = () => (montado ? uno(n => n.getAttribute?.('data-area-grafico') === 'grafico') : null)
+  const altoDe = (n) => parseFloat(n?.style?.height) || 500
+  const enLaPagina = (raiz, pred) => {
+    const pila = [raiz]
+    while (pila.length) {
+      const n = pila.shift()
+      if (pred(n)) return n
+      pila.push(...(n.childNodes || []))
+    }
+    return null
+  }
+  const pantallaEn = (raiz) => enLaPagina(raiz, n => n.nodeName === 'BUTTON' && n.getAttribute?.('data-capa') === 'pantalla')
+  // La página: el gráfico arranca 200 px más abajo del principio de la página
+  // (en la pantalla, 200 menos lo que bajaste) y, debajo, sus paneles y las
+  // fechas ocupan 150.
+  const medirLaPagina = () => medidas((n) => {
+    const arriba = 200 - (window.scrollY || 0)
+    if (n.getAttribute?.('data-area-grafico')) return { left: 0, top: arriba, width: 1000, height: altoDe(n) }
+    if (n.getAttribute?.('data-grafico-y-paneles') != null) return { left: 0, top: arriba, width: 1000, height: altoDe(area()) + 150 }
+    return null
+  })
+  afterEach(() => { window.innerHeight = 800; window.scrollY = 0 })
+
+  async function abrirCon(extra) {
+    const p = { ...props, ...extra }
+    montado = await montar(h(LecturaTecnica, p))
+    for (let i = 0; i < 4; i++) await montado.redibujar(h(LecturaTecnica, p))
+  }
+  const cambiaLaVentana = (cambio) => enActo(async () => {
+    Object.assign(window, cambio)
+    window.dispatchEvent(new Event('resize'))
+  })
+
+  it('termina a 12 px del borde de abajo; si la ventana cambia, se acomoda solo; bajar la página no lo cambia', async () => {
+    medirLaPagina()
+    await abrirCon({ hastaAbajo: true })
+    // 800 de ventana − 12 de margen − (200 + 500 + 150) = −62 → 438.
+    expect(areaDelGrafico().style.height).toBe('438px')
+
+    // Ventana más alta, sin redibujar nada desde la prueba: lo mide el aviso
+    // de la ventana. 1000 − 12 − (200 + 438 + 150) = 200 → 638.
+    await cambiaLaVentana({ innerHeight: 1000 })
+    expect(areaDelGrafico().style.height).toBe('638px')
+
+    // Con la página bajada 300 el gráfico sube en la pantalla, pero en la
+    // página está donde estaba: no se estira para llenar lo que quedó abajo.
+    await cambiaLaVentana({ scrollY: 300 })
+    expect(areaDelGrafico().style.height).toBe('638px')
+
+    // Pantalla completa no usa esta cuenta, y al achicar vuelve a ésta.
+    await clic(montado.contenedor, boton('pantalla'))
+    await montado.redibujar(h(LecturaTecnica, { ...props, hastaAbajo: true }))
+    await clic(montado.contenedor, boton('pantalla'))
+    await montado.redibujar(h(LecturaTecnica, { ...props, hastaAbajo: true }))
+    await cambiaLaVentana({ scrollY: 0 })
+    expect(areaDelGrafico().style.height).toBe('638px')
+  })
+
+  it('sin `hastaAbajo` (la ficha del activo, el celular) no se mide: el alto de siempre', async () => {
+    medirLaPagina()
+    await abrirCon({})
+    await cambiaLaVentana({ innerHeight: 1000 })
+    expect(areaDelGrafico().style.height || '').toBe('')
+    expect(alto(areaDelGrafico())).toContain('h-[42vh]')
+  })
+
+  it('los botones van al hueco del renglón del activo; en pantalla completa vuelven al gráfico, y al achicar otra vez al hueco', async () => {
+    const hueco = document.createElement('div')
+    await abrirCon({ botonesEn: hueco })
+    expect(pantallaEn(hueco)).not.toBeNull()
+    expect(pantallaEn(seccion())).toBeNull()
+    // Todos los botones, no sólo el de pantalla completa (el tutorial ilumina el grupo).
+    expect(enLaPagina(hueco, n => n.getAttribute?.('data-tour') === 'grafico-vista')).not.toBeNull()
+
+    await clic(hueco, pantallaEn(hueco))
+    await montado.redibujar(h(LecturaTecnica, { ...props, botonesEn: hueco }))
+    expect(seccion().getAttribute('role')).toBe('dialog')
+    expect(pantallaEn(seccion())).not.toBeNull()
+    expect(hueco.childNodes.length).toBe(0)
+
+    await clic(montado.contenedor, pantallaEn(seccion()))
+    await montado.redibujar(h(LecturaTecnica, { ...props, botonesEn: hueco }))
+    expect(seccion().getAttribute('role')).toBeNull()
+    expect(pantallaEn(hueco)).not.toBeNull()
+    expect(pantallaEn(seccion())).toBeNull()
+  })
+})

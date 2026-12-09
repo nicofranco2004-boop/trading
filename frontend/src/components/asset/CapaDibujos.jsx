@@ -9,6 +9,10 @@
 // pincel (un trazo a mano alzada). Y (Nico, 03/11) la posición, como la de
 // TradingView: dónde entraste, tu objetivo (la franja verde) y tu stop (la
 // roja), con cuánto ganás o perdés en cada uno y qué pasó desde que entraste.
+// Y (Nico, 08/12) las herramientas de la barra como la de TradingView (rayo,
+// vertical, regresión, canal de Fibonacci, Gann, patrones, rangos, formas,
+// textos, íconos): cómo se ve cada una está en FigurasDibujo.jsx, y acá se
+// suman a las demás (sus trazos, lo sombreado y sus rótulos).
 // Todo lo demás en
 // el color de lo tuyo (celeste, o el que elijas para cada dibujo: utils/dibujos
 // COLORES_DIBUJO), para no confundirlo con lo calculado: el Fibonacci
@@ -27,10 +31,16 @@
 // precio en la escala que se mire.
 
 import { COLORES_DIBUJO, cuentasDePosicion, etiquetasDe, puntasDe } from '../../utils/dibujos'
-import { aEje, deEje, escalaDe, esLog, precioEnLaRecta, precioMasAncho } from '../../utils/escalaPrecio'
+import { aEje, esLog, precioEnLaRecta, precioMasAncho } from '../../utils/escalaPrecio'
+import { FIGURAS } from '../../utils/figuras'
+import { RotulosFigura, figuraEnCurso, puntosDeLaRecta, rellenosDeFigura, tramos, trazosDeFigura } from './FigurasDibujo'
 import { pctConSigno } from '../../utils/cuantoSeMueve'
 import { extensionFibonacci, fibonacciAMano, nivelPct, rayas, rotuloNivel, rotulosQueEntran } from '../../utils/fibonacci'
 import { PRIORIDAD } from '../../utils/rotulos'
+
+// La recta entre dos puntos vive en FigurasDibujo.jsx (la usan también las
+// herramientas del 08/12); se sigue pudiendo pedir desde acá.
+export { puntosDeLaRecta }
 
 export const COLOR_DIBUJO = 'rgb(var(--data-cyan))'
 /** El color de un dibujo (el que eligió la persona, o el celeste de siempre). */
@@ -39,59 +49,12 @@ export const colorDe = (d) => {
   return c ? `rgb(var(--${c.token}))` : COLOR_DIBUJO
 }
 
-// Cuántos tramos lleva una recta mirada en la otra escala (se ve curva): esa
-// cantidad parejos en días y otra tanta parejos en la altura.
-const TRAMOS_DE_CURVA = 24
-
-/** Los puntos ([x, y] en lo que se ve, de 0 a 100) de la recta de a a b, recta
- *  en `escala`, entre los lugares k1 y k2, corrida `mas` en el eje de su escala
- *  (la paralela de un canal). Mirada en su misma escala es recta: dos puntos;
- *  en la otra, una curva. Con puntos parejos sólo en días, una línea que
- *  multiplica mucho su precio se apartaba varios píxeles de la de verdad donde
- *  se empina (auditoría 12/11): por eso también van puntos parejos en la
- *  altura, que se juntan justo ahí. */
-export function puntosDeLaRecta(a, b, k1, k2, escala, vista, pctX, pctY, mas = 0) {
-  // Las dos puntas en el mismo lugar (en semanales, dos días de la misma
-  // semana): una raya de una a la otra, como siempre.
-  if (a.k === b.k) return [a, b].map(p => [pctX(p.k), pctY(precioMasAncho(p.precio, mas, escala))])
-  const precioEn = (k) => precioMasAncho(precioEnLaRecta(a, b, k, escala), mas, escala)
-  if (escalaDe(escala) === escalaDe(vista)) return [k1, k2].map(k => [pctX(k), pctY(precioEn(k))])
-  const ks = new Set()
-  for (let j = 0; j <= TRAMOS_DE_CURVA; j++) ks.add(k1 + ((k2 - k1) * j) / TRAMOS_DE_CURVA)
-  // A cada altura pareja (en el eje de lo que se ve), el lugar donde la recta
-  // pasa por ahí: su precio en el eje de la recta, sin la paralela.
-  const v1 = aEje(precioEn(k1), vista), v2 = aEje(precioEn(k2), vista)
-  const ua = aEje(a.precio, escala), ub = aEje(b.precio, escala)
-  if (Number.isFinite(v1) && Number.isFinite(v2) && v1 !== v2 && ub !== ua) {
-    for (let j = 1; j < TRAMOS_DE_CURVA; j++) {
-      const precio = deEje(v1 + ((v2 - v1) * j) / TRAMOS_DE_CURVA, vista)
-      const k = a.k + ((aEje(precio, escala) - mas - ua) / (ub - ua)) * (b.k - a.k)
-      if (Number.isFinite(k) && k > Math.min(k1, k2) && k < Math.max(k1, k2)) ks.add(k)
-    }
-  }
-  return [...ks].sort((x, y) => (k2 >= k1 ? x - y : y - x)).map(k => [pctX(k), pctY(precioEn(k))])
-}
-
 // La recta de a a b seguida desde q hasta el borde derecho (hasta donde la
 // mira el aviso), con el último punto justo en el borde.
 function hastaElBorde(d, q, kFin, vista, pctX, pctY, mas = 0) {
   const ps = puntosDeLaRecta(d.a, d.b, q.k, kFin, d.escala, vista, pctX, pctY, mas)
   ps[ps.length - 1][0] = 100
   return ps
-}
-
-// Una lista de puntos como trazos seguidos, cada uno con `datos` (id, tipo…).
-// Los de una curva (más de dos puntos) llevan `curva`: el mismo número para
-// todos los de esa curva, así se pueden juntar para dibujarla de un trazo
-// (`juntarCurvas`). Para tocarla, siguen sueltos.
-let curvas = 0
-function tramos(puntos, datos) {
-  const out = []
-  const curva = puntos.length > 2 ? ++curvas : null
-  for (let j = 1; j < puntos.length; j++) {
-    out.push({ ...datos, x1: puntos[j - 1][0], y1: puntos[j - 1][1], x2: puntos[j][0], y2: puntos[j][1], ...(curva ? { curva } : {}) })
-  }
-  return out
 }
 
 /** Los trazos con cada curva hecha uno solo, con todos sus `puntos`: una
@@ -116,9 +79,12 @@ export function juntarCurvas(trazos) {
  * Una horizontal va de borde a borde; un Fibonacci, el tramo y cada nivel
  * desde donde arranca hasta el borde derecho; un conteo, de onda a onda.
  * `vista`: la escala del gráfico ('lineal' o 'log'); una línea de tendencia o
- * un canal de la otra escala va en varios tramos (se ve curvo).
+ * un canal de la otra escala va en varios tramos (se ve curvo). `medidas`:
+ * { ancho, alto } del gráfico en píxeles, para lo que se calcula en píxeles
+ * (el círculo, las puntas de flecha, el lugar de un texto: FigurasDibujo.jsx).
+ * Las herramientas del 08/12 (utils/figuras.js), con `trazosDeFigura`.
  */
-export function trazosDeDibujos(dibujos, pctX, pctY, extendidos = [], vista = 'lineal') {
+export function trazosDeDibujos(dibujos, pctX, pctY, extendidos = [], vista = 'lineal', medidas = null) {
   const out = []
   for (const d of dibujos) {
     const desde = out.length
@@ -185,6 +151,8 @@ export function trazosDeDibujos(dibujos, pctX, pctY, extendidos = [], vista = 'l
         const corr = d.forma === 'correccion' || (d.forma == null && k >= 6)
         out.push({ id: d.id, tipo: d.tipo, x1: pctX(a.k), y1: pctY(a.precio), x2: pctX(b.k), y2: pctY(b.precio), correccion: corr })
       }
+    } else if (FIGURAS[d.tipo]) {
+      out.push(...trazosDeFigura(d, pctX, pctY, vista, medidas))
     }
     const color = colorDe(d)
     for (let k = desde; k < out.length; k++) out[k].color = color
@@ -223,13 +191,16 @@ export function preciosAlBorde(d, k) {
  * `cursor` dónde está el mouse: la línea, el Fibonacci o el conteo siguen al
  * mouse hasta el próximo toque.
  */
-export default function CapaDibujos({ dibujos, elegido, resaltado = null, trazo, cursor, pctX, pctY, precio, extendidos = [], colorNuevo = null, resultados = {}, escalaDePrecio = 'lineal' }) {
+export default function CapaDibujos({ dibujos, elegido, resaltado = null, trazo, cursor, pctX, pctY, precio, extendidos = [], colorNuevo = null, resultados = {}, escalaDePrecio = 'lineal', medidas = null, completar = null }) {
   // Lo que se está dibujando, como si ya estuviera: hasta el mouse (en el
-  // color que va a tener y en la escala que se está mirando).
+  // color que va a tener y en la escala que se está mirando). `completar`: lo
+  // que se calcula con las velas (la recta de la regresión, lo que mide un
+  // rango de fechas), igual que para los guardados (LecturaTecnica).
   const enCursoSolo = trazo && cursor?.precio != null ? enCursoHasta(trazo, cursor, escalaDePrecio) : null
-  const enCurso = enCursoSolo && colorNuevo ? { ...enCursoSolo, color: colorNuevo } : enCursoSolo
+  const enCursoCompleto = enCursoSolo && completar ? completar(enCursoSolo) : enCursoSolo
+  const enCurso = enCursoCompleto && colorNuevo ? { ...enCursoCompleto, color: colorNuevo } : enCursoCompleto
   const todos = enCurso ? [...dibujos, enCurso] : dibujos
-  const trazos = trazosDeDibujos(todos, pctX, pctY, extendidos, escalaDePrecio)
+  const trazos = trazosDeDibujos(todos, pctX, pctY, extendidos, escalaDePrecio, medidas)
   if (!trazos.length && !trazo) return null
   // Elegido, el más grueso; con el mouse encima (`resaltado`), un poco más.
   const grueso = (id) => (id === elegido ? 3 : id === resaltado ? 2.6 : 1.8)
@@ -247,13 +218,20 @@ export default function CapaDibujos({ dibujos, elegido, resaltado = null, trazo,
         {todos.filter(d => d.tipo === 'posicion').map(d => (
           <CajaPosicion key={`p-${d.id}`} d={d} pctX={pctX} pctY={pctY} fuerte={d.id === elegido || d.id === resaltado} resultado={resultados[d.id]} />
         ))}
+        {/* Lo sombreado de las herramientas del 08/12 (un rectángulo, un
+            círculo, la franja de la regresión, un patrón). */}
+        {todos.filter(d => FIGURAS[d.tipo]).flatMap(d => rellenosDeFigura(d, pctX, pctY, medidas).map((r, k) => (
+          <polygon key={`r-${d.id}-${k}`} data-relleno={d.tipo} fill={colorDe(d)} fillOpacity={d.id === elegido ? r.opacidad * 1.6 : r.opacidad} stroke="none"
+            points={r.puntos.map(([x, y]) => `${x},${y}`).join(' ')} />
+        )))}
         {juntarCurvas(trazos.filter(t => !t.oculto)).map((t, k) => {
           const provisorio = t.id === '__en_curso__'
           const punteado = provisorio || t.correccion || (t.nivel && !t.nivel.extremo)
+          // El resaltador: grueso y transparente, como un marcador.
           const comun = {
             'data-dibujo': provisorio ? undefined : t.id, 'data-tipo': t.tipo, stroke: t.entrada ? COLOR_ENTRADA : t.color || COLOR_DIBUJO,
-            strokeWidth: t.nivel || t.medio ? (t.id === elegido || t.id === resaltado ? 1.8 : 1) : grueso(t.id), strokeLinecap: 'round',
-            strokeDasharray: punteado ? '5 4' : undefined, opacity: t.nivel ? 0.85 : 1, vectorEffect: 'non-scaling-stroke',
+            strokeWidth: t.resaltador ? 12 : t.nivel || t.medio ? (t.id === elegido || t.id === resaltado ? 1.8 : 1) : grueso(t.id), strokeLinecap: 'round',
+            strokeDasharray: punteado && !t.resaltador ? '5 4' : undefined, opacity: t.resaltador ? 0.35 : t.nivel ? 0.85 : 1, vectorEffect: 'non-scaling-stroke',
           }
           // Una línea o un canal de la otra escala: una curva, de un trazo.
           return t.puntos
@@ -273,11 +251,14 @@ export default function CapaDibujos({ dibujos, elegido, resaltado = null, trazo,
       {todos.filter(d => d.tipo === 'elliott').map(d => (
         <RotulosElliott key={d.id} d={d} pctX={pctX} pctY={pctY} precio={precio} />
       ))}
+      {todos.filter(d => FIGURAS[d.tipo]).map(d => (
+        <RotulosFigura key={`f-${d.id}`} d={d} pctX={pctX} pctY={pctY} precio={precio} color={colorDe(d)} />
+      ))}
       {/* Las puntas: los toques ya hechos de lo que se está dibujando, y las
-          de la línea o el Fibonacci elegidos. */}
+          del dibujo elegido (un conteo de Elliott no: sus ondas ya se ven). */}
       {[
         ...(trazo && !ELLIOTT[trazo.tipo] ? trazo.puntos.map((p, k) => ({ k: `t${k}`, x: pctX(p.k), y: pctY(p.precio) })) : []),
-        ...dibujos.filter(d => d.id === elegido && (d.tipo === 'tendencia' || d.tipo === 'fibonacci' || d.tipo === 'extension' || d.tipo === 'canal' || d.tipo === 'posicion'))
+        ...dibujos.filter(d => d.id === elegido && d.tipo !== 'elliott')
           .flatMap(d => puntasDe(d).map(([, p], k) => ({ k: `e${k}`, x: pctX(p.k), y: pctY(p.precio), color: colorDe(d) }))),
       ].filter(p => p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100).map(p => (
         <span key={p.k} className="absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg-1"
@@ -369,6 +350,9 @@ export const marcaDeEscala = (vista) => (esLog(vista) ? { escala: 'log' } : {})
 function enCursoHasta(trazo, cursor, vista) {
   const ps = [...trazo.puntos, { k: cursor.k, precio: cursor.precio }]
   if (trazo.tipo in ELLIOTT) return ps.length >= 2 ? { id: '__en_curso__', tipo: 'elliott', forma: ELLIOTT[trazo.tipo], puntos: ps } : null
+  // Las del 08/12 (FigurasDibujo.jsx); «Acercar una zona», el rectángulo que se va a agrandar.
+  if (FIGURAS[trazo.tipo]) return figuraEnCurso(trazo, ps, vista, marcaDeEscala, anchoDelCanal)
+  if (trazo.tipo === 'zona') return ps.length >= 2 ? { id: '__en_curso__', tipo: 'rectangulo', a: ps[0], b: ps[1] } : null
   if (ps.length < 2) return null
   if (trazo.tipo === 'extension') return { id: '__en_curso__', tipo: 'extension', a: ps[0], b: ps[1], c: ps[2] }
   // El canal: con dos toques, la línea de abajo; el tercero (el mouse) dice el ancho.

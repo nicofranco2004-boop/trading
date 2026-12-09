@@ -135,9 +135,17 @@ const guardar = (parte = 'Guardar') => buscarBoton(cartel(), parte)
 // La banderita va arriba de su punto: su cuadradito, 20 px más arriba.
 const ARRIBA = 20
 
+// La herramienta «Nota»: desde el 08/12 está en el menú «Texto y notas» de la
+// barra (la barra como la de TradingView).
+async function usarNota() {
+  await clic(montado.contenedor, boton('menu-texto')); await redibujar()
+  await clic(montado.contenedor, boton('nota')); await redibujar()
+}
+// El grupo queda marcado mientras su herramienta está elegida (color de lo prendido).
+const marcado = (id) => (boton(id).getAttribute('class') || '').includes('bg-rendi-accent/15')
 // Una nota en (x, y): la herramienta, el toque y el texto.
 async function anotar(x, y, txt) {
-  await clic(montado.contenedor, boton('nota')); await redibujar()
+  await usarNota()
   await clickEn(x, y)
   await escribir(campo(), txt); await redibujar()
   await clic(montado.contenedor, guardar()); await redibujar()
@@ -146,12 +154,16 @@ async function anotar(x, y, txt) {
 describe('la herramienta «Nota»', () => {
   it('tocás un punto, escribís y queda una banderita en ese día y ese precio, guardada en tu cuenta', async () => {
     await dibujar()
-    // En la barra, con los dibujos (al lado de «Líneas y pincel»).
+    // En la barra, en el menú «Texto y notas» (la primera de su menú).
     const barra = todos(montado.contenedor, n => n.getAttribute?.('role') === 'toolbar')[0]
     const ids = todos(barra, n => n.nodeName === 'BUTTON').map(n => n.getAttribute('data-capa'))
-    expect(ids.indexOf('nota')).toBe(ids.indexOf('menu-lineas') + 1)
-    await clic(montado.contenedor, boton('nota')); await redibujar()
-    expect(boton('nota').getAttribute('aria-pressed')).toBe('true')
+    expect(ids).toContain('menu-texto')
+    await clic(montado.contenedor, boton('menu-texto')); await redibujar()
+    const menu = todos(montado.contenedor, n => n.getAttribute?.('role') === 'menu')[0]
+    expect(todos(menu, n => n.nodeName === 'BUTTON' && n.getAttribute('role') === 'menuitem').map(n => n.getAttribute('data-capa')))
+      .toEqual(['nota', 'texto', 'etiqueta', 'globo', 'bandera'])
+    await clic(montado.contenedor, boton('nota')); await redibujar()     // el menú ya está abierto
+    expect(marcado('menu-texto')).toBe(true)
     expect(status()).toContain('Tocá el punto del gráfico donde va tu nota')
     await clickEn(400, 100)
     // La banderita provisoria, y el campo para escribir.
@@ -169,7 +181,7 @@ describe('la herramienta «Nota»', () => {
     expect(n).toMatchObject({ tipo: 'nota', texto: 'compré acá por el balance', a: { d: puntos[bajo(420)].d, mas: 0 } })
     expect(n.a.precio).toBeGreaterThan(0)
     expect(banderitas().map(b => b.getAttribute('data-banderita'))).toEqual([n.id])
-    expect(boton('nota').getAttribute('aria-pressed')).toBe('false')   // una nota por vez
+    expect(marcado('menu-texto')).toBe(false)                          // una nota por vez
     // Avisa que conoce las notas: sin eso, el servidor no las toca (una
     // pestaña vieja, que no sabe qué son, las borraría al guardar).
     expect(cuenta.ultimoPut.notas).toBe(true)
@@ -181,7 +193,7 @@ describe('la herramienta «Nota»', () => {
 
   it('sin texto (o sólo espacios) no se guarda; Esc cancela', async () => {
     await dibujar()
-    await clic(montado.contenedor, boton('nota')); await redibujar()
+    await usarNota()
     await clickEn(400, 100)
     await escribir(campo(), '   \n  '); await redibujar()
     expect(guardar().getAttribute('disabled')).not.toBeNull()
@@ -195,7 +207,7 @@ describe('la herramienta «Nota»', () => {
 
   it('hasta 280 letras, contando un emoji como una (sin partirlo); emojis, comillas, HTML y dos renglones vuelven tal cual', async () => {
     await dibujar()
-    await clic(montado.contenedor, boton('nota')); await redibujar()
+    await usarNota()
     await clickEn(400, 100)
     await escribir(campo(), '🚀'.repeat(300)); await redibujar()
     expect(texto(cartel())).toContain('280 de 280 letras')
@@ -342,7 +354,7 @@ describe('lo que encontró la auditoría (30/10)', () => {
     await anotar(400, 100, 'la vieja')
     await clickEn(400, 100 - ARRIBA)                                   // elegida
     expect(texto(cartel())).toContain('la vieja')
-    await clic(montado.contenedor, boton('nota')); await redibujar()
+    await usarNota()
     await clickEn(700, 150)
     await escribir(campo(), 'la nueva a medias'); await redibujar()
     await clickEn(720, 150)                                            // la cambia de lugar: el foco sale del campo
@@ -356,7 +368,7 @@ describe('lo que encontró la auditoría (30/10)', () => {
 
   it('cambiar de moneda con una nota a medias no la pasa a la otra moneda', async () => {
     await dibujar()
-    await clic(montado.contenedor, boton('nota')); await redibujar()
+    await usarNota()
     await clickEn(400, 100)
     await escribir(campo(), 'en dólares'); await redibujar()
     await elegirEnLaVista(montado.contenedor, 'Pesos'); await redibujar(); await redibujar()
@@ -372,7 +384,13 @@ describe('lo que encontró la auditoría (30/10)', () => {
     cuenta.usd = [linea]                                                // el servidor tampoco las manda ahí
     await dibujar()
     expect(banderitas()).toHaveLength(0)
+    // En su menú no están la nota, el texto ni el globo (lo que se escribe es
+    // tuyo); la etiqueta de precio y la bandera, sí.
+    await clic(montado.contenedor, boton('menu-texto')); await redibujar()
     expect(boton('nota')).toBeUndefined()
+    expect(boton('texto')).toBeUndefined()
+    expect(boton('globo')).toBeUndefined()
+    expect(boton('etiqueta')).toBeTruthy()
     expect(texto(montado.contenedor)).not.toContain('Juan compró acá')
   })
 

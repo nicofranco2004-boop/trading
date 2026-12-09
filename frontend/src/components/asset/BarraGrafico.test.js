@@ -175,7 +175,7 @@ describe('la barra de herramientas del gráfico', () => {
     await dibujar()
     const nombres = {
       linea: 'Línea', velas: 'Velas', vol: 'Volumen', s200: 'Promedio 200 días', s50: 'Promedio 50 días',
-      'menu-fibonacci': 'Fibonacci', 'menu-elliott': 'Ondas de Elliott', rsi: 'RSI', fuerza: 'Fuerza de la tendencia',
+      'menu-fibonacci': 'Fibonacci y Gann', 'menu-elliott': 'Patrones', rsi: 'RSI', fuerza: 'Fuerza de la tendencia',
       eventos: 'Balances y dividendos', marcas: 'Tus compras y ventas', prom: 'Tu precio promedio',
       medir: 'Medir entre dos puntos', fabrica: 'Volver a lo de fábrica',
     }

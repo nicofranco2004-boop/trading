@@ -293,6 +293,49 @@ async function abrirElFiltroTuCartera() {
   await esperar()
 }
 
+// Nico, 08/12 (mejora 2 del lienzo FHVyLjTbctHgYQSLmfsJcq): en la compu los
+// botones del gráfico suben al renglón del activo y el gráfico llega al borde
+// de abajo de la ventana; en el celular, como siempre.
+describe('compu y celular: dónde van los botones del gráfico y hasta dónde llega', () => {
+  const hueco = (c) => {
+    const pila = [c]
+    while (pila.length) {
+      const n = pila.shift()
+      if (n.atributos?.['data-lugar'] === 'botones-del-grafico') return n
+      pila.push(...(n.childNodes || []))
+    }
+    return null
+  }
+  const pantalla = (compu) => {
+    window.matchMedia = (q) => ({ matches: compu && /min-width: (1024|640|768)px/.test(q), media: q, addEventListener() {}, removeEventListener() {} })
+  }
+
+  it('en la compu: un hueco en el renglón del activo para los botones, y el gráfico hasta abajo', async () => {
+    pantalla(true)
+    montado = await abrir('/analisis-tecnico?tab=grafico')
+    const lugar = hueco(montado.contenedor)
+    expect(lugar).not.toBeNull()
+    const g = recibido.at(-1)
+    expect(g.hastaAbajo).toBe(true)
+    expect(g.botonesEn).toBe(lugar)
+    // En el renglón del activo, el mismo del botón que cambia de activo.
+    expect(lugar.parentNode.childNodes.some(n => {
+      const pila = [n]
+      while (pila.length) { const x = pila.shift(); if (x.atributos?.['data-capa'] === 'activo') return true; pila.push(...(x.childNodes || [])) }
+      return false
+    })).toBe(true)
+  })
+
+  it('en el celular: sin hueco, los botones en su renglón y el alto de siempre', async () => {
+    pantalla(false)
+    montado = await abrir('/analisis-tecnico?tab=grafico')
+    expect(hueco(montado.contenedor)).toBeNull()
+    const g = recibido.at(-1)
+    expect(g.hastaAbajo).toBe(false)
+    expect(g.botonesEn).toBeNull()
+  })
+})
+
 describe('el buscador del gráfico → «Tu cartera»', () => {
   it('con la respuesta real de una cartera grande de varios brokers, están todos tus activos', async () => {
     delServidor = { '/positions': async () => CONTRATO.positions, '/brokers': async () => CONTRATO.brokers }

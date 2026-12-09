@@ -147,6 +147,26 @@ export function textoDelCambio(c) {
 }
 
 /**
+ * La línea chica de los últimos 3 meses de una lectura del servidor (`x`, la de
+ * un activo en el `indice` de la lista técnica): sólo si la lectura está vigente
+ * (lecturaVigente, la misma regla de «Sin lectura» de filasDeLaLista) y trae al menos 2 puntos.
+ * null si no. Una regla para la tabla de «Tu lista» y para la lista del costado
+ * del gráfico (utils/listaDelGrafico.lineaDeFila).
+ */
+export function lineaVigente(x) {
+  return lecturaVigente(x) && x.linea?.length > 1 ? x.linea : null
+}
+
+/**
+ * ¿La lectura del servidor (`x`) se puede mostrar? Llegó, trae lectura y su
+ * último precio no es de antes de la última semana. Si no, la fila dice «Sin
+ * lectura» (filasDeLaLista) y no lleva línea (lineaVigente).
+ */
+export function lecturaVigente(x) {
+  return !!(x?.disponible && x.lectura && !lecturaVieja(x))
+}
+
+/**
  * Las filas de la tabla. `tenencias`: lo que tenés y cuánto pesa, como lo manda
  * el servidor ([{ asset, local, peso (fracción), tipo }], de más a menos);
  * `seguidos`: los ítems de /watchlist; `indice`: clave → lectura del servidor.
@@ -163,11 +183,11 @@ export function filasDeLaLista({ tenencias = [], seguidos = [], indice, hoy = ho
   const filas = new Map()
   const armar = (k, base) => {
     const x = indice?.get(k) || null
-    const vigente = !!(x?.disponible && x.lectura && !lecturaVieja(x))
+    const vigente = lecturaVigente(x)
     const fondo = tendencia(x, base.p)
     const l = vigente ? x.lectura : null
     const corto = l ? tarjetas(l).find(t => t.id === 'corto') : null
-    const linea = vigente && x.linea?.length > 1 ? x.linea : null
+    const linea = lineaVigente(x)
     const c = vigente ? x.ultimo_cambio : null
     const [asset, local] = [k.slice(0, -2), k.endsWith('|1')]
     filas.set(k, {

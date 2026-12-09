@@ -17,6 +17,11 @@
 // la banderita, en un celular de 375 px, se salía de la pantalla.
 //
 // No van en la imagen de «Compartir» (utils/imagenGrafico.js): son tuyas.
+//
+// Desde el 08/12 el cartel de arriba también sirve para el TEXTO y el GLOBO DE
+// TEXTO de la barra como la de TradingView (utils/figuras.js): se escriben, se
+// leen, se corrigen y se borran igual que una nota (`tipo`). Ellos no tienen
+// banderita: el texto se ve escrito en el gráfico (FigurasDibujo.jsx).
 
 import { useState } from 'react'
 import { Lightbulb, Pencil, StickyNote, Trash2 } from 'lucide-react'
@@ -201,14 +206,21 @@ function CampoNota({ id, texto, setTexto, onGuardar, onCancelar, guardar = 'Guar
  *    color, borrarla), una versión de tu tesis (leerla e ir a editarla a la
  *    ficha) o un grupo de banderitas juntas (elegir cuál).
  */
+// Cómo se llama lo que se escribe, según el tipo: [nombre, «borrar este…»].
+const NOMBRES = { nota: ['Tu nota', 'Borrar esta nota'], texto: ['Tu texto', 'Borrar este texto'], globo: ['Tu globo de texto', 'Borrar este globo'] }
+const nombreDe = (tipo) => NOMBRES[tipo] || NOMBRES.nota
+
 export function CartelDeNotas({ modo, elegido, notas, tesis = [], texto, setTexto, onGuardar, onCancelar,
-  editando, setEditando, onCorregir, onBorrar, onElegir, onListo, onVerTesis = null, precio, fecha, colores }) {
+  editando, setEditando, onCorregir, onBorrar, onElegir, onListo, onVerTesis = null, precio, fecha, colores, tipo = 'nota' }) {
   const [borrador, setBorrador] = useState('')
   if (modo === 'escribir') {
     return (
       <>
         <label htmlFor="nota-nueva" className="block mb-1">
-          <b className="font-semibold text-ink-0">Tu nota.</b> Tocá otro punto del gráfico si querés cambiarla de lugar. Sin texto no se guarda.
+          <b className="font-semibold text-ink-0">{nombreDe(tipo)[0]}.</b>{' '}
+          {tipo === 'nota' ? 'Tocá otro punto del gráfico si querés cambiarla de lugar.'
+            : tipo === 'globo' ? 'Se ve en el gráfico, apuntando al primer punto; sólo lo ves vos.'
+              : 'Se ve escrito en el gráfico; sólo lo ves vos. Tocá otro punto si querés cambiarlo de lugar.'} Sin texto no se guarda.
         </label>
         <CampoNota id="nota-nueva" texto={texto} setTexto={setTexto} onGuardar={onGuardar} onCancelar={onCancelar} />
       </>
@@ -273,7 +285,7 @@ export function CartelDeNotas({ modo, elegido, notas, tesis = [], texto, setText
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-ink-2">
-        <b className="font-semibold text-ink-0">Tu nota</b>, {dondeEsta(n, precio, fecha)}.{!editando && ' Arrastrala para moverla.'}
+        <b className="font-semibold text-ink-0">{nombreDe(n.tipo)[0]}</b>, {dondeEsta(n, precio, fecha)}.{!editando && (n.tipo === 'nota' ? ' Arrastrala para moverla.' : ' Arrastralo para moverlo.')}
       </span>
       {editando ? (
         <CampoNota id="nota-elegida" texto={borrador} setTexto={setBorrador} guardar="Guardar cambios"
@@ -286,7 +298,7 @@ export function CartelDeNotas({ modo, elegido, notas, tesis = [], texto, setText
               <Pencil size={14} aria-hidden="true" />Editar
             </button>
             <button type="button" onClick={() => onBorrar(n.id)} className={`${BOTON} border-rendi-neg/50 bg-rendi-neg/10 text-ink-0 font-medium`}>
-              <Trash2 size={14} aria-hidden="true" />Borrar esta nota
+              <Trash2 size={14} aria-hidden="true" />{nombreDe(n.tipo)[1]}
             </button>
             {colores(n)}
             <button type="button" onClick={onListo} className={BOTON_LISTO}>Listo</button>

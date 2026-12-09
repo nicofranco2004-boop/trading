@@ -178,9 +178,10 @@ const copia = (moneda = 'usd') => copiaLocal('ZZEV', moneda, duenoDeLaPestana())
 // El precio a una altura del gráfico (250 px de alto), con la escala que muestra:
 // se lee del rótulo que la línea horizontal pone en la columna de precios.
 const num = (t) => Number(t.replace(/\./g, '').replace(',', '.'))
-// Fibonacci y Elliott a mano se eligen en el menú de su botón de la barra.
+// Cada herramienta se elige en el menú de su grupo de la barra (la barra como
+// la de TradingView, 08/12: el pincel está en «Formas y pincel»).
 const MENU = { fibonacci: 'menu-fibonacci', extension: 'menu-fibonacci', impulso: 'menu-elliott', correccion: 'menu-elliott',
-  tendencia: 'menu-lineas', horizontal: 'menu-lineas', canal: 'menu-lineas', pincel: 'menu-lineas' }
+  tendencia: 'menu-lineas', horizontal: 'menu-lineas', canal: 'menu-lineas', pincel: 'menu-formas' }
 async function usar(id) {
   if (MENU[id]) { await clic(montado.contenedor, boton(MENU[id])); await redibujar() }
   await clic(montado.contenedor, boton(id)); await redibujar()
@@ -965,7 +966,7 @@ describe('Fibonacci y Elliott a mano (Nico, 28/10: «poder calcularlo como ellos
   const capas = () => JSON.parse(localStorage.getItem('rendi_grafico_capas') || '{}')
   const rotulos = () => todos(montado.contenedor, n => n.nodeName === 'SPAN' && n.getAttribute?.('data-rotulo') != null).map(n => texto(n))
 
-  it('un solo botón para cada uno, con su menú: «Automático» o «A mano» (Nico, 28/10)', async () => {
+  it('un solo botón para cada uno, con su menú: el automático o a mano (Nico, 28/10)', async () => {
     await dibujar()
     expect(boton('fib')).toBeFalsy()                            // cerrado, no se ve nada más que el botón
     expect(texto(boton('menu-fibonacci'))).toContain('Fibonacci')
@@ -973,9 +974,11 @@ describe('Fibonacci y Elliott a mano (Nico, 28/10: «poder calcularlo como ellos
     await clic(montado.contenedor, boton('menu-fibonacci')); await redibujar()
     expect(boton('menu-fibonacci').getAttribute('aria-expanded')).toBe('true')
     const menu = todos(montado.contenedor, n => n.getAttribute?.('role') === 'menu')[0]
-    expect(texto(menu)).toContain('Automático')
-    expect(texto(menu)).toContain('Retroceso a mano')
-    expect(texto(menu)).toContain('Extensión a mano')
+    expect(texto(menu)).toContain('Fibonacci automático')
+    expect(texto(menu)).toContain('Retroceso de Fibonacci a mano')
+    expect(texto(menu)).toContain('Extensión de Fibonacci')
+    expect(texto(menu)).toContain('Canal de Fibonacci')
+    expect(texto(menu)).toContain('Caja de Gann')
     expect(boton('fib').getAttribute('role')).toBe('menuitemcheckbox')
     expect(boton('fibonacci').getAttribute('role')).toBe('menuitem')
     // Esc lo cierra; elegir una opción también.
@@ -990,7 +993,13 @@ describe('Fibonacci y Elliott a mano (Nico, 28/10: «poder calcularlo como ellos
     await dibujar()
     const barra = todos(montado.contenedor, n => n.getAttribute?.('role') === 'toolbar')[0]
     const enLaBarra = todos(barra, n => n.nodeName === 'BUTTON').map(n => n.getAttribute('data-capa'))
-    expect(enLaBarra).toEqual(['menu-lineas', 'nota', 'menu-fibonacci', 'menu-elliott', 'menu-posicion', 'medir', 'deshacer', 'rehacer', 'borrarDibujos'])
+    // Los 17 del lienzo (08/12): cursores, los siete grupos, medir y acercar,
+    // los cinco interruptores con borrar, la lista y las favoritas. Deshacer y
+    // rehacer quedaron arriba, con los botones del gráfico.
+    expect(enLaBarra).toEqual(['menu-cursores', 'menu-lineas', 'menu-fibonacci', 'menu-elliott', 'menu-posicion', 'menu-formas', 'menu-texto', 'menu-iconos',
+      'medir', 'zona', 'iman', 'seguir', 'bloquear', 'ocultar', 'borrarDibujos', 'menu-lista', 'favoritas'])
+    expect(todos(barra, n => n.getAttribute?.('data-capa') === 'deshacer')).toHaveLength(0)
+    expect(boton('deshacer')).toBeTruthy()
     await abrirIndicadores(montado.contenedor); await redibujar()   // arranca cerrado (08/12)
     const lista = todos(montado.contenedor, n => n.getAttribute?.('role') === 'group' && n.getAttribute('aria-label') === 'Indicadores')[0]
     // Las tarjetas, en orden; al pie, el interruptor del globo y «Volver a lo

@@ -164,6 +164,24 @@ describe('Análisis técnico: las pestañas', () => {
     expect(buscarBoton(montado.contenedor, 'Mercado')).toBeFalsy()
   })
 
+  // Nico, 08/12 (mejora 2 del lienzo FHVyLjTbctHgYQSLmfsJcq): en «Gráfico» el
+  // encabezado le deja el lugar al gráfico; en las demás pestañas, como siempre.
+  it('en «Gráfico» el encabezado se achica: sin «Análisis de mercado» ni la bajada, la ayuda es un ícono', async () => {
+    const BAJADA = 'Cómo se están moviendo los precios'
+    montado = await abrir('/analisis-tecnico')
+    expect(montado.t()).toContain('Análisis técnico')
+    expect(montado.t()).not.toContain('Análisis de mercado')
+    expect(montado.t()).not.toContain(BAJADA)
+    expect(conEtiqueta(montado.contenedor, '¿Cómo se lee esto?')).toBe(true)   // el ícono, con su nombre
+    expect(buscarBoton(montado.contenedor, '¿Cómo se lee esto?')).toBeFalsy()   // sin el texto al lado
+    await montado.desmontar()
+
+    montado = await abrir('/analisis-tecnico?tab=panorama')
+    expect(montado.t()).toContain('Análisis de mercado')
+    expect(montado.t()).toContain(BAJADA)
+    expect(buscarBoton(montado.contenedor, '¿Cómo se lee esto?')).toBeTruthy()
+  })
+
   it('Comparar lleva a LA pantalla de comparar precios, con lo tuyo que más pesa ya cargado', async () => {
     montado = await abrir('/analisis-tecnico')
     const comparar = buscarBoton(montado.contenedor, 'Comparar')

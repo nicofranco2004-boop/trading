@@ -17,9 +17,10 @@
 // recibe tu precio promedio, tus compras y ventas, tus montos ni tus avisos:
 // sólo el precio, los indicadores y tus dibujos. Tampoco lo que es de un
 // momento (lo que estás midiendo, el dibujo elegido, el globo del mouse). Ni
-// tus NOTAS (lo que escribiste: «compré acá por…») ni tu tesis: son
-// personales. La tesis ni llega acá; las notas viajan con tus dibujos y se
-// sacan acá abajo (`tuyos`), que es el único lugar por donde pasa la imagen.
+// lo que ESCRIBISTE (las notas: «compré acá por…»; y desde el 08/12 el texto y
+// el globo de texto, utils/figuras CON_TEXTO) ni tu tesis: son personales. La
+// tesis ni llega acá; lo escrito viaja con tus dibujos y se saca acá abajo
+// (`tuyos`), que es el único lugar por donde pasa la imagen.
 
 import { velaCompleta, haciaDondeVa, notaDeLaMoneda, ADX_CLAVE, RSI_CASTIGADO, RSI_ESTIRADO } from './tecnico'
 import { marcasDeFechas, marcasDePrecioEn } from './ejesGrafico'
@@ -31,6 +32,8 @@ import { pctConSigno } from './cuantoSeMueve'
 import { PRIORIDAD, rotuloCorteFib, rotuloInvalidaElliott } from './rotulos'
 import { fechaDeHoy } from './shareCard'
 import { colorDe, juntarCurvas, puntosDeLaRecta, trazosDeDibujos } from '../components/asset/CapaDibujos'
+import { marcasDeFigura, rellenosDeFigura } from '../components/asset/FigurasDibujo'
+import { CON_TEXTO } from './figuras'
 import { INTERVALOS_POR_HORA, fechaHoraCorta, marcasDeHoras, primeraVelaDelDia } from './velasPorHora'
 import { posicion, rayasQueSeVen, trazosDelFibonacci } from '../components/asset/CapaFibonacci'
 
@@ -250,8 +253,15 @@ export function specDelGrafico({
   // ── Tus dibujos, en su color (CapaDibujos) ──────────────────────────────
   // Sin `extendidos`: la línea que sigue punteada es la de un AVISO tuyo, y
   // tus avisos no van en la imagen.
-  // Las notas no: son lo que escribiste (ver arriba, «Privacidad»).
-  const tuyos = dibujos.filter(d => d && d.tipo !== 'nota')
+  // Lo escrito no (la nota, el texto, el globo): es tuyo (ver arriba, «Privacidad»).
+  const tuyos = dibujos.filter(d => d && !CON_TEXTO.includes(d.tipo))
+  // El círculo y las puntas de flecha se calculan en píxeles: los de la imagen.
+  const medidas = { ancho: ANCHO_DEL_GRAFICO, alto: PX_ALTO_NOMINAL }
+  // Lo sombreado de las figuras de la barra del 08/12 (FigurasDibujo): el
+  // rectángulo, el círculo, la franja de la regresión, los patrones, los rangos.
+  for (const d of tuyos) {
+    for (const r of rellenosDeFigura(d, pctX, pctY, medidas)) poligonos.push({ color: colorDe(d), alpha: r.opacidad, puntos: r.puntos })
+  }
   for (const d of tuyos.filter(d => d.tipo === 'canal')) {
     poligonos.push({ color: colorDe(d), alpha: 0.08,
       puntos: [...puntosDeLaRecta(d.a, d.b, d.a.k, d.b.k, d.escala, escalaDePrecio, pctX, pctY),
@@ -266,9 +276,24 @@ export function specDelGrafico({
   }
   // Los bordes invisibles (los de la caja de la posición: sirven para tocarla) no van.
   // Una línea o un canal de la otra escala va curvo, de un trazo (`puntos`).
-  for (const t of juntarCurvas(trazosDeDibujos(tuyos, pctX, pctY, [], escalaDePrecio).filter(t => !t.oculto))) {
-    trazos.push({ x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2, ...(t.puntos ? { puntos: t.puntos } : {}), color: t.color, ancho: t.nivel || t.medio ? 2 : 4,
-      punteada: !!(t.correccion || (t.nivel && !t.nivel.extremo)), alpha: t.nivel ? 0.85 : 1 })
+  // El resaltador, grueso y transparente, como en la pantalla.
+  for (const t of juntarCurvas(trazosDeDibujos(tuyos, pctX, pctY, [], escalaDePrecio, medidas).filter(t => !t.oculto))) {
+    trazos.push({ x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2, ...(t.puntos ? { puntos: t.puntos } : {}), color: t.color,
+      ancho: t.resaltador ? 14 : t.nivel || t.medio ? 2 : 4,
+      punteada: !!(t.correccion || (t.nivel && !t.nivel.extremo)), alpha: t.resaltador ? 0.35 : t.nivel ? 0.85 : 1 })
+  }
+  // Lo que dicen (la misma cuenta que la pantalla, FigurasDibujo marcasDeFigura):
+  // las letras de los patrones van en un círculo, como las ondas de Elliott.
+  for (const d of tuyos) {
+    const color = colorDe(d)
+    for (const r of marcasDeFigura(d, pctX, pctY, precio)) {
+      if (r.clase === 'punto' || r.clase === 'bandera') { puntitos.push({ x: r.x, y: r.y, color }); continue }
+      if (!r.texto) continue
+      const borde = r.clase === 'rango' && r.sube != null ? (r.sube ? colores.positivo : colores.negativo) : color
+      rotulos.push({ x: r.x, y: r.y, ancla: r.clase === 'etiqueta' || r.clase === 'nivel' ? 'izq' : 'centro', vertical: r.vertical,
+        texto: r.texto, borde, ...(r.clase === 'letra' ? { forma: 'circulo' } : {}),
+        prioridad: r.clase === 'letra' ? PRIORIDAD.onda : PRIORIDAD.nivelFib })
+    }
   }
   for (const d of tuyos) {
     const color = colorDe(d)
@@ -302,7 +327,7 @@ export function specDelGrafico({
     }
   }
   // La referencia, sólo con los que se ven (uno fuera de la vista no se dibuja).
-  const aLaVista = trazosDeDibujos(tuyos, pctX, pctY, [], escalaDePrecio).filter(cruzaLaVista)
+  const aLaVista = trazosDeDibujos(tuyos, pctX, pctY, [], escalaDePrecio, medidas).filter(cruzaLaVista)
   const vistos = tuyos.filter(d => aLaVista.some(t => t.id === d.id))
   if (vistos.length) leyenda.push({ nombre: vistos.length === 1 ? 'Tu dibujo' : 'Tus dibujos', color: colorDe(vistos[0]), forma: 'linea' })
 
