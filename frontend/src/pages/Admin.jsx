@@ -540,7 +540,8 @@ export default function Admin() {
                   <td className="px-3 py-2 font-medium text-ink-0">
                     {u.email}
                     {u.is_admin && <span className="ml-2 text-[12px] px-1.5 py-0.5 rounded bg-rendi-accent/15 text-rendi-accent font-semibold">admin</span>}
-                    {!u.approved && <span className="ml-2 text-[12px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-400 font-semibold"><Clock size={10} className="inline -mt-0.5" /> Pendiente</span>}
+                    {!u.approved && !u.cliente_de_asesor && <span className="ml-2 text-[12px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-400 font-semibold"><Clock size={10} className="inline -mt-0.5" /> Pendiente</span>}
+                    {u.cliente_de_asesor && <ClienteDeAsesor c={u.cliente_de_asesor} />}
                     <MarcaSinMails u={u} />
                   </td>
                   <td className="px-3 py-2 text-ink-2">{u.name || '—'}</td>
@@ -594,7 +595,10 @@ export default function Admin() {
                         </button>
                       )}
                       <BotonMails u={u} onCambiar={cambiarMails} />
-                      {!u.approved && !u.is_admin && (
+                      {/* Un cliente de asesor no se aprueba ni se borra desde acá:
+                          lo saca el asesor desde «Tus clientes». El servidor también
+                          lo traba (`_frenar_si_es_cliente_de_asesor`). */}
+                      {!u.approved && !u.is_admin && !u.cliente_de_asesor && (
                         <button
                           onClick={() => approveUser(u)}
                           className="flex items-center gap-1 text-xs px-2 py-1 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/25"
@@ -603,7 +607,7 @@ export default function Admin() {
                           <Check size={12} /> Aprobar
                         </button>
                       )}
-                      {!u.is_admin && (
+                      {!u.is_admin && !u.cliente_de_asesor && (
                         <button
                           onClick={() => deleteUser(u)}
                           className="text-ink-3 hover:text-red-500"
@@ -2277,7 +2281,34 @@ const TEXTO_PAUSA = {
   prueba_usada: 'Esa casilla de mail ya había usado la prueba en otra cuenta, así que acá no arrancó: ve la pantalla de elegir plan.',
 }
 
+// Cliente que dio de alta un asesor (Plan Asesor). Hasta el 12/2026 la fila se
+// veía igual que un registro abandonado —«sin confirmar», «Pendiente», mail
+// raro— y con el tacho al lado: se borraron 3 clientes del asesor piloto
+// creyendo que eran cuentas internas. Por eso dice de quién es, en palabras.
+function ClienteDeAsesor({ c }) {
+  return (
+    <span
+      className="ml-2 text-[12px] px-1.5 py-0.5 rounded bg-data-violet/15 text-data-violet font-semibold"
+      title={'Cuenta que creó el asesor para cargar la cartera de un cliente suyo. '
+        + 'No es de Rendi ni de prueba: tiene datos reales. No se borra ni se aprueba '
+        + 'desde acá; si hay que sacarla, la quita el asesor desde «Tus clientes».'}
+    >
+      Cliente de {c.asesor}{c.etiqueta ? ` · ${c.etiqueta}` : ''}
+    </span>
+  )
+}
+
 function PlanBadge({ plan, affected, creditActive, daysRemaining, estado, pausaMotivo, requiresPlan }) {
+  if (estado === 'cliente_de_asesor') {
+    return (
+      <span
+        className="inline-flex items-center text-[12px] px-1.5 py-0.5 rounded font-semibold bg-data-violet/15 text-data-violet"
+        title="Lo ve su asesor con su propio plan. La persona no entra hasta que reclama la cuenta."
+      >
+        del asesor
+      </span>
+    )
+  }
   if (affected) {
     return (
       <span

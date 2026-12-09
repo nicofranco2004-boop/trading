@@ -29438,6 +29438,8 @@ def admin_reset_user_preview(email: str, uid: int = Depends(get_admin_user)):
     conn = get_db()
     try:
         u = _reset_admin_usuario(conn, email)
+        # Avisa en la vista previa, antes del botón rojo, no recién al apretarlo.
+        _frenar_si_es_cliente_de_asesor(conn, u["id"], "dejar en cero esta cuenta")
         return {
             "ok": True,
             "usuario": {
@@ -29486,6 +29488,7 @@ def admin_reset_user(data: AdminResetUserIn, uid: int = Depends(get_admin_user))
     try:
         u = _reset_admin_usuario(conn, data.email)
         tu = u["id"]
+        _frenar_si_es_cliente_de_asesor(conn, tu, "dejar en cero esta cuenta")
         conteo = _reset_admin_conteo(conn, tu)
         pausa = _reset_pausa_s(conn)
     finally:
@@ -33163,7 +33166,10 @@ def admin_stats(uid: int = Depends(get_admin_user)):
         monthly_total = conn.execute(f"SELECT COUNT(*) FROM monthly_entries WHERE user_id IN ({NOTEST_IDS})").fetchone()[0]
         snapshots_total = conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
         brokers_total = conn.execute(f"SELECT COUNT(*) FROM brokers WHERE user_id IN ({NOTEST_IDS})").fetchone()[0]
-        users_pending = conn.execute(f"SELECT COUNT(*) FROM users WHERE approved=0 AND {NOTEST}").fetchone()[0]
+        # Sin los clientes de asesor: no se aprueban desde acá (los reclama la
+        # persona), y contarlos como «Requieren acción» invitaba a «resolverlos».
+        users_pending = conn.execute(
+            f"SELECT COUNT(*) FROM users WHERE approved=0 AND managed_by IS NULL AND {NOTEST}").fetchone()[0]
 
         # ── Embudo de activación ──────────────────────────────────────────────────
         # Cohorte = usuarios REALES (verificados, no-admin, sin cuentas de test/internas
@@ -33355,7 +33361,11 @@ _ADMIN_USERS_SELECT = """
     SELECT
         u.id, u.email, u.name, u.is_admin, u.approved, u.created_at, u.last_login_at,
         u.tier, u.credit_active_until, u.credit_anchor_plan, u.email_verified,
-        u.marketing_baja_at,
+        u.marketing_baja_at, u.managed_by,
+        (SELECT a.name FROM users a WHERE a.id = u.managed_by) AS asesor_nombre,
+        (SELECT ac.label FROM advisor_clients ac
+          WHERE ac.client_uid = u.id AND ac.advisor_uid = u.managed_by
+          LIMIT 1) AS asesor_etiqueta,
         (SELECT {cnt} FROM positions p WHERE p.user_id = u.id AND {abierta}) AS positions_count,
         (SELECT COUNT(*) FROM operations o WHERE o.user_id = u.id) AS operations_count,
         (SELECT COUNT(*) FROM brokers b WHERE b.user_id = u.id) AS brokers_count,
@@ -33407,7 +33417,52 @@ def _shape_admin_user_row(r, now_iso: str) -> dict:
         credit_active and anchor in ("plus", "pro") and d["plan"] == "free"
     )
     d["email_verified"] = bool(d.get("email_verified"))
+    d["cliente_de_asesor"] = _forma_cliente_de_asesor(
+        d.pop("managed_by", None), d.pop("asesor_nombre", None), d.pop("asesor_etiqueta", None))
     return d
+
+
+# ─── Clientes que administra un asesor, en el panel admin ───────────────────
+# Una cuenta con `managed_by` es un cliente que dio de alta un asesor (Plan
+# Asesor): mail sintético `cliente.xxxx@shadow.rendi.internal`, nunca confirmado
+# y sin aprobar, porque la persona no entra hasta que reclama la cuenta.
+#
+# 🔴 POR QUÉ EXISTE (05-06/12/2026). El panel los listaba mezclados con los
+# usuarios, rotulados «sin confirmar» y «Pendiente» —lo mismo que un registro
+# abandonado, que el sistema borra solo a los 7 días— y con el tacho y «Aprobar»
+# al lado. Parecían cuentas internas de prueba. Se borraron 3 clientes del
+# asesor piloto con todas sus carteras; se recuperaron de la copia nocturna.
+# Los clientes los saca el asesor desde «Tus clientes» (los archiva, no los
+# borra); si el asesor cierra su cuenta, se borran con ella. El panel no los
+# borra, no los resetea y no los aprueba (aprobar uno le saca la vista Pro que
+# le da su asesor: `quota.get_tier` mira `approved`).
+
+def _forma_cliente_de_asesor(managed_by, asesor_nombre, etiqueta) -> Optional[dict]:
+    if managed_by is None:
+        return None
+    return {"asesor_uid": managed_by,
+            "asesor": asesor_nombre or f"cuenta {managed_by}",
+            "etiqueta": etiqueta}
+
+
+def _frenar_si_es_cliente_de_asesor(conn, user_id: int, que: str) -> None:
+    """409 si `user_id` es un cliente que administra un asesor. La traba vive en
+    el servidor: esconder los botones solo no alcanza (el pedido se puede mandar
+    igual, y una pantalla nueva puede olvidarse de esconderlos)."""
+    r = conn.execute(
+        """SELECT u.managed_by,
+                  (SELECT a.name FROM users a WHERE a.id = u.managed_by) AS asesor_nombre,
+                  (SELECT ac.label FROM advisor_clients ac
+                    WHERE ac.client_uid = u.id AND ac.advisor_uid = u.managed_by
+                    LIMIT 1) AS asesor_etiqueta
+           FROM users u WHERE u.id = ?""", (user_id,)).fetchone()
+    c = _forma_cliente_de_asesor(*(tuple(r) if r else (None, None, None)))
+    if c:
+        quien = f"«{c['etiqueta']}», " if c["etiqueta"] else ""
+        raise HTTPException(409, (
+            f"No se puede {que}: es {quien}un cliente que administra el asesor "
+            f"{c['asesor']}. Sus datos son del asesor; si hay que sacarlo, lo "
+            f"quita él desde «Tus clientes». No se tocó nada."))
 
 
 def _completar_estado_admin(conn, filas: list) -> list:
@@ -33440,6 +33495,11 @@ def _completar_estado_admin(conn, filas: list) -> list:
         d["estado"] = None
         d["pausa_motivo"] = None
         if d["is_admin"]:
+            continue
+        if d.get("cliente_de_asesor"):
+            # Antes que «sin confirmar»: ese rótulo es el de un registro
+            # abandonado, y así se veían (ver `_frenar_si_es_cliente_de_asesor`).
+            d["estado"] = "cliente_de_asesor"
             continue
         if not d["email_verified"] and d["plan"] == "free":
             d["estado"] = "sin_confirmar"
@@ -36330,6 +36390,7 @@ def admin_approve_user(user_id: int, uid: int = Depends(get_admin_user)):
         if not target:
             conn.close()
             raise HTTPException(404, "Usuario no existe")
+        _frenar_si_es_cliente_de_asesor(conn, user_id, "aprobar esta cuenta")
         conn.execute("UPDATE users SET approved=1 WHERE id=?", (user_id,))
         conn.commit()
         conn.close()
@@ -36478,6 +36539,7 @@ def admin_delete_user(user_id: int, uid: int = Depends(get_admin_user)):
             raise HTTPException(404, "Usuario no existe")
         if target["is_admin"]:
             raise HTTPException(403, "No se puede borrar otro admin desde la API")
+        _frenar_si_es_cliente_de_asesor(conn, user_id, "borrar esta cuenta")
         try:
             deleted = _borrar_cuenta(conn, user_id)
             return {"ok": True, "deleted": deleted}
