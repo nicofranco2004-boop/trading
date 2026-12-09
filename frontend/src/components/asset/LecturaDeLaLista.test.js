@@ -27,6 +27,7 @@ import { instalarNavegadorMinimo, montar, texto, clic, puntero, enActo } from '.
 import { tarjetas, tarjetaBandas, veredictoRsi, fmtAdx, tarjetaFuerza, fmtVolumen } from '../../utils/tecnico'
 import { lecturasDeLaLista, verConPrevia, diaDeLaLectura } from '../../utils/lecturaDeLaLista'
 import { abrirIndicadores, botonIndicadores, panelAbierto } from '../../testing/panelIndicadores'
+import { GROSOR } from '../../utils/velasNitidas'
 
 const puntos = Array.from({ length: 300 }, (_, i) => {
   const d = new Date(Date.UTC(2025, 9, 1) + i * 86400000).toISOString().slice(0, 10)
@@ -121,11 +122,11 @@ function adentroDe(id, n) {
 // Cómo se reconoce cada capa en el gráfico dibujado (las de BarraGrafico.test.js,
 // más las bandas).
 const SE_VE = {
-  // La de la tarjeta «Mediano plazo» también es naranja y de 1,6, pero punteada:
-  // la del gráfico es la de punta redonda.
-  s50: () => nodos(n => n.nodeName === 'PATH' && attr(n, 'stroke') === 'rgb(var(--cat-orange))' && attr(n, 'stroke-width') === '1.6' && attr(n, 'stroke-linecap') === 'round').length > 0,
-  // El dibujito de la tarjeta de las bandas también es oliva: la del gráfico es la de 0,9.
-  bb: () => nodos(n => n.nodeName === 'PATH' && attr(n, 'stroke') === 'rgb(var(--cat-olive))' && attr(n, 'stroke-width') === '0.9').length > 0,
+  // La de la tarjeta «Mediano plazo» también es naranja, pero de 1,6 y punteada:
+  // la del gráfico es la de su grosor (utils/velasNitidas GROSOR) y punta redonda.
+  s50: () => nodos(n => n.nodeName === 'PATH' && attr(n, 'stroke') === 'rgb(var(--cat-orange))' && attr(n, 'stroke-width') === String(GROSOR.s50) && attr(n, 'stroke-linecap') === 'round').length > 0,
+  // El dibujito de la tarjeta de las bandas también es oliva: la del gráfico es la de su grosor (0,9).
+  bb: () => nodos(n => n.nodeName === 'PATH' && attr(n, 'stroke') === 'rgb(var(--cat-olive))' && attr(n, 'stroke-width') === String(GROSOR.bandas)).length > 0,
   rsi: () => nodos(n => n.nodeName === 'SVG' && attr(n, 'viewBox') === '0 0 1000 64').length > 0,
   fuerza: () => nodos(n => n.nodeName === 'SVG' && attr(n, 'viewBox') === '0 0 1000 56').length > 0,
   eventos: () => nodos(n => attr(n, 'role') === 'group' && attr(n, 'aria-label') === 'Balances y dividendos').length > 0,
@@ -148,9 +149,10 @@ describe('el panel «Indicadores»: tarjetas, cerrado de entrada', () => {
     expect(panelAbierto(montado.contenedor)).toBe(true)
     expect(nodos(n => n.nodeName === 'LI' && attr(n, 'data-fila') != null).map(n => attr(n, 'data-fila')))
       .toEqual(['vol', 's200', 's50', 'bb', 'rsi', 'fuerza', 'eventos', 'marcas', 'prom'])
-    // «Datos al pasar el mouse» no es tarjeta: es el interruptor del pie, prendido de fábrica.
+    // «Datos al pasar el mouse» no es tarjeta: es el interruptor del pie. Apagado de
+    // fábrica desde el 09/12: la fila de precios de arriba dice lo mismo.
     expect(fila('globo')).toBeNull()
-    expect(attr(boton('globo'), 'aria-pressed')).toBe('true')
+    expect(attr(boton('globo'), 'aria-pressed')).toBe('false')
     expect(texto(boton('globo'))).toBe('Datos al pasar el mouse')
     expect(localStorage.getItem('rendi_grafico_leyenda')).toBeNull()
     // Otra visita: cerrado otra vez.

@@ -35,6 +35,11 @@
 // con botones de 44 × 44 px y también sólo el ícono (Nico, 29/10: con el nombre
 // al lado era un renglón más antes del gráfico). El nombre queda para el lector
 // de pantalla y, en los que abren un menú, como título del menú.
+// Los botones son PLANOS, como en TradingView (Nico, 09/12: la barra «da
+// sensación a malo o a trucho»): el ícono solo, sin cajita ni borde; el fondo
+// aparece al pasar el mouse, y el prendido va con el ícono y un fondo del azul
+// de Rendi. Hasta el 09/12 cada botón era una cajita gris con borde: una
+// columna de 17 cajitas que se veía de juguete.
 // El menú de cada grupo se abre al lado del botón (o debajo, si al lado no
 // entra) y por encima de todo: adentro de la fila que se desliza quedaría cortado.
 //
@@ -56,15 +61,26 @@ const CLAVE = 'rendi_grafico_capas'
 export const CAPAS_DE_FABRICA = Object.freeze({
   vol: true, s200: true, s50: false, bb: false, fib: false, ell: false, rsi: false, fuerza: false,
   eventos: false, marcas: false, prom: false,
-  globo: true,   // el cartel con los datos del día al pasar el mouse: no ensucia, aparece al pasar
+  // El cartel con los datos del día que sigue al mouse: APAGADO desde el 09/12
+  // (Nico: «Sí, apagalo»). La fila de precios de arriba a la izquierda
+  // (LecturaTecnica `FilaDeLaVela`, como TradingView) dice lo mismo sin tapar las
+  // velas. Se prende en «Indicadores» → «Datos al pasar el mouse».
+  globo: false,
 })
+
+/** La versión de lo guardado. 2 = desde el 09/12, cuando el cartel del mouse
+ *  pasó a venir apagado: lo guardado antes trae casi siempre `globo: true`, que
+ *  era lo de fábrica y no algo elegido (se guardaban todas las capas juntas al
+ *  tocar cualquiera). Para el cartel vale sólo lo guardado desde la versión 2; si
+ *  alguien lo vuelve a prender, eso sí queda. */
+const VERSION_CAPAS = 2
 
 /** Línea o velas para quien nunca eligió (y al «Volver a lo de fábrica»). El único lugar que lo decide. */
 export const TIPO_DE_FABRICA = 'velas'
 const NOMBRE_DEL_TIPO = { velas: 'velas', linea: 'línea' }
 
 /** Todo prendido: lo que las pruebas del gráfico dejan guardado para ver todas las capas. */
-export const CAPAS_TODAS = Object.freeze(Object.fromEntries(Object.keys(CAPAS_DE_FABRICA).map(k => [k, true])))
+export const CAPAS_TODAS = Object.freeze({ ...Object.fromEntries(Object.keys(CAPAS_DE_FABRICA).map(k => [k, true])), version: VERSION_CAPAS })
 
 /**
  * Lo que la persona dejó prendido y apagado la última vez. Lo que no está
@@ -77,14 +93,18 @@ export function capasGuardadas() {
   try {
     const g = JSON.parse(leerDelAlmacen(CATALOGO.graficoCapas) || 'null')
     if (g && typeof g === 'object') {
-      for (const k of Object.keys(capas)) if (typeof g[k] === 'boolean') capas[k] = g[k]
+      for (const k of Object.keys(capas)) {
+        if (typeof g[k] !== 'boolean') continue
+        if (k === 'globo' && !(g.version >= VERSION_CAPAS)) continue   // ver VERSION_CAPAS
+        capas[k] = g[k]
+      }
     }
   } catch { /* sin almacenamiento o valor roto: de fábrica */ }
   return capas
 }
 
 export function guardarCapas(capas) {
-  try { guardarEnAlmacen(CATALOGO.graficoCapas, JSON.stringify(capas)) } catch { /* sin almacenamiento */ }
+  try { guardarEnAlmacen(CATALOGO.graficoCapas, JSON.stringify({ ...capas, version: VERSION_CAPAS })) } catch { /* sin almacenamiento */ }
 }
 
 export function olvidarCapas() {
@@ -148,10 +168,11 @@ function Boton({ b, onAviso, refBoton, abierto }) {
   }
   const interruptor = typeof b.activo === 'boolean'
   const estado = b.sinDatos || b.estado || ''
+  // Planos (ver arriba): sin cajita; el prendido, con el ícono azul sobre un fondo azul suave.
   const clase = b.sinDatos
-    ? 'border-dashed border-line text-ink-3 opacity-55 cursor-not-allowed'
-    : b.activo ? 'border-rendi-accent/55 bg-rendi-accent/15 text-ink-0 hover:border-rendi-accent'
-      : 'border-line-2 bg-bg-2 text-ink-1 hover:text-ink-0 hover:border-ink-3'
+    ? 'text-ink-3 opacity-55 cursor-not-allowed'
+    : b.activo ? 'bg-rendi-accent/15 text-rendi-accent hover:bg-rendi-accent/25'
+      : 'text-ink-1 hover:text-ink-0 hover:bg-bg-2'
   return (
     <button type="button" data-capa={b.id} ref={refBoton}
       aria-pressed={interruptor && !b.sinDatos && !b.menu ? b.activo : undefined}
@@ -166,8 +187,9 @@ function Boton({ b, onAviso, refBoton, abierto }) {
       onMouseEnter={(e) => mostrarGlobo(e.currentTarget)} onMouseLeave={() => setGlobo(null)}
       onFocus={(e) => { let teclado = false; try { teclado = e.currentTarget.matches(':focus-visible') } catch { /* navegador viejo */ } if (teclado) mostrarGlobo(e.currentTarget) }}
       onBlur={() => setGlobo(null)}
-      className={`group relative shrink-0 inline-flex items-center justify-center h-11 w-11 sm:h-9 sm:w-9 rounded-lg border text-[12.5px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-rendi-accent ${clase}`}>
-      <span aria-hidden="true" className={`relative inline-flex items-center justify-center w-5 h-5 ${b.sinDatos ? 'opacity-45 grayscale' : ''}`}>
+      className={`group relative shrink-0 inline-flex items-center justify-center h-11 w-11 sm:h-9 sm:w-9 rounded text-[12.5px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-rendi-accent ${clase}`}>
+      {/* El ícono a 24 px, con trazo fino (IconosHerramientas.jsx), como TradingView. */}
+      <span aria-hidden="true" className={`relative inline-flex items-center justify-center w-6 h-6 ${b.sinDatos ? 'opacity-45 grayscale' : ''}`}>
         {b.icono}
       </span>
       <span className="sr-only">{b.nombre}</span>
@@ -377,6 +399,9 @@ export function medidaDelPanel(ancho, alto) {
  * (auditoría D, 29/10): mientras dure la herramienta se pliega solo y al
  * terminar vuelve como estaba; con el botón se puede abrir igual.
  * `dia`: «07/12», el cierre de la lectura, en el título del panel.
+ * `junto`: lo que va al lado del botón, en el mismo renglón (desde el 09/12, la
+ * fila de precios de la vela, LecturaTecnica `FilaDeLaVela`, como TradingView).
+ * No toma clicks: el gráfico de abajo los sigue recibiendo.
  * `anchoDisponible`: el ancho del gráfico entero, CON la columna de precios
  * (LecturaTecnica.jsx `LUGAR_DE_PRECIOS`); `altoDisponible`: el alto del área de
  * dibujo. El panel usa ese ancho (hasta 512 px) y no el de la caja de la lista,
@@ -385,7 +410,7 @@ export function medidaDelPanel(ancho, alto) {
  * el navegador). Y si no entra de alto, se desplaza adentro del gráfico en vez
  * de tapar la página.
  */
-export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, plegada = false, lecturas = {}, dia = '', previa = null, onPrevia = null, mini = null, anchoDisponible = null, altoDisponible = null }) {
+export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, plegada = false, lecturas = {}, dia = '', previa = null, onPrevia = null, mini = null, anchoDisponible = null, altoDisponible = null, junto = null }) {
   const [elegida, setElegida] = useState(false)
   const [abiertaIgual, setAbiertaIgual] = useState(false)
   useEffect(() => { setAbiertaIgual(false) }, [plegada])
@@ -420,11 +445,14 @@ export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, plega
     // arriba (Nico, 29/10). Y por si la caja vuelve a crecer: los clicks los
     // toma sólo lo que se ve (el botón y el panel), nunca la caja que los envuelve.
     <div ref={grupo} className="w-max max-w-[calc(100%-8px)] text-[11.5px] pointer-events-none" role="group" aria-label="Indicadores">
-      <button type="button" onClick={() => setAbierta(!abierta)} aria-expanded={abierta}
-        className="pointer-events-auto inline-flex items-center gap-1 min-h-8 sm:min-h-6 px-2 rounded border border-line/60 bg-bg-1/85 text-ink-1 hover:text-ink-0">
-        Indicadores <span className="tabular text-ink-2">· {prendidos} de {usables.length}</span>
-        <ChevronDown size={13} aria-hidden="true" className={`transition-transform ${abierta ? 'rotate-180' : ''}`} />
-      </button>
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <button type="button" onClick={() => setAbierta(!abierta)} aria-expanded={abierta}
+          className="pointer-events-auto shrink-0 inline-flex items-center gap-1 min-h-8 sm:min-h-6 px-2 rounded border border-line/60 bg-bg-1/85 text-ink-1 hover:text-ink-0">
+          Indicadores <span className="tabular text-ink-2">· {prendidos} de {usables.length}</span>
+          <ChevronDown size={13} aria-hidden="true" className={`transition-transform ${abierta ? 'rotate-180' : ''}`} />
+        </button>
+        {junto && <div className="min-w-0 pt-1.5 sm:pt-0.5">{junto}</div>}
+      </div>
       {abierta && (
         <div data-panel-indicadores="" style={medidaDelPanel(anchoDisponible, altoDisponible)}
           className="pointer-events-auto mt-1 w-[32rem] overflow-y-auto overscroll-contain rounded-lg border border-line-2 bg-bg-raised p-1.5 shadow-lg">

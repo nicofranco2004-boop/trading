@@ -367,12 +367,31 @@ describe('specDelGrafico: las figuras de la barra del 08/12', () => {
     const g = s.grafico
     expect(g.poligonos.filter(x => x.alpha === 0.08)).toHaveLength(2)          // el rectángulo y el círculo
     expect(g.poligonos.some(x => x.puntos.length >= 40)).toBe(true)             // el círculo, redondo
-    expect(g.trazos.filter(t => t.ancho === 14 && t.alpha === 0.35).length).toBeGreaterThan(0)
+    // El resaltador, de UN trazo con sus tres puntos: en tramitos sueltos, cada
+    // unión se pintaba dos veces transparente y se veía una bolita (08/12).
+    const resaltador = g.trazos.filter(t => t.ancho === 14 && t.alpha === 0.35)
+    expect(resaltador).toHaveLength(1)
+    expect(resaltador[0].puntos).toHaveLength(3)
     const rot = g.rotulos
     expect(rot.filter(r => r.forma === 'circulo').map(r => r.texto)).toEqual(['X', 'A', 'B', 'C', 'D'])
     // XABCD: AB/XA 25/40, BC/AB 20/25, CD/BC 30/20 y AD/XA 35/40.
     expect(rot.map(r => r.texto)).toEqual(expect.arrayContaining(['0,625', '0,8', '1,5', '0,875', '+US$ 25,00 (+25,0%)', 'US$ 120,00']))
     expect(rot.find(r => r.texto.startsWith('+US$')).borde).toBe(COLORES.positivo)   // sube: verde
     expect(s.leyenda.map(l => l.nombre)).toContain('Tus dibujos')
+  })
+
+  it('el triángulo de ruptura: su franja, sus líneas (punteadas hasta la punta) y lo que dice, como en la pantalla', () => {
+    // Como llega de la pantalla (LecturaTecnica completarConVelas): sus
+    // cuatro toques y lo que contaron las velas.
+    const titulo = 'Triángulo simétrico · 2 toques arriba, 1 toque abajo', estado = 'Rompió para arriba el 05/12/26'
+    const s = specDelGrafico(base({ dibujos: [{ id: 'tr', tipo: 'triangulo', puntos: [p(10, 140), p(20, 130), p(10, 100), p(20, 105)],
+      triangulo: { titulo, estado, toques: { techo: [10, 15], piso: [12] }, ruptura: { k: 22, precio: 132, lado: 'arriba', enCurso: false } } }] }))
+    const g = s.grafico
+    expect(g.poligonos.filter(x => x.alpha === 0.07)).toHaveLength(1)           // la franja
+    expect(g.trazos.filter(t => !t.punteada)).toHaveLength(2)                   // tus dos líneas
+    expect(g.trazos.filter(t => t.punteada).length).toBeGreaterThanOrEqual(2)   // hasta la punta
+    expect(g.rotulos.map(r => r.texto)).toEqual(expect.arrayContaining([titulo, estado]))
+    expect(g.rotulos.find(r => r.texto === estado).borde).toBe(COLORES.positivo) // para arriba: verde
+    expect(g.puntitos).toHaveLength(3)                                           // un puntito por toque
   })
 })

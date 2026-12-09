@@ -22,6 +22,8 @@
 // `escribe`: después de los toques se escribe un texto (el texto y el globo),
 // como la nota: es lo que ESCRIBISTE y tiene su regla de privacidad (ver CON_TEXTO).
 
+import { aEje, precioEnLaRecta } from './escalaPrecio'
+
 /** Todas, en el orden de sus menús. */
 export const FIGURAS = {
   // ── Líneas ────────────────────────────────────────────────────────────
@@ -71,11 +73,17 @@ export const FIGURAS = {
       'Ahora la punta de la cabeza.', 'Ahora el segundo punto de la línea del cuello.', 'Ahora la punta del hombro derecho.', 'Y por último, dónde termina.'],
     elegido: ['Hombro-cabeza-hombro seleccionado. Arrastralo para moverlo, o arrastrá un punto para corregirlo.', 'Borrar este patrón'],
   },
+  // El triángulo de ruptura (Nico, 08/12: «lo hago a mano porque en
+  // TradingView no está»): dos líneas que se van cerrando (una bajista y una
+  // alcista, o un soporte y una bajista); el precio rebota adentro hasta que
+  // rompe para un lado. Rendi alarga las dos hasta donde se juntan, cuenta los
+  // rebotes y marca la ruptura (`analizarTriangulo`).
   triangulo: {
-    nombre: 'Triángulo', lista: 4, etiquetas: ['A', 'B', 'C', 'D'],
-    detalle: 'Cuatro toques alternando máximos y mínimos: Rendi une los de arriba y los de abajo para ver dónde se cierran.',
-    pasos: ['Triángulo: tocá el primer máximo (o mínimo).', 'Ahora el primer mínimo (o máximo).', 'Ahora el segundo máximo (o mínimo).', 'Y por último el segundo mínimo (o máximo).'],
-    elegido: ['Triángulo seleccionado. Arrastralo para moverlo, o arrastrá un punto para corregirlo.', 'Borrar este triángulo'],
+    nombre: 'Triángulo', lista: 4, etiquetas: ['', '', '', ''], escala: true,
+    detalle: 'Dos líneas que se van cerrando (dos toques cada una): Rendi las alarga hasta donde se juntan, cuenta los rebotes y marca si rompió para arriba o para abajo.',
+    pasos: ['Triángulo: tocá dos puntos de una de las líneas (por ejemplo, dos máximos que van bajando).', 'Ahora el segundo punto de esa línea.',
+      'Ahora dos puntos de la otra línea (dos mínimos que van subiendo, o un soporte).', 'Y por último, el segundo punto de la otra línea.'],
+    elegido: ['Triángulo seleccionado. Arrastralo para moverlo, o arrastrá un punto para corregir una línea.', 'Borrar este triángulo'],
   },
   abcd: {
     nombre: 'Patrón ABCD', lista: 4, etiquetas: ['A', 'B', 'C', 'D'],
@@ -232,6 +240,142 @@ export function regresion(cierres) {
   const en = (k) => mc + pendiente * (k - mk)
   const desvio = Math.sqrt(ps.reduce((s, p) => s + (p.c - en(p.k)) ** 2, 0) / n)
   return { en, pendiente, desvio }
+}
+
+// ── El triángulo de ruptura ──────────────────────────────────────────────
+// Cuánto de la altura del triángulo (en ese lugar) cuenta como «tocó la
+// línea»: la vela llegó hasta ahí sin cerrar del otro lado.
+export const TOLERANCIA_DEL_TOQUE = 0.1
+// Una línea es «plana» (un soporte o una resistencia) si en lo que dibujaste
+// se mueve menos que esto de la altura del triángulo al principio.
+const PLANA = 0.2
+// Más lejos que esto (en veces lo que mide de ancho lo dibujado), las dos
+// líneas son casi paralelas: no se dice dónde se juntan.
+const VERTICE_LEJOS = 3
+
+const NOMBRE_DEL_TRIANGULO = {
+  simetrico: 'Triángulo simétrico', ascendente: 'Triángulo ascendente', descendente: 'Triángulo descendente',
+  cuna_sube: 'Cuña ascendente', cuna_baja: 'Cuña descendente', se_abre: 'Triángulo que se abre', paralelas: 'Líneas casi paralelas',
+}
+
+/**
+ * La forma de un triángulo de ruptura, sin velas (Nico, 08/12). `puntos`: los
+ * cuatro toques { k, precio } (los dos primeros, una línea; los otros dos, la
+ * otra); `escala`: en la que se dibujó (las líneas son rectas en ella, como
+ * la tendencia). null si falta algo para que sean dos líneas.
+ *   · `techo` y `piso`: [a, b], los dos puntos de cada línea (cuál es cuál
+ *     lo dice cuál pasa más arriba en el medio de lo dibujado);
+ *   · `techoEn(k)` / `pisoEn(k)`: el precio de cada línea en el lugar k;
+ *   · `kIni` / `kUlt`: el primer y el último toque;
+ *   · `vertice`: { k, precio } donde se juntan, si es para adelante y no tan
+ *     lejos que sean casi paralelas; si no, null;
+ *   · `tipo` y `nombre`: simétrico (techo que baja y piso que sube),
+ *     ascendente (techo plano, piso que sube), descendente (piso plano, techo
+ *     que baja), cuña (las dos para el mismo lado), que se abre, o casi paralelas.
+ */
+export function formaDelTriangulo(puntos, escala) {
+  if (!Array.isArray(puntos) || puntos.length !== 4) return null
+  if (puntos.some(p => !p || !Number.isFinite(p.k) || !(p.precio > 0))) return null
+  const [a1, b1, a2, b2] = puntos
+  if (a1.k === b1.k || a2.k === b2.k) return null
+  const kIni = Math.min(...puntos.map(p => p.k))
+  const kUlt = Math.max(...puntos.map(p => p.k))
+  const medio = (kIni + kUlt) / 2
+  const primeraArriba = precioEnLaRecta(a1, b1, medio, escala) >= precioEnLaRecta(a2, b2, medio, escala)
+  const techo = primeraArriba ? [a1, b1] : [a2, b2]
+  const piso = primeraArriba ? [a2, b2] : [a1, b1]
+  const techoEn = (k) => precioEnLaRecta(techo[0], techo[1], k, escala)
+  const pisoEn = (k) => precioEnLaRecta(piso[0], piso[1], k, escala)
+  // En el eje del gráfico (lineal o logarítmico) cada una es una recta: su
+  // pendiente, por lugar, y la altura entre las dos en el primer toque.
+  const u = (f, k) => aEje(f(k), escala)
+  const mT = u(techoEn, kIni + 1) - u(techoEn, kIni)
+  const mP = u(pisoEn, kIni + 1) - u(pisoEn, kIni)
+  const altura0 = u(techoEn, kIni) - u(pisoEn, kIni)
+  let vertice = null
+  if (mT !== mP) {
+    const kv = kIni + altura0 / (mP - mT)
+    if (kv > kUlt && kv - kUlt <= VERTICE_LEJOS * Math.max(1, kUlt - kIni)) vertice = { k: kv, precio: techoEn(kv) }
+  }
+  const plana = (m) => Math.abs((m * (kUlt - kIni)) / (Math.abs(altura0) || 1)) < PLANA
+  let tipo
+  if (!vertice) tipo = mT > mP ? 'se_abre' : 'paralelas'
+  else if (plana(mT) && !plana(mP)) tipo = 'ascendente'
+  else if (plana(mP) && !plana(mT)) tipo = 'descendente'
+  else if (mT < 0 && mP > 0) tipo = 'simetrico'
+  else tipo = mT > 0 ? 'cuna_sube' : 'cuna_baja'
+  return { techo, piso, techoEn, pisoEn, kIni, kUlt, vertice, tipo, nombre: NOMBRE_DEL_TRIANGULO[tipo] }
+}
+
+/**
+ * Lo que dice un triángulo de ruptura con las velas: su forma
+ * (`formaDelTriangulo`) y además, vela por vela desde el primer toque:
+ *   · `toques`: { techo: [k…], piso: [k…] }, dónde el precio llegó a cada
+ *     línea sin cerrar del otro lado (velas seguidas tocando = una vez; la
+ *     vela que cuenta es la que más se acercó). Hasta la ruptura, o hasta la
+ *     última vela, o hasta el vértice;
+ *   · `ruptura`: { k, precio, lado: 'arriba' | 'abajo', enCurso }, la primera
+ *     vela después del último toque tuyo que CIERRA afuera, antes del
+ *     vértice; `enCurso`: la vela todavía no cerró (la de hoy, con el mercado
+ *     abierto). null si no rompió;
+ *   · `faltan`: cuántas velas faltan para el vértice desde la última (null
+ *     sin vértice); `sinRomper`: llegó al vértice sin romper.
+ * `vela(k)`: la vela del lugar k ({ h, l, c, enCurso }) o nada; `ultimo`: el
+ * lugar de la última vela que hay.
+ */
+export function analizarTriangulo(puntos, vela, ultimo, escala) {
+  const forma = formaDelTriangulo(puntos, escala)
+  if (!forma) return null
+  const { techoEn, pisoEn, kIni, kUlt, vertice } = forma
+  const hasta = Math.min(ultimo, vertice ? Math.floor(vertice.k) : ultimo)
+  const toques = { techo: [], piso: [] }
+  // El toque que se está contando en cada línea: { k, distancia }.
+  const abiertos = { techo: null, piso: null }
+  const cerrar = (lado) => { if (abiertos[lado]) toques[lado].push(abiertos[lado].k); abiertos[lado] = null }
+  let ruptura = null
+  for (let k = Math.ceil(kIni); k <= hasta; k++) {
+    const v = vela(k)
+    if (!v || !(v.c > 0)) { cerrar('techo'); cerrar('piso'); continue }
+    const T = techoEn(k), P = pisoEn(k)
+    if (k > kUlt && (v.c > T || v.c < P)) {
+      ruptura = { k, precio: v.c, lado: v.c > T ? 'arriba' : 'abajo', enCurso: !!v.enCurso }
+      break
+    }
+    const tol = Math.max(0, T - P) * TOLERANCIA_DEL_TOQUE
+    const h = v.h > 0 ? v.h : v.c, l = v.l > 0 ? v.l : v.c
+    for (const [lado, toca, distancia] of [['techo', h >= T - tol && v.c <= T, Math.abs(T - h)], ['piso', l <= P + tol && v.c >= P, Math.abs(l - P)]]) {
+      if (!toca) { cerrar(lado); continue }
+      if (!abiertos[lado] || distancia < abiertos[lado].distancia) abiertos[lado] = { k, distancia }
+    }
+  }
+  cerrar('techo'); cerrar('piso')
+  return {
+    ...forma, toques, ruptura,
+    faltan: vertice ? Math.ceil(vertice.k - ultimo) : null,
+    sinRomper: !ruptura && !!vertice && ultimo >= vertice.k,
+  }
+}
+
+/**
+ * Lo que se dice de un triángulo ya analizado (`analizarTriangulo`), en dos
+ * renglones: `titulo` (qué es y cuántas veces tocó cada línea) y `estado`
+ * (si rompió, para dónde y cuándo; si no, cuánto le falta para cerrarse).
+ * `unidad`: 'ruedas', 'semanas' o 'velas'; `fechaDe(k)`: el día (o el día y
+ * la hora) de la vela del lugar k, ya escrito.
+ */
+export function textosDelTriangulo(t, unidad, fechaDe) {
+  const veces = (n) => `${n} ${n === 1 ? 'toque' : 'toques'}`
+  const titulo = `${t.nombre} · ${veces(t.toques.techo.length)} arriba, ${veces(t.toques.piso.length)} abajo`
+  const unidadDe = (n) => (n === 1 ? unidad.slice(0, -1) : unidad)
+  let estado
+  if (t.ruptura) {
+    estado = t.ruptura.enCurso
+      ? `Está rompiendo para ${t.ruptura.lado}: falta que cierre la vela`
+      : `Rompió para ${t.ruptura.lado} el ${fechaDe(t.ruptura.k)}`
+  } else if (t.sinRomper) estado = 'Llegó a la punta sin romper'
+  else if (t.vertice) estado = `Todavía adentro · se cierra en ${t.faltan} ${unidadDe(t.faltan)}`
+  else estado = 'Todavía adentro'
+  return { titulo, estado }
 }
 
 /** Lo que mide un rango de precios: la diferencia y cuánto es de la primera. */

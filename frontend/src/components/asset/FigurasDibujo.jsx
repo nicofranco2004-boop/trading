@@ -1,7 +1,7 @@
 // FigurasDibujo — cómo se ven en el gráfico las herramientas de la barra como
 // la de TradingView (Nico, 08/12; utils/figuras.js): el rayo y la línea
 // extendida, la vertical, el canal de regresión, el canal de Fibonacci, la caja
-// de Gann, los patrones (hombro-cabeza-hombro, triángulo, ABCD y XABCD), los
+// de Gann, los patrones (hombro-cabeza-hombro, el triángulo de ruptura, ABCD y XABCD), los
 // rangos de fechas y de precios, la flecha, el rectángulo, el círculo, el
 // resaltador, el texto, la etiqueta de precio, el globo, la bandera y los íconos.
 // ════════════════════════════════════════════════════════════════════════════
@@ -28,7 +28,7 @@
 
 import { Flag } from 'lucide-react'
 import { aEje, deEje, escalaDe, precioEnLaRecta, precioMasAncho } from '../../utils/escalaPrecio'
-import { CORTES_GANN, FIGURAS, NIVELES_CANAL_FIB, cuentasDeRangoDePrecios, proporcion, simboloDe } from '../../utils/figuras'
+import { CORTES_GANN, FIGURAS, NIVELES_CANAL_FIB, cuentasDeRangoDePrecios, formaDelTriangulo, proporcion, simboloDe } from '../../utils/figuras'
 import { nivelPct } from '../../utils/fibonacci'
 import { pctConSigno } from '../../utils/cuantoSeMueve'
 
@@ -189,7 +189,10 @@ export function trazosDeFigura(d, pctX, pctY, vista, medidas) {
       out.push(seg(xa, ya, xb, yb, { medio: true }), seg(xa, yb, xb, ya, { medio: true }))
       break
     }
-    case 'hch': case 'triangulo': case 'abcd': case 'xabcd': {
+    case 'triangulo':
+      out.push(...trazosDelTriangulo(d, pctX, pctY, vista, datos))
+      break
+    case 'hch': case 'abcd': case 'xabcd': {
       const ps = d.puntos.map(p => xy(p, pctX, pctY))
       for (let j = 1; j < ps.length; j++) out.push(seg(ps[j - 1][0], ps[j - 1][1], ps[j][0], ps[j][1]))
       out.push(...lineasDelPatron(d.tipo, ps).map(([p, q, extra]) => seg(p[0], p[1], q[0], q[1], extra)))
@@ -212,10 +215,11 @@ export function trazosDeFigura(d, pctX, pctY, vista, medidas) {
       out.push(...tramos(puntosDelCirculo(xa, ya, xb, yb, medidas), datos))
       break
     case 'resaltador':
-      for (let j = 1; j < d.puntos.length; j++) {
-        const p = d.puntos[j - 1], q = d.puntos[j]
-        out.push(seg(pctX(p.k), pctY(p.precio), pctX(q.k), pctY(q.precio), { resaltador: true }))
-      }
+      // De UN trazo (`tramos` le pone su número de curva y `juntarCurvas` lo
+      // une): en tramitos sueltos, cada uno transparente por su cuenta, donde
+      // se tocaban se sumaba la transparencia y se veía una fila de bolitas
+      // (Nico, 08/12). Lo mismo en la imagen de Compartir, que pinta lo mismo.
+      out.push(...tramos(d.puntos.map(p => [pctX(p.k), pctY(p.precio)]), { ...datos, resaltador: true }))
       break
     case 'texto': {
       const m = medidaDeTexto(d.texto)
@@ -250,6 +254,27 @@ export function trazosDeFigura(d, pctX, pctY, vista, medidas) {
   return out
 }
 
+// El triángulo de ruptura (Nico, 08/12; utils/figuras.formaDelTriangulo):
+// cada línea entre sus dos toques, firme, recta en la escala en que se dibujó;
+// lo que Rendi le agrega, punteado: hacia atrás hasta el primer toque de la
+// otra (así la franja arranca pareja) y hacia adelante hasta donde se juntan.
+// A medio dibujar, las líneas que ya tienen sus dos puntas.
+function trazosDelTriangulo(d, pctX, pctY, vista, datos) {
+  const ps = d.puntos
+  const recta = (a, b, k1, k2, extra = {}) => tramos(puntosDeLaRecta(a, b, k1, k2, d.escala, vista, pctX, pctY), { ...datos, ...extra })
+  const forma = formaDelTriangulo(ps, d.escala)
+  if (!forma) return [[ps[0], ps[1]], [ps[2], ps[3]]].filter(([a, b]) => a && b).flatMap(([a, b]) => recta(a, b, a.k, b.k))
+  const kFin = forma.vertice ? forma.vertice.k : forma.kUlt
+  const out = []
+  for (const [a, b] of [forma.techo, forma.piso]) {
+    const [p, q] = a.k <= b.k ? [a, b] : [b, a]
+    out.push(...recta(p, q, p.k, q.k))
+    if (p.k > forma.kIni) out.push(...recta(p, q, forma.kIni, p.k, { correccion: true }))
+    if (kFin > q.k) out.push(...recta(p, q, q.k, kFin, { correccion: true }))
+  }
+  return out
+}
+
 // Las rectas de ayuda de cada patrón (punteadas: `correccion`), entre sus
 // puntos ya en lo que se ve. Con el patrón a medio hacer, sólo las que tienen
 // sus dos puntas.
@@ -264,10 +289,6 @@ function lineasDelPatron(tipo, ps) {
     const yEn = (x) => (x4 === x2 ? y2 : y2 + ((x - x2) / (x4 - x2)) * (y4 - y2))
     out.push([[Math.min(desde, x2), yEn(Math.min(desde, x2))], [Math.max(hasta, x4), yEn(Math.max(hasta, x4))], { correccion: true }])
   }
-  if (tipo === 'triangulo') {
-    if (hay(0, 2)) out.push([p(0), p(2), { medio: true }])
-    if (hay(1, 3)) out.push([p(1), p(3), { medio: true }])
-  }
   if (tipo === 'abcd') {
     if (hay(0, 2)) out.push([p(0), p(2), { correccion: true }])
     if (hay(1, 3)) out.push([p(1), p(3), { correccion: true }])
@@ -278,8 +299,10 @@ function lineasDelPatron(tipo, ps) {
   return out
 }
 
-/** Lo sombreado de una figura: [{ puntos: [[x, y]…], opacidad }] en lo que se ve. */
-export function rellenosDeFigura(d, pctX, pctY, medidas) {
+/** Lo sombreado de una figura: [{ puntos: [[x, y]…], opacidad }] en lo que se ve.
+ *  `vista`: la escala del gráfico (la franja del triángulo sigue sus líneas,
+ *  curvas si se dibujó en la otra). */
+export function rellenosDeFigura(d, pctX, pctY, medidas, vista = 'lineal') {
   const r = (puntos, opacidad = 0.08) => ({ puntos, opacidad })
   const caja = () => {
     const [xa, ya] = xy(d.a, pctX, pctY), [xb, yb] = xy(d.b, pctX, pctY)
@@ -298,8 +321,16 @@ export function rellenosDeFigura(d, pctX, pctY, medidas) {
       const lado = (mas) => [[pctX(q.k1), pctY(q.p1 + mas)], [pctX(q.k2), pctY(q.p2 + mas)]]
       return [r([...lado(2 * q.desvio), ...lado(-2 * q.desvio).reverse()])]
     }
-    case 'hch': case 'triangulo':
+    case 'hch':
       return d.puntos.length >= 3 ? [r(d.puntos.map(p => xy(p, pctX, pctY)), 0.07)] : []
+    case 'triangulo': {
+      // La franja entre las dos líneas, del primer toque hasta donde se juntan.
+      const forma = formaDelTriangulo(d.puntos, d.escala)
+      if (!forma) return []
+      const kFin = forma.vertice ? forma.vertice.k : forma.kUlt
+      return [r([...puntosDeLaRecta(forma.techo[0], forma.techo[1], forma.kIni, kFin, d.escala, vista, pctX, pctY),
+        ...puntosDeLaRecta(forma.piso[0], forma.piso[1], kFin, forma.kIni, d.escala, vista, pctX, pctY)], 0.07)]
+    }
     case 'xabcd': {
       const ps = d.puntos.map(p => xy(p, pctX, pctY))
       return [ps.slice(0, 3), ps.slice(2, 5)].filter(t => t.length === 3).map(t => r(t, 0.1))
@@ -350,9 +381,33 @@ export function marcasDeFigura(d, pctX, pctY, precio) {
       const [p, q] = d.a.k <= d.b.k ? [d.a, d.b] : [d.b, d.a]
       return NIVELES_CANAL_FIB.flatMap(n => m('nivel', pctX(q.k), pctY(precioMasAncho(precioEnLaRecta(p, q, q.k, d.escala), d.ancho * n, d.escala)), { texto: nivelPct(n) }))
     }
-    case 'hch': case 'triangulo': case 'abcd': case 'xabcd': return marcasDelPatron(d, pctX, pctY)
+    case 'triangulo': return marcasDelTriangulo(d, pctX, pctY)
+    case 'hch': case 'abcd': case 'xabcd': return marcasDelPatron(d, pctX, pctY)
     default: return []
   }
+}
+
+// Lo que dice el triángulo de ruptura, con lo que contaron las velas
+// (`d.triangulo`: LecturaTecnica completarConVelas, utils/figuras
+// analizarTriangulo y textosDelTriangulo): qué es y cuántas veces tocó cada
+// línea, arriba del techo en el medio de lo dibujado; un puntito en cada toque
+// contado (para ver qué contó); y si rompió, en la vela que cerró afuera (verde
+// para arriba, rojo para abajo, como un rango de precios); si no, abajo del piso.
+function marcasDelTriangulo(d, pctX, pctY) {
+  const t = d.triangulo
+  const forma = t && formaDelTriangulo(d.puntos, d.escala)
+  if (!forma) return []
+  const en = (f, k) => [pctX(k), pctY(f(k))]
+  const marca = (clase, [x, y], extra) => (adentro(x, y) ? [{ clase, x, y, vertical: 'medio', ...extra }] : [])
+  const kMedio = (forma.kIni + forma.kUlt) / 2
+  const toques = [...t.toques.techo.map(k => en(forma.techoEn, k)), ...t.toques.piso.map(k => en(forma.pisoEn, k))]
+  const r = t.ruptura
+  return [
+    ...marca('rango', en(forma.techoEn, kMedio), { texto: t.titulo, vertical: 'arriba' }),
+    ...toques.flatMap(p => marca('punto', p)),
+    ...(r ? marca('rango', [pctX(r.k), pctY(r.precio)], { texto: t.estado, sube: r.lado === 'arriba', vertical: r.lado === 'arriba' ? 'arriba' : 'abajo' })
+      : marca('rango', en(forma.pisoEn, kMedio), { texto: t.estado, vertical: 'abajo' })),
+  ]
 }
 
 // Las letras de un patrón (o los nombres del hombro-cabeza-hombro), arriba de
@@ -399,7 +454,7 @@ export function RotulosFigura({ d, pctX, pctY, precio, color }) {
             style={{ ...lugar(r.x, r.y), color, maxWidth: ANCHO_TEXTO_PX }}>{r.texto}</span>
         )
       case 'punto':
-        return <span key={k} className="absolute w-2 h-2 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ ...lugar(r.x, r.y), background: color }} />
+        return <span key={k} data-figura="punto" className="absolute w-2 h-2 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ ...lugar(r.x, r.y), background: color }} />
       case 'globo':
         return (
           <span key={k} data-figura="globo" className="absolute -translate-y-1/2 rounded-lg border-2 bg-bg-raised px-2 py-1 text-[12px] leading-4 text-ink-0 whitespace-pre-wrap break-words shadow-sm"
@@ -454,7 +509,7 @@ export function figuraEnCurso(trazo, ps, vista, marcaDeEscala, anchoDelCanal) {
   const f = FIGURAS[trazo.tipo]
   if (!f) return null
   const base = { id: '__en_curso__', tipo: trazo.tipo }
-  if (f.lista) return ps.length >= 2 ? { ...base, puntos: ps } : null
+  if (f.lista) return ps.length >= 2 ? { ...base, puntos: ps, ...(f.escala ? marcaDeEscala(vista) : {}) } : null
   if (f.escribe && trazo.puntos.length >= f.toques) {
     const hechos = trazo.puntos.slice(0, f.toques)
     return { ...base, a: hechos[0], ...(hechos[1] ? { b: hechos[1] } : {}), texto: trazo.texto || '…' }

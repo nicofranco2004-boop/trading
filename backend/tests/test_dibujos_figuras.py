@@ -43,7 +43,7 @@ FIGURAS = [
     {"id": "f5", "tipo": "canal_fib", "a": A, "b": B, "ancho": 12.5},
     {"id": "f6", "tipo": "gann", "a": A, "b": B},
     {"id": "f7", "tipo": "hch", "puntos": _lista(7)},
-    {"id": "f8", "tipo": "triangulo", "puntos": _lista(4)},
+    {"id": "f8", "tipo": "triangulo", "puntos": _lista(4), "escala": "log"},
     {"id": "f9", "tipo": "abcd", "puntos": _lista(4)},
     {"id": "f10", "tipo": "xabcd", "puntos": _lista(5)},
     {"id": "f11", "tipo": "rango_fechas", "a": A, "b": B},

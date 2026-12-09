@@ -34,6 +34,7 @@ import { fechaDeHoy } from './shareCard'
 import { colorDe, juntarCurvas, puntosDeLaRecta, trazosDeDibujos } from '../components/asset/CapaDibujos'
 import { marcasDeFigura, rellenosDeFigura } from '../components/asset/FigurasDibujo'
 import { CON_TEXTO } from './figuras'
+import { GROSOR, GROSOR_EN_LA_IMAGEN } from './velasNitidas'
 import { INTERVALOS_POR_HORA, fechaHoraCorta, marcasDeHoras, primeraVelaDelDia } from './velasPorHora'
 import { posicion, rayasQueSeVen, trazosDelFibonacci } from '../components/asset/CapaFibonacci'
 
@@ -91,7 +92,11 @@ export function specDelGrafico({
   const conVelas = tipo === 'velas'
   // Las medias son de 200 y 50 velas: días en diarias, horas en 1H.
   const unidad = cada === '4h' ? 'velas de 4 h' : cada ? 'horas' : 'días'
-  const anchoLugar = 100 / Math.max(lugares, 1)
+  // De una vela a la siguiente (en % del ancho): con eso la imagen pone cada
+  // vela en píxeles enteros, con la misma regla que la pantalla (utils/velasNitidas.js).
+  const espacio = lugares > 1 ? 100 / (lugares - 1) : 100
+  // El grosor de cada línea: el de la pantalla, agrandado (se mira achicada en el celular).
+  const grosor = (k) => GROSOR[k] * GROSOR_EN_LA_IMAGEN
 
   // Una serie de los puntos como tramos seguidos (se corta donde falta el dato).
   // Las de precio, también donde el precio no entra en la escala (en log, una
@@ -160,15 +165,15 @@ export function specDelGrafico({
       else cerrar()
     })
     cerrar()
-    for (const k of ['bb_arriba', 'bb_abajo']) for (const t of serie(k)) lineas.push({ puntos: t, color: colores.bandas, ancho: 1.6, alpha: 0.75 })
+    for (const k of ['bb_arriba', 'bb_abajo']) for (const t of serie(k)) lineas.push({ puntos: t, color: colores.bandas, ancho: grosor('bandas'), alpha: 0.75 })
     leyenda.push({ nombre: 'Bandas de Bollinger', color: colores.bandas, forma: 'banda' })
   }
   if (ver.s200 && puntos.some(p => p.s200 != null)) {
-    for (const t of serie('s200')) lineas.push({ puntos: t, color: colores.media200, ancho: 4 })
+    for (const t of serie('s200')) lineas.push({ puntos: t, color: colores.media200, ancho: grosor('s200') })
     leyenda.push({ nombre: `Promedio 200 ${unidad}`, color: colores.media200, forma: 'linea' })
   }
   if (ver.s50 && puntos.some(p => p.s50 != null)) {
-    for (const t of serie('s50')) lineas.push({ puntos: t, color: colores.media50, ancho: 2.6 })
+    for (const t of serie('s50')) lineas.push({ puntos: t, color: colores.media50, ancho: grosor('s50') })
     leyenda.push({ nombre: `Promedio 50 ${unidad}`, color: colores.media50, forma: 'linea' })
   }
 
@@ -260,7 +265,7 @@ export function specDelGrafico({
   // Lo sombreado de las figuras de la barra del 08/12 (FigurasDibujo): el
   // rectángulo, el círculo, la franja de la regresión, los patrones, los rangos.
   for (const d of tuyos) {
-    for (const r of rellenosDeFigura(d, pctX, pctY, medidas)) poligonos.push({ color: colorDe(d), alpha: r.opacidad, puntos: r.puntos })
+    for (const r of rellenosDeFigura(d, pctX, pctY, medidas, escalaDePrecio)) poligonos.push({ color: colorDe(d), alpha: r.opacidad, puntos: r.puntos })
   }
   for (const d of tuyos.filter(d => d.tipo === 'canal')) {
     poligonos.push({ color: colorDe(d), alpha: 0.08,
@@ -426,7 +431,7 @@ export function specDelGrafico({
     cambio: cambio == null ? null : { texto: `${pctTexto(cambio)} en el período`, tono: cambio > 0 ? 'green' : cambio < 0 ? 'red' : 'gray' },
     leyenda,
     grafico: {
-      anchoVela: anchoLugar * 0.65, area, velas, volumen, lineas, poligonos, trazos, rotulos, puntitos, eje, etiquetas,
+      espacio, anchoPrecio: grosor('precio'), area, velas, volumen, lineas, poligonos, trazos, rotulos, puntitos, eje, etiquetas,
       precio: colores.precio, sube: colores.sube, baja: colores.baja, grilla: colores.grilla,
     },
     fechas,

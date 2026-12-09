@@ -15057,7 +15057,8 @@ _PUNTOS_DEL_PATRON = {"hch": 7, "triangulo": 4, "abcd": 4, "xabcd": 5}
 # (ver más abajo), como las notas desde el 30/10.
 _CON_TEXTO = ("nota", "texto", "globo")
 # Los que son una recta (o un canal) en la escala en que se dibujaron (`escala`).
-_CON_ESCALA = ("tendencia", "canal", "canal_fib", "rayo", "extendida")
+# El triángulo de ruptura (Nico, 08/12): sus dos líneas, como la tendencia.
+_CON_ESCALA = ("tendencia", "canal", "canal_fib", "rayo", "extendida", "triangulo")
 # Los íconos que se pueden poner (frontend/src/utils/figuras.SIMBOLOS).
 _SIMBOLOS = ("cohete", "fuego", "plata", "sube", "baja", "atencion", "bien", "mal", "estrella",
              "ojo", "objetivo", "diamante", "flecha_arriba", "flecha_abajo", "flecha_derecha",

@@ -552,7 +552,9 @@ describe('el color de cada dibujo (Nico, 29/10)', () => {
 })
 
 describe('el canal paralelo y el pincel (Nico, 29/10)', () => {
-  const poligonos = () => todos(montado.contenedor, n => n.nodeName === 'POLYGON')
+  // Sólo las franjas (las que tienen transparencia): la estrellita de
+  // «Favoritas» de la barra también es un polígono.
+  const poligonos = () => todos(montado.contenedor, n => n.nodeName === 'POLYGON' && (n.getAttribute('fill-opacity') || n.getAttribute('fillOpacity')))
 
   it('el canal: dos toques para la línea, el tercero para el ancho; se ven las dos paralelas, la del medio y la franja', async () => {
     await dibujar()
@@ -606,7 +608,11 @@ describe('el canal paralelo y el pincel (Nico, 29/10)', () => {
     expect(t.tipo).toBe('pincel')
     expect(t.puntos).toHaveLength(4)                                   // el de 1 px no cuenta
     expect(t.puntos.some(p => p.f > 0)).toBe(true)                    // sin escalones de a un día
-    expect(linea()).toHaveLength(3)
+    // Se ve de UN trazo con sus 4 puntos (08/12: en tramitos sueltos, el
+    // resaltador transparente se veía como una fila de bolitas).
+    const trazo = todos(montado.contenedor, n => n.nodeName === 'POLYLINE' && n.getAttribute?.('data-tipo') === 'pincel')
+    expect(trazo).toHaveLength(1)
+    expect(trazo[0].getAttribute('points').split(' ')).toHaveLength(4)
     expect(fechas()).toBe(antes)                                       // el gráfico no se movió
     expect(status()).toContain('Dibujá con el mouse apretado')        // sigue prendido
     expect(buscarBoton(montado.contenedor, 'Cancelar')).toBeFalsy()  // lo dibujado ya quedó: «Listo»

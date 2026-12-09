@@ -194,6 +194,46 @@ describe('las herramientas nuevas, una por una', () => {
     expect(figuras('letra').map(texto)).toEqual(['Hombro', 'Cabeza', 'Hombro'])
   })
 
+  // El triángulo de ruptura (Nico, 08/12): las cuentas, con velas armadas a
+  // mano, en utils/figuras.test.js; acá, que la pantalla las hace con las
+  // velas de verdad y lo muestra.
+  it('el triángulo de ruptura: una línea y después la otra; Rendi las alarga hasta la punta, cuenta los toques y dice si rompió', async () => {
+    await dibujar()
+    await usar('triangulo')
+    await clickEn(200, 80)
+    expect(status()).toContain('el segundo punto de esa línea')
+    await clickEn(500, 110)                                       // el techo, bajando
+    expect(status()).toContain('la otra línea')
+    await clickEn(200, 200)
+    expect(guardados()).toHaveLength(0)
+    await clickEn(500, 170)                                       // el piso, subiendo
+    const [d] = guardados()
+    expect(d).toMatchObject({ tipo: 'triangulo', puntos: expect.any(Array) })
+    expect(d.puntos).toHaveLength(4)
+    expect(d.escala).toBeUndefined()                              // en lineal, como la tendencia: nada
+    expect(d.triangulo).toBeUndefined()                           // lo que cuentan las velas no se guarda
+    // La franja, y cada línea firme entre tus toques y punteada hasta la punta.
+    expect(todos(montado.contenedor, n => n.getAttribute?.('data-relleno') === 'triangulo')).toHaveLength(1)
+    const ls = lineas('triangulo')
+    expect(ls.filter(n => !n.getAttribute('stroke-dasharray'))).toHaveLength(2)
+    expect(ls.filter(n => n.getAttribute('stroke-dasharray') === '5 4').length).toBeGreaterThanOrEqual(2)
+    // Lo que dice, con las velas: qué es y cuántas veces tocó cada línea (un
+    // puntito por toque contado), y si rompió o cuánto le falta.
+    const [titulo, estado] = figuras('rango').map(texto)
+    const m = titulo.match(/^Triángulo simétrico · (\d+) toques? arriba, (\d+) toques? abajo$/)
+    expect(m, titulo).not.toBeNull()
+    expect(figuras('punto')).toHaveLength(Number(m[1]) + Number(m[2]))
+    expect(estado).toMatch(/^(Rompió para (arriba|abajo) el \d\d\/\d\d\/\d\d|Todavía adentro · se cierra en \d+ ruedas?|Llegó a la punta sin romper)$/)
+  })
+
+  it('el triángulo dibujado en escala logarítmica guarda su escala: sus líneas son rectas en ella', async () => {
+    localStorage.setItem('rendi_grafico_escala', 'log')
+    await dibujar()
+    await usar('triangulo')
+    for (const [x, y] of [[200, 80], [500, 110], [200, 200], [500, 170]]) await clickEn(x, y)
+    expect(guardados()[0]).toMatchObject({ tipo: 'triangulo', escala: 'log' })
+  })
+
   it('el XABCD dice cuánto es cada tramo del anterior', async () => {
     await dibujar()
     await usar('xabcd')
@@ -221,10 +261,19 @@ describe('las herramientas nuevas, una por una', () => {
     await usar('resaltador')
     await evento('mousedown', grafico(), { clientX: 300, clientY: 100 })
     for (const x of [320, 340, 360]) await evento('mousemove', grafico(), { clientX: x, clientY: 110 })
+    // Mientras se arrastra, ya va de UN trazo (Nico, 08/12: «se marca como
+    // muchos puntos»: en tramitos transparentes sueltos, cada unión se veía
+    // como una bolita más oscura).
+    await redibujar()
+    expect(lineas('resaltador')).toHaveLength(1)
     await evento('mouseup', grafico(), { clientX: 360, clientY: 110 }); await redibujar()
     expect(guardados()[0].tipo).toBe('resaltador')
-    expect(guardados()[0].puntos.length).toBeGreaterThanOrEqual(2)
-    const [l] = lineas('resaltador')
+    expect(guardados()[0].puntos.length).toBeGreaterThan(2)
+    const trazos = lineas('resaltador')
+    expect(trazos).toHaveLength(1)
+    const [l] = trazos
+    expect(l.nodeName).toBe('POLYLINE')
+    expect(l.getAttribute('points').split(' ')).toHaveLength(guardados()[0].puntos.length)
     expect(l.getAttribute('stroke-width')).toBe('12')
     expect(l.getAttribute('opacity')).toBe('0.35')
   })
@@ -330,6 +379,37 @@ describe('los cursores y los interruptores de la barra', () => {
     expect(guardados()).toHaveLength(1)
     await clic(montado.contenedor, boton('ocultar')); await redibujar()
     expect(lineas('horizontal')).toHaveLength(1)
+  })
+
+  it('los íconos, con el estilo de TradingView (Nico, 08/12): un color, trazo fino, puntas huecas; el candado y el ojo siguen al estado', async () => {
+    await dibujar()
+    const esSvg = (n) => String(n.nodeName).toLowerCase() === 'svg'
+    const svgDe = (b) => todos(b, esSvg)[0]
+    const barra = todos(montado.contenedor, n => n.getAttribute?.('role') === 'toolbar' && n.getAttribute('aria-label') === 'Herramientas del gráfico')[0]
+    const botones = todos(barra, n => n.nodeName === 'BUTTON' && n.getAttribute?.('data-capa'))
+    expect(botones).toHaveLength(17)
+    for (const b of botones) {
+      const svg = svgDe(b)
+      expect(svg, b.getAttribute('data-capa')).toBeTruthy()
+      expect(svg.getAttribute('stroke')).toBe('currentColor')        // sin colores propios: el del botón
+      expect(svg.getAttribute('stroke-width')).toBe('1.25')
+    }
+    // La línea de tendencia (el botón de las líneas): termina en el BORDE de
+    // su circulito hueco, no en el centro (5, 19) — 1,9 más adentro.
+    const lineas = svgDe(boton('menu-lineas'))
+    const camino = todos(lineas, n => n.nodeName.toLowerCase() === 'path')[0].getAttribute('d')
+    expect(camino).toBe('M6.34 17.66L17.66 6.34')
+    const circulos = todos(lineas, n => n.nodeName.toLowerCase() === 'circle')
+    expect(circulos).toHaveLength(2)
+    expect(circulos.every(c => !c.getAttribute('fill'))).toBe(true)  // huecos
+    // Candado abierto mientras se pueden mover; cerrado al bloquear.
+    const clase = (id) => svgDe(boton(id)).getAttribute('class')
+    expect(clase('bloquear')).toContain('lucide-lock-open')
+    await clic(montado.contenedor, boton('bloquear')); await redibujar()
+    expect(clase('bloquear')).toContain('lucide-lock ')
+    expect(clase('ocultar')).toContain('lucide-eye ')
+    await clic(montado.contenedor, boton('ocultar')); await redibujar()
+    expect(clase('ocultar')).toContain('lucide-eye-off')
   })
 
   it('acercar una zona: dos toques y el gráfico muestra lo que hay entre los dos días', async () => {

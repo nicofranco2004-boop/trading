@@ -20,10 +20,13 @@ function buscar(nodo, ok) {
 /** El grupo «Indicadores» (el botón y, abierto, el panel). */
 export const grupoIndicadores = (c) => buscar(c, n => n.getAttribute?.('role') === 'group' && n.getAttribute('aria-label') === 'Indicadores')
 
-/** El botón «Indicadores · 3 de 10», que abre y cierra el panel. */
+/** El botón «Indicadores · 3 de 10», que abre y cierra el panel. Desde el 09/12
+ *  va en un renglón junto con la fila de precios de la vela (LecturaTecnica
+ *  `FilaDeLaVela`): ya no es hijo directo del grupo. Es el único que abre y
+ *  cierra algo (`aria-expanded`); las tarjetas del panel se prenden (`aria-pressed`). */
 export function botonIndicadores(c) {
   const g = grupoIndicadores(c)
-  return g ? (g.childNodes || []).find(n => n.nodeName === 'BUTTON') || null : null
+  return g ? buscar(g, n => n.nodeName === 'BUTTON' && n.getAttribute?.('aria-expanded') != null) : null
 }
 
 export const panelAbierto = (c) => botonIndicadores(c)?.getAttribute('aria-expanded') === 'true'

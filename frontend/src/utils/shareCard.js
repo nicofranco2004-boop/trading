@@ -39,6 +39,7 @@
 // imagen dice porcentajes, no cuánta plata tiene.
 
 import { ubicarRotulos } from './rotulos'
+import { barraEnPixeles, velaEnPixeles } from './velasNitidas'
 
 // ── Constantes de diseño ──────────────────────────────────────────────────
 
@@ -1590,7 +1591,10 @@ function pintarGrafico(ctx, spec, finEncabezado = PAD + 44) {
   ctx.beginPath()
   ctx.rect(x0, top, x1 - x0, altoPrecio)
   ctx.clip()
-  const anchoVela = Math.max((g.anchoVela / 100) * (x1 - x0), 1.5)
+  // Cada vela y cada barra en píxeles enteros, con la regla de la pantalla
+  // (utils/velasNitidas.js). La mecha, de 2 píxeles: la imagen se mira achicada.
+  const espacio = (g.espacio / 100) * (x1 - x0)
+  const NITIDA = { dpr: 1, mecha: 2 }
   for (const pol of g.poligonos) {
     ctx.globalAlpha = pol.alpha ?? 0.1
     ctx.fillStyle = color(pol.color)
@@ -1602,7 +1606,8 @@ function pintarGrafico(ctx, spec, finEncabezado = PAD + 44) {
   ctx.globalAlpha = 0.28
   for (const b of g.volumen) {
     ctx.fillStyle = color(b.sube ? g.sube : g.baja)
-    ctx.fillRect(X(b.x) - anchoVela / 2, Y(b.y), anchoVela, Y(100) - Y(b.y))
+    const r = barraEnPixeles({ x: X(b.x), arriba: Y(b.y), abajo: Y(100) }, espacio, NITIDA)
+    ctx.fillRect(r.x, r.y, r.ancho, r.alto)
   }
   ctx.globalAlpha = 1
   if (g.area) {
@@ -1621,17 +1626,14 @@ function pintarGrafico(ctx, spec, finEncabezado = PAD + 44) {
     }
   }
   for (const l of g.lineas) polilinea(ctx, l.puntos, X, Y, color(l.color), l.ancho, l.alpha)
-  if (g.area) for (const tramo of g.area) polilinea(ctx, tramo, X, Y, color(g.precio, INK_0), 3)
+  if (g.area) for (const tramo of g.area) polilinea(ctx, tramo, X, Y, color(g.precio, INK_0), g.anchoPrecio ?? 3)
   for (const v of g.velas) {
-    const c = color(v.sube ? g.sube : g.baja)
-    ctx.strokeStyle = c
-    ctx.fillStyle = c
-    ctx.lineWidth = 1.5
+    ctx.fillStyle = color(v.sube ? g.sube : g.baja)
     // La vela en curso (todavía se mueve), más transparente, como en la pantalla.
     ctx.globalAlpha = v.enCurso ? 0.55 : 1
-    linea(ctx, X(v.x), Y(v.h), X(v.x), Y(v.l))
-    const yA = Math.min(Y(v.o), Y(v.c))
-    ctx.fillRect(X(v.x) - anchoVela / 2, yA, anchoVela, Math.max(Math.abs(Y(v.o) - Y(v.c)), 1.5))
+    const { mecha, cuerpo } = velaEnPixeles({ x: X(v.x), h: Y(v.h), l: Y(v.l), o: Y(v.o), c: Y(v.c) }, espacio, NITIDA)
+    ctx.fillRect(mecha.x, mecha.y, mecha.ancho, mecha.alto)
+    ctx.fillRect(cuerpo.x, cuerpo.y, cuerpo.ancho, cuerpo.alto)
   }
   ctx.globalAlpha = 1
   const principal = g.etiquetas.find(e => e.principal)
@@ -1777,7 +1779,7 @@ function pintarGrafico(ctx, spec, finEncabezado = PAD + 44) {
     rotulosDeColumna(ctx, [spec.fuerza.clave], null, x1, Ya)
     y += ALTO_ADX + 10
     const Ys = (p) => y + (p / 100) * ALTO_SQUEEZE
-    const anchoBarra = Math.max((g.anchoVela / 0.65) * 0.7 / 100 * (x1 - x0), 1.5)
+    const anchoBarra = Math.max((g.espacio * 0.7) / 100 * (x1 - x0), 1.5)
     panelRecortado(ctx, x0, y, x1 - x0, ALTO_SQUEEZE, () => {
       for (const b of spec.fuerza.barras) {
         ctx.globalAlpha = b.alpha ?? 1

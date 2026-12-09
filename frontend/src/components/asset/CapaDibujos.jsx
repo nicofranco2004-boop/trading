@@ -117,10 +117,9 @@ export function trazosDeDibujos(dibujos, pctX, pctY, extendidos = [], vista = 'l
         }
       }
     } else if (d.tipo === 'pincel') {
-      for (let k = 1; k < d.puntos.length; k++) {
-        const a = d.puntos[k - 1], b = d.puntos[k]
-        out.push({ id: d.id, tipo: d.tipo, x1: pctX(a.k), y1: pctY(a.precio), x2: pctX(b.k), y2: pctY(b.precio), pincel: true })
-      }
+      // De un trazo, como el resaltador (FigurasDibujo.jsx): para tocarlo
+      // siguen sueltos; `juntarCurvas` lo une para dibujarlo.
+      out.push(...tramos(d.puntos.map(p => [pctX(p.k), pctY(p.precio)]), { id: d.id, tipo: d.tipo, pincel: true }))
     } else if (d.tipo === 'fibonacci') {
       const x0 = pctX(d.a.k)
       out.push({ id: d.id, tipo: d.tipo, x1: x0, y1: pctY(d.a.precio), x2: pctX(d.b.k), y2: pctY(d.b.precio), tramo: true })
@@ -220,7 +219,7 @@ export default function CapaDibujos({ dibujos, elegido, resaltado = null, trazo,
         ))}
         {/* Lo sombreado de las herramientas del 08/12 (un rectángulo, un
             círculo, la franja de la regresión, un patrón). */}
-        {todos.filter(d => FIGURAS[d.tipo]).flatMap(d => rellenosDeFigura(d, pctX, pctY, medidas).map((r, k) => (
+        {todos.filter(d => FIGURAS[d.tipo]).flatMap(d => rellenosDeFigura(d, pctX, pctY, medidas, escalaDePrecio).map((r, k) => (
           <polygon key={`r-${d.id}-${k}`} data-relleno={d.tipo} fill={colorDe(d)} fillOpacity={d.id === elegido ? r.opacidad * 1.6 : r.opacidad} stroke="none"
             points={r.puntos.map(([x, y]) => `${x},${y}`).join(' ')} />
         )))}

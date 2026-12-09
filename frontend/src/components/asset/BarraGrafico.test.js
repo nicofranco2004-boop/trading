@@ -13,6 +13,7 @@ import { CAPAS_DE_FABRICA, CAPAS_TODAS } from './BarraGrafico'
 import { createElement as h } from 'react'
 import { instalarNavegadorMinimo, montar, texto, clic, medidas, enActo } from '../../testing/navegadorMinimo'
 import { abrirIndicadores } from '../../testing/panelIndicadores'
+import { GROSOR } from '../../utils/velasNitidas'
 
 const puntos = Array.from({ length: 300 }, (_, i) => {
   const d = new Date(Date.UTC(2025, 9, 1) + i * 86400000).toISOString().slice(0, 10)
@@ -128,8 +129,8 @@ async function prendido(id) {
 // Cómo se reconoce cada capa en el gráfico dibujado.
 const SE_VE = {
   vol: () => nodos(n => n.nodeName === 'RECT' && attr(n, 'fill-opacity') === '0.2').length > 0,
-  s200: () => nodos(n => n.nodeName === 'PATH' && attr(n, 'stroke') === 'rgb(var(--rendi-accent))' && attr(n, 'stroke-width') === '2.5').length > 0,
-  s50: () => nodos(n => n.nodeName === 'PATH' && attr(n, 'stroke') === 'rgb(var(--cat-orange))' && attr(n, 'stroke-width') === '1.6').length > 0,
+  s200: () => nodos(n => n.nodeName === 'PATH' && attr(n, 'stroke') === 'rgb(var(--rendi-accent))' && attr(n, 'stroke-width') === String(GROSOR.s200)).length > 0,
+  s50: () => nodos(n => n.nodeName === 'PATH' && attr(n, 'stroke') === 'rgb(var(--cat-orange))' && attr(n, 'stroke-width') === String(GROSOR.s50)).length > 0,
   fib: () => texto(montado.contenedor).includes('Pico · US$ 172,00'),
   ell: () => texto(montado.contenedor).includes('El conteo dejaría de valer · US$ 156,00'),
   rsi: () => nodos(n => n.nodeName === 'SVG' && attr(n, 'viewBox') === '0 0 1000 64').length > 0,
