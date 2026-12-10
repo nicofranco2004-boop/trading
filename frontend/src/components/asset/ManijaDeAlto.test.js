@@ -150,6 +150,17 @@ describe('la rayita de los paneles de abajo: agrandar o achicar', () => {
     expect(altoEscrito('rsi')).toBe('116px')
   })
 
+  it('mientras la arrastrás no se selecciona la página; al soltar, vuelve (Nico, 10/12, en Safari)', async () => {
+    await abrir()
+    const pagina = () => document.documentElement.style
+    await puntero('pointerdown', manija('rsi'), { clientY: 500, pointerType: 'mouse' })
+    expect(pagina().userSelect).toBe('none')
+    await puntero('pointermove', manija('rsi'), { clientY: 460, pointerType: 'mouse' })
+    expect(pagina().userSelect).toBe('none')
+    await puntero('pointerup', manija('rsi'), { clientY: 460, pointerType: 'mouse' })
+    expect(pagina().userSelect || '').toBe('')
+  })
+
   it('con el dedo, igual (y cada panel cambia sólo el suyo)', async () => {
     await abrir()
     await arrastrar('adx', 600, 520, 'touch')

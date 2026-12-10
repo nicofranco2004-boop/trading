@@ -37,6 +37,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { leer as leerDelAlmacen, guardar as guardarEnAlmacen } from '../utils/almacen'
+import { cortarSeleccion, esEditable } from '../utils/sinSeleccion'
 
 // 🔴 CUÁNTO HAY QUE MOVERSE PARA QUE DEJE DE SER UN TOQUE.
 //
@@ -258,6 +259,10 @@ export function useArrastrable(clave) {
     }
     arrastroRef.current = false
     manijaRef.current = e.currentTarget
+    // Arrastrar la ventana no selecciona la página (Nico, 10/12, en Safari:
+    // el arrastre que sale de la manija pintaba todo de azul). Vuelve sola
+    // al soltar (utils/sinSeleccion.js).
+    if (!esEditable(e.target)) cortarSeleccion()
     window.addEventListener('pointermove', alMover)
     window.addEventListener('pointerup', alSoltar)
     window.addEventListener('pointercancel', alSoltar)

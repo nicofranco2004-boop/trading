@@ -76,6 +76,9 @@ import { ANCHO_DEL_GRAFICO, archivoDelGrafico, specDelGrafico } from '../../util
 // Lo que queda libre abajo del gráfico estirado hasta el borde (`hastaAbajo`):
 // el mismo margen de la lista del costado, así los dos terminan a la misma altura.
 import { MARGEN_ABAJO_PX, CAPA_DEL_GRAFICO, MARGEN_DE_LA_CAPA } from '../../utils/graficoTecnico'
+// Arrastrar una manija (la columna de precios, la fila de fechas, el gráfico)
+// no selecciona la página (Nico, 10/12, en Safari).
+import { cortarSeleccion, esEditable } from '../../utils/sinSeleccion'
 import {
   DIBUJOS_MAXIMOS, copiaLocal, etiquetasDe, diaDelPunto, dibujoCorrido, dibujoTocado, dibujosDelServidor, dibujosGuardados, guardarDibujos, idNuevo,
   marcarSubidos, PINCEL_MAXIMO, COLORES_DIBUJO, colorDeLosNuevos, recordarColor, precioRedondo, puntasDe, puntoDelDia, subirDibujos,
@@ -3134,6 +3137,9 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
         <div ref={ref} data-area-grafico="grafico" style={altoDelArea(grande, altoFijo).style} className={`relative mr-[var(--precios)] ${altoDelArea(grande, altoFijo).className} select-none ${sinPagina ? 'touch-none' : 'touch-pan-y'} ${agarrado ? 'cursor-grabbing' : sobreDibujo ? 'cursor-pointer' : CLASE_PUNTERO[cruzVisible ? 'cruz' : puntero] || 'cursor-default'} ${precioMano ? 'overflow-hidden' : ''}`}
           onMouseDown={e => {
             if (e.button != null && e.button !== 0) return
+            // Arrastrar el gráfico no es seleccionar la página (Safari, 10/12:
+            // salía del gráfico y pintaba todo de azul). Ver utils/sinSeleccion.js.
+            if (!esEditable(e.target)) cortarSeleccion()
             if (onPincel) { arrastre.current = { pincel: true }; empezarPincel(e.clientX, e.clientY); return }
             arrastre.current = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, agarre: agarreEn(e.clientX, e.clientY, 8) }
           }}
@@ -3525,7 +3531,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             arrastra para estirar el gráfico en vertical (ver ejesGrafico.js). */}
         <div data-columna-precios="" className="absolute inset-y-0 right-0 w-[calc(var(--precios)_-_4px)] cursor-ns-resize touch-none select-none"
           title="Arrastrá hacia arriba o hacia abajo para estirar o achicar el gráfico. Doble click: vuelve a la escala automática."
-          onPointerDown={e => { e.currentTarget.setPointerCapture?.(e.pointerId); ejeY.current = { y: e.clientY, ...(precioMano || empezarAMano([min, max], compartible)) } }}
+          onPointerDown={e => { e.currentTarget.setPointerCapture?.(e.pointerId); cortarSeleccion(); ejeY.current = { y: e.clientY, ...(precioMano || empezarAMano([min, max], compartible)) } }}
           onPointerMove={e => {
             const t = ejeY.current
             if (!t) return
@@ -3666,7 +3672,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
           día quieto (ver ejesGrafico.js). */}
       <div className="relative mr-[var(--precios)] h-6 mt-1 pt-0.5 text-[11px] text-ink-2 cursor-ew-resize touch-none select-none"
         title="Arrastrá hacia los costados para acercar o alejar el gráfico. Doble click: vuelve a la escala automática."
-        onPointerDown={e => { e.currentTarget.setPointerCapture?.(e.pointerId); ejeX.current = { x: e.clientX } }}
+        onPointerDown={e => { e.currentTarget.setPointerCapture?.(e.pointerId); cortarSeleccion(); ejeX.current = { x: e.clientX } }}
         onPointerMove={e => {
           if (!ejeX.current || !onZoom) return
           const dx = e.clientX - ejeX.current.x

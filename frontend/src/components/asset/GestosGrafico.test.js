@@ -9,7 +9,7 @@
 // Y el precio más alto y el más bajo de lo que se ve, marcados en su vela.
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { createElement as h } from 'react'
-import { instalarNavegadorMinimo, montar, texto, enActo, medidas, clic } from '../../testing/navegadorMinimo'
+import { instalarNavegadorMinimo, montar, texto, enActo, medidas, clic, puntero } from '../../testing/navegadorMinimo'
 import { pasarATodo } from '../../testing/menuGrafico'
 
 const puntos = Array.from({ length: 700 }, (_, i) => {
@@ -244,6 +244,37 @@ describe('el dedo sobre el gráfico', () => {
     await esperar(800)
     for (let i = 0; i < 2; i++) await montado.redibujar(el())
     expect(vistaFechas()).toBe(deEntrada)
+  })
+})
+
+describe('arrastrar no selecciona la página (Nico, 10/12, en Safari: «se me selecciona todo»)', () => {
+  const pagina = () => document.documentElement.style
+  const columna = () => buscar(n => n.getAttribute?.('data-columna-precios') != null)
+
+  it('la columna de precios y la fila de fechas: mientras arrastrás, nada se selecciona; al soltar, vuelve', async () => {
+    await dibujar({ pantallaEntera: true })
+    for (const [nombre, manija] of [['columna de precios', columna()], ['fila de fechas', fechas()]]) {
+      expect(pagina().userSelect || '', nombre).toBe('')
+      await puntero('pointerdown', manija, { clientX: 990, clientY: 100 })
+      expect(pagina().userSelect, nombre).toBe('none')
+      await puntero('pointermove', manija, { clientX: 990, clientY: 180 })
+      expect(pagina().userSelect, nombre).toBe('none')
+      await puntero('pointerup', manija, { clientX: 990, clientY: 180 })
+      expect(pagina().userSelect || '', nombre).toBe('')
+    }
+  })
+
+  it('arrastrar el gráfico con el mouse, igual (vuelve cuando el mouse se suelta, donde sea)', async () => {
+    await dibujar({ pantallaEntera: true })
+    await enActo(async () => {
+      const ev = { type: 'mousedown', target: area(), bubbles: true, cancelable: true, button: 0, clientX: 500, clientY: 120,
+        preventDefault() {}, stopPropagation() {} }
+      for (const fn of montado.contenedor.escuchas.mousedown || []) fn(ev)
+    })
+    expect(pagina().userSelect).toBe('none')
+    // En el navegador el mouseup sube hasta la ventana aunque se suelte afuera del gráfico.
+    await enActo(async () => { window.dispatchEvent(new Event('mouseup')) })
+    expect(pagina().userSelect || '').toBe('')
   })
 })
 

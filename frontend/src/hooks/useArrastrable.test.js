@@ -1,4 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
+import { createElement as h } from 'react'
+import { instalarNavegadorMinimo, montar, enActo, puntero } from '../testing/navegadorMinimo'
+import { useArrastrable } from './useArrastrable'
 import { readFileSync } from 'node:fs'
 import { CATALOGO, SESION } from '../utils/catalogoDelAlmacen'
 
@@ -148,5 +151,37 @@ describe('mover la isla con el dedo', () => {
     // selecciona texto.
     expect(isla).toMatch(/onPointerDown=\{manija\.onPointerDown\}/)
     expect(isla).toMatch(/<header\s*\n?\s*\{\.\.\.manija\}/)
+  })
+})
+
+// Esta SÍ se monta: desde que existe navegadorMinimo se puede (el comentario de
+// arriba es de antes). Nico, 10/12, en Safari: arrastrar una manija pintaba de
+// azul la página entera. La ventana de Mervall-E es una de las cinco manijas.
+describe('arrastrar la ventana no selecciona la página', () => {
+  let montado
+  beforeAll(() => { instalarNavegadorMinimo() })
+  afterEach(async () => { await montado?.desmontar(); montado = null })
+  afterAll(() => { vi.unstubAllGlobals() })
+
+  function Ventana() {
+    const { ref, manija } = useArrastrable(CATALOGO.cuadroPosicion)
+    return h('div', { ref }, h('header', { ...manija, 'data-manija': '' }, 'Mervall-E'))
+  }
+  const manija = () => {
+    const ir = (n) => (n.getAttribute?.('data-manija') != null ? n : (n.childNodes || []).map(ir).find(Boolean))
+    return ir(montado.contenedor)
+  }
+  const pagina = () => document.documentElement.style
+  // La ventana escucha el «soltó» en `window` (no agarra el puntero): se suelta ahí.
+  const soltarEnLaVentana = () => enActo(async () => {
+    window.dispatchEvent(Object.assign(new Event('pointerup'), { pointerId: 1, clientX: 10, clientY: 10 }))
+  })
+
+  it('mientras la arrastrás, nada se selecciona; al soltar (donde sea), vuelve', async () => {
+    montado = await montar(h(Ventana))
+    await puntero('pointerdown', manija(), { clientX: 10, clientY: 10 })
+    expect(pagina().userSelect).toBe('none')
+    await soltarEnLaVentana()
+    expect(pagina().userSelect || '').toBe('')
   })
 })

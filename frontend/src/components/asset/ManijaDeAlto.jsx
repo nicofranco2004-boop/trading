@@ -33,6 +33,8 @@
 import { useRef, useState } from 'react'
 import { borrar as borrarDelAlmacen, guardar as guardarEnAlmacen, leer as leerDelAlmacen } from '../../utils/almacen'
 import { CATALOGO } from '../../utils/catalogoDelAlmacen'
+// Arrastrar la rayita no selecciona la página (Nico, 10/12, en Safari).
+import { cortarSeleccion } from '../../utils/sinSeleccion'
 
 export const ALTO_PANEL_MIN = 32
 export const ALTO_PANEL_MAX = 320
@@ -94,6 +96,7 @@ export default function ManijaDeAlto({ nombre, panel, area, alto = null, onAlto 
       onPointerDown={e => {
         if (e.pointerType === 'mouse' && e.button !== 0) return
         e.currentTarget.setPointerCapture?.(e.pointerId)
+        cortarSeleccion()
         inicio.current = { y: e.clientY, alto: alto ?? medido(), movio: false }
         setArrastrando(true)
       }}
