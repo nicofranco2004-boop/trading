@@ -97,11 +97,30 @@ export default function Login() {
     }
   }
 
+  // Medición del formulario de registro (sólo GA4, sin datos de la persona):
+  // al 10/12/2026 los anuncios traían visitas y el formulario no llegaba al
+  // servidor, y no había forma de saber si la gente no lo tocaba, lo tocaba y
+  // se iba, o tocaba «Crear cuenta» y algo la frenaba. Tres eventos lo dicen:
+  //   · sign_up_form_start      — tocó el formulario por primera vez;
+  //   · sign_up_click           — tocó «Crear cuenta»;
+  //   · sign_up_intento_fallido — algo la frenó, con el motivo (lista cerrada,
+  //     nunca el mail ni el texto del servidor).
+  const [formTocado, setFormTocado] = useState(false)
+  function alTocarElFormulario() {
+    if (mode !== 'register' || formTocado) return
+    setFormTocado(true)
+    trackEvent('sign_up_form_start', { method: 'email' })
+  }
+  function registroFrenado(motivo) {
+    if (mode === 'register') trackEvent('sign_up_intento_fallido', { motivo })
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     setError('')
     setInfo('')
     setEmailExists(false)
+    if (mode === 'register') trackEvent('sign_up_click', { method: 'email' })
 
     // ── Validación frontend pre-flight ────────────────────────────────────
     // Mensajes específicos para errores de input ANTES de pegarle al backend.
@@ -109,28 +128,34 @@ export default function Login() {
     // es que no completó algo o el email no tiene formato válido.
     const cleanEmail = email.trim()
     if (!cleanEmail) {
+      registroFrenado('falta_email')
       setError('Ingresá tu email para continuar.')
       return
     }
     // Regex simple — no exhaustivo pero detecta los typos comunes (sin @,
     // sin dominio, sin TLD). El backend hace la validación estricta.
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      registroFrenado('email_invalido')
       setError('El email no tiene formato válido. Revisalo y probá de nuevo.')
       return
     }
     if (!password) {
+      registroFrenado('falta_contrasena')
       setError('Ingresá tu contraseña para continuar.')
       return
     }
     if (mode === 'register' && password.length < 10) {
+      registroFrenado('contrasena_corta')
       setError('La contraseña debe tener al menos 10 caracteres.')
       return
     }
     if (mode === 'register' && !name.trim()) {
+      registroFrenado('falta_nombre')
       setError('Ingresá tu nombre para crear la cuenta.')
       return
     }
     if (mode === 'register' && !aceptaLegales) {
+      registroFrenado('falta_legales')
       setFaltaLegales(true)
       setError(LEGALES_SIN_ACEPTAR)
       return
@@ -163,8 +188,10 @@ export default function Login() {
         // inválidas" es crítico: el user piensa que el password está mal
         // cuando en realidad no hay internet o el server está caído.
         if (netErr.name === 'AbortError') {
+          registroFrenado('servidor_lento')
           throw new Error('El servidor está tardando más de lo normal. Esperá unos segundos y probá de nuevo.')
         }
+        registroFrenado('sin_conexion')
         throw new Error('No hay conexión con el servidor. Revisá tu internet y probá de nuevo.')
       } finally {
         clearTimeout(timeoutId)
@@ -175,6 +202,7 @@ export default function Login() {
         data = await res.json()
       } catch {
         // Response no es JSON — probablemente HTML de error de Vercel/Cloudflare
+        registroFrenado(`respuesta_rara_${res.status}`)
         if (res.status >= 500) {
           throw new Error('El servidor está teniendo problemas. Probá de nuevo en un minuto.')
         }
@@ -189,10 +217,13 @@ export default function Login() {
         }
         // ── Caso especial: register con email ya registrado → CTA "ir a login" ──
         if (res.status === 409 && data?.detail?.code === 'EMAIL_ALREADY_REGISTERED') {
+          registroFrenado('email_ya_registrado')
           setEmailExists(true)
           return
         }
 
+        // El código del servidor, no su texto (puede traer datos de la persona).
+        registroFrenado(`servidor_${res.status}`)
         // ── Mensajes contextuales por status code ──
         // Importante: NO podemos distinguir entre "email no existe" vs
         // "password mal" porque el backend devuelve el mismo 401 para ambos
@@ -326,7 +357,7 @@ export default function Login() {
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          <form onSubmit={handleSubmit} onFocus={alTocarElFormulario} className="space-y-4" noValidate>
             {mode === 'register' && (
               <div>
                 <label htmlFor="login-name" className="block text-xs text-ink-3 mb-1">Nombre</label>

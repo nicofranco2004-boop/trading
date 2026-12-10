@@ -18,17 +18,29 @@
 // radios de la escala (`rounded-xl`, `rounded-full`), colores del tema.
 //
 // Los textos no se escriben acá: salen de data/propuesta.js (lo que es Rendi)
-// y de data/prueba.js (la oferta y la prueba). No toca el formulario ni lo que
+// y de data/prueba.js (la oferta y la prueba). El título y la bajada cambian
+// según el anuncio que trajo a la persona (textoDelRegistro). No toca el formulario ni lo que
 // se mide al registrarse (eso es de Login.jsx y AuthContext.jsx).
 
 import { BellRing, CandlestickChart, Check, CircleDollarSign, Sparkles } from 'lucide-react'
 import RendiLogo from './RendiLogo'
-import { REGISTRO_BAJADA, REGISTRO_TITULO, REGISTRO_VENTAJAS } from '../data/propuesta'
+import { REGISTRO_VENTAJAS, textoDelRegistro } from '../data/propuesta'
 import { OFERTA, PRUEBA_EN_UNA_LINEA } from '../data/prueba'
+import { anuncioDeLaDireccion, origenParaElRegistro } from '../utils/origen'
+
+// El anuncio que trajo a la persona: el de esta dirección y, si no trae uno, el
+// guardado al entrar (pudo pasar antes por la portada). Nunca tira.
+function anuncioDeLaVisita() {
+  try {
+    return anuncioDeLaDireccion(window.location.search) || origenParaElRegistro()?.origen_anuncio || null
+  } catch { return null }
+}
 
 const ICONOS = { dolar: CircleDollarSign, velas: CandlestickChart, alerta: BellRing, ia: Sparkles }
 
 export default function PanelDelRegistro() {
+  // El título contesta lo que dijo el anuncio (ver REGISTRO_SP500).
+  const { titulo, bajada } = textoDelRegistro(anuncioDeLaVisita())
   return (
     <section aria-labelledby="registro-titulo" className="mb-3 lg:mb-0 text-center lg:text-left">
       <div className="flex items-center justify-center lg:justify-start gap-2 lg:gap-3 mb-2.5 lg:mb-10">
@@ -45,10 +57,10 @@ export default function PanelDelRegistro() {
       </p>
 
       <h1 id="registro-titulo" className="text-[22px] lg:text-[40px] leading-tight lg:leading-[1.08] font-semibold tracking-tight text-ink-0 text-balance mb-1 lg:mb-4">
-        {REGISTRO_TITULO}
+        {titulo}
       </h1>
       <p className="text-[13.5px] lg:text-[16.5px] leading-snug lg:leading-relaxed text-ink-1 max-w-[34em] mx-auto lg:mx-0 mb-2 lg:mb-8">
-        {REGISTRO_BAJADA}
+        {bajada}
       </p>
 
       {/* Celular: las ventajas en una línea de tildes (dos renglones como

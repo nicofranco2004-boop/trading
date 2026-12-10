@@ -20,6 +20,27 @@ export const REGISTRO_TITULO = 'Toda tu cartera, en dólares MEP.'
 export const REGISTRO_BAJADA =
   'Juntá Cocos, IOL, Balanz y Binance en un solo número, con el análisis técnico sobre tus compras y Mervall-E AI.'
 
+/** El registro para quien viene del anuncio del S&P 500 (C4, «¿Le ganás al
+ *  S&P 500?»). El anuncio hace una pregunta y la página tiene que contestarla
+ *  con las mismas palabras: si llega a «Toda tu cartera, en dólares MEP», la
+ *  persona no ve lo que le prometieron y se va. Lo que dice lo hace la app hoy:
+ *  la cartera contra el S&P 500 (components/YearReturnLine.jsx, BenchmarksLine.jsx). */
+export const REGISTRO_SP500 = {
+  titulo: '¿Le ganás al S&P 500?',
+  bajada: 'Fijate con tu cartera real: juntá Cocos, IOL, Balanz y Binance en dólares MEP y comparala contra el S&P 500.',
+}
+
+// Qué anuncios hablan del S&P 500: el nombre del anuncio (utm_content, ya en
+// minúsculas por utils/origen.js) empieza con c4 o lo nombra.
+const ANUNCIO_SP500 = /^c4[_-]|sp-?500|s-p-500/
+
+/** Título y bajada del registro según el anuncio que trajo a la persona
+ *  (null si no vino de un anuncio): el del S&P 500 o el de siempre. */
+export function textoDelRegistro(anuncio) {
+  if (anuncio && ANUNCIO_SP500.test(anuncio)) return REGISTRO_SP500
+  return { titulo: REGISTRO_TITULO, bajada: REGISTRO_BAJADA }
+}
+
 /** Las cuatro ventajas del panel del registro. `corto` es lo que entra en el
  *  celular (una etiqueta); en la compu se ven `titulo` y `detalle`. `icono` es
  *  el nombre del ícono de lucide que le pone el panel. Cada una es algo que la
