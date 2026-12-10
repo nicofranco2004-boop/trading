@@ -1,5 +1,6 @@
-"""Los dos análisis que usan Haiku (✦ de pantalla y resumen de fundamentales)
-pasan a Claude Haiku 5.5.
+"""Los dos caminos que usan Haiku (/api/ai/analyze —hoy «Analizar mi cartera» y
+«Analizar mi perfil» de Métricas— y el resumen de fundamentales) pasan a
+Claude Haiku 5.5. El ✦ «Analizar» de cada pantalla NO: abre el chat (Sonnet).
 
 Haiku 5.5 cuesta 10 veces menos por token que Haiku 4.5, pero:
   · razona siempre antes de escribir, y su nivel de fábrica ("medium") es caro

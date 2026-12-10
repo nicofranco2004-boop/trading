@@ -4,7 +4,10 @@ Encapsula las llamadas al modelo. Convenciones:
 
   • Modelo por superficie (NO por tier):
       Chat (/api/ai/chat, todos los tiers) → MODEL_SONNET, lo elige main.ai_chat
-      analyze() (análisis ✦ de pantalla, resumen de fundamentals) → Haiku
+      analyze() de /api/ai/analyze y /api/fundamentals/ai-summary → Haiku
+        (hoy, desde la pantalla: «Analizar mi cartera» del Diagnóstico,
+        «Analizar mi perfil» y el resumen de la ficha de fundamentales; el
+        ✦ «Analizar» de cada pantalla abre el chat, que es Sonnet)
         (MODEL_HAIKU = Haiku 5.5 desde 2026-12-10, effort "low": ver abajo)
       analyze() del resumen del mercado por mail → MODEL_SONNET, effort
         "low" (lo elige market_brief.narrate; ahí está el porqué medido)
