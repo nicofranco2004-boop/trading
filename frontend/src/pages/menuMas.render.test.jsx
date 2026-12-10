@@ -194,13 +194,13 @@ describe('«Gráfico» en el menú de la compu (Nico, 10/12: «pasa muy desaperc
     // Las secciones (Tu Cartera…) llevan los mismos.
     expect(html).toMatch(/<button[^>]*text-\[15px\] font-semibold[^>]*>[\s\S]*?Tu Cartera/)
   })
-  it('dice «Nuevo» mientras dure (el mismo día que lee el resto del menú)', async () => {
-    const { GRAFICO, sigueVigente } = await import('../utils/navegacion')
+  it('ya no dice «Nuevo» (Nico, 10/12: «sacale el nuevo al gráfico»)', async () => {
+    const { GRAFICO } = await import('../utils/navegacion')
     const { html } = menuCompu({ tier: 'pro' }, null)
     const bloque = html.slice(html.indexOf('data-menu="grafico"'), html.indexOf('Mervall-E AI'))
-    expect(bloque.includes('Nuevo')).toBe(sigueVigente(GRAFICO.resaltadaHasta))
-    expect(sigueVigente(GRAFICO.resaltadaHasta, '2026-12-10')).toBe(true)
-    expect(sigueVigente(GRAFICO.resaltadaHasta, '2026-12-25')).toBe(false)
+    expect(bloque).toContain('Gráfico')
+    expect(bloque.includes('Nuevo')).toBe(false)
+    expect(GRAFICO.resaltadaHasta).toBeUndefined()
   })
 })
 

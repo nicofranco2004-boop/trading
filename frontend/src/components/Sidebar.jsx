@@ -266,11 +266,12 @@ export default function Sidebar() {
         {/* «Gráfico»: el gráfico solo, en pantalla completa, a un toque (Nico,
             09/12). Fuera del acordeón, para no tener que abrir nada
             (utils/navegacion.js, GRAFICO). */}
-        {/* Del tamaño y el peso de «Tu Cartera» y las otras secciones, y con
-            «Nuevo» mientras dure (Nico, 10/12: «en la compu pasa muy
-            desapercibido»). Antes era una fila chica y gris, como las de adentro
-            de una sección, arriba de Mervall-E (violeta, con su robot), que se
-            llevaba la mirada. */}
+        {/* Del tamaño y el peso de «Tu Cartera» y las otras secciones (Nico,
+            10/12: «en la compu pasa muy desapercibido»). Antes era una fila chica
+            y gris, como las de adentro de una sección, arriba de Mervall-E
+            (violeta, con su robot), que se llevaba la mirada. «Nuevo» y su
+            recuadro, sólo si GRAFICO trae `resaltadaHasta` (hoy no: Nico lo
+            sacó el 10/12). */}
         {grafico && (() => {
           const nuevo = sigueVigente(grafico.resaltadaHasta)
           return (
