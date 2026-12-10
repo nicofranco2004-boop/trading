@@ -16,6 +16,7 @@ import { createElement as h } from 'react'
 import { instalarNavegadorMinimo, montar, medidas, texto, enActo } from '../../testing/navegadorMinimo'
 import { CAPAS_DE_FABRICA, CAPAS_TODAS } from './BarraGrafico'
 import { fechaDeLaMira } from '../../utils/ejesGrafico'
+import { barrasDibujadas, velasDibujadas } from '../../testing/velasDelGrafico'
 
 const ANCHO = 731, ALTO = 417, DPR = 2
 const W = 1000, H = 260   // la hoja del gráfico (LecturaTecnica.jsx)
@@ -48,6 +49,10 @@ let LecturaTecnica, FilaDeLaVela, anchoDeLaFila, MemoryRouter, montado
 beforeAll(async () => {
   instalarNavegadorMinimo()
   vi.stubGlobal('devicePixelRatio', DPR)
+  // El gráfico lo lee de `window`, que en navegadorMinimo es otro objeto: sin
+  // esto la «pantalla de Mac» era de un monitor común (1 píxel por punto), y en
+  // él la mecha y el cuerpo de una vela fina miden lo mismo y no se distinguen.
+  window.devicePixelRatio = DPR
   medidas(() => ({ left: 0, top: 0, width: ANCHO, height: ALTO, right: ANCHO, bottom: ALTO }))
   ;({ default: LecturaTecnica, FilaDeLaVela, anchoDeLaFila } = await import('./LecturaTecnica'))
   ;({ MemoryRouter } = await import('react-router-dom'))
@@ -71,11 +76,9 @@ function todos(ok) {
   }
   return out
 }
-// Cada rectángulo, en píxeles de la pantalla (los del aparato: 2 por punto).
-const enPantalla = (r) => {
-  const n = (k) => Number(r.getAttribute(k))
-  return { x: n('x') * (ANCHO / W) * DPR, ancho: n('width') * (ANCHO / W) * DPR, y: n('y') * (ALTO / H) * DPR, alto: n('height') * (ALTO / H) * DPR }
-}
+// Cada rectángulo (en la hoja, ya pasado por el `transform` de su grupo: ver
+// testing/velasDelGrafico.js), en píxeles de la pantalla (los del aparato: 2 por punto).
+const enPantalla = (c) => ({ x: c.x * (ANCHO / W) * DPR, ancho: c.ancho * (ANCHO / W) * DPR, y: c.y * (ALTO / H) * DPR, alto: c.alto * (ALTO / H) * DPR })
 const entero = (n) => Math.abs(n - Math.round(n)) < 1e-6
 const cajaEntera = (c) => entero(c.x) && entero(c.ancho) && entero(c.y) && entero(c.alto)
 
@@ -83,30 +86,62 @@ describe('las velas del gráfico, en píxeles enteros', () => {
   it('cada vela cae justo en los píxeles de la pantalla, todas del mismo ancho y con la mecha en el medio', async () => {
     montado = await montar(el())
     for (let i = 0; i < 4; i++) await montado.redibujar(el())
-    const velas = todos(n => n.nodeName === 'G' && n.getAttribute?.('shape-rendering') === 'crispEdges')
+    const velas = velasDibujadas(montado.contenedor)
     expect(velas.length).toBeGreaterThan(50)
     const anchos = new Set()
-    for (const g of velas) {
-      const [mecha, cuerpo] = g.childNodes.filter(c => c.nodeName === 'RECT').map(enPantalla)
+    for (const v of velas) {
+      const mecha = enPantalla(v.mecha), cuerpo = enPantalla(v.cuerpo)
       expect(cajaEntera(mecha)).toBe(true)
       expect(cajaEntera(cuerpo)).toBe(true)
       expect(Math.round(mecha.ancho)).toBe(DPR)   // un punto de la página: la mecha fina de TradingView
-      expect(Math.round((mecha.x - cuerpo.x) * 2)).toBe(Math.round(cuerpo.ancho - mecha.ancho))   // en el medio
+      // En el medio; si sobra un píxel impar (cuerpo de 3 y mecha de 2), queda
+      // medio píxel a la izquierda, como dice utils/velasNitidas `columna`.
+      expect(Math.round(mecha.x - cuerpo.x)).toBe(Math.floor(Math.round(cuerpo.ancho - mecha.ancho) / 2))
       anchos.add(Math.round(cuerpo.ancho))
     }
     expect(anchos.size).toBe(1)
+    // De verdad en la pantalla de Mac: el cuerpo más ancho que la mecha (con 1
+    // píxel por punto, a este tamaño, medían lo mismo).
+    expect([...anchos][0]).toBeGreaterThan(DPR)
+    // Cada una de su color: la última (día 299) baja y la anterior sube (suben y bajan una por medio).
+    const [penultima, ultima] = velas.slice(-2)
+    expect([penultima.sube, ultima.sube]).toEqual([true, false])
+    expect(penultima.figura.getAttribute('fill')).toBe('rgb(var(--rendi-pos-fill))')
+    expect(ultima.figura.getAttribute('fill')).toBe('rgb(var(--rendi-neg-fill))')
+    // Con los bordes duros: la figura lo pide para todas.
+    expect(todos(n => n.nodeName === 'G' && n.getAttribute?.('data-velas') != null)[0].getAttribute('shape-rendering')).toBe('crispEdges')
   })
 
   it('las barras del volumen también, del ancho de su vela', async () => {
     montado = await montar(el())
     for (let i = 0; i < 4; i++) await montado.redibujar(el())
-    const barras = todos(n => n.nodeName === 'RECT' && n.getAttribute?.('fill-opacity') === '0.2' && n.getAttribute?.('shape-rendering') === 'crispEdges')
+    const barras = barrasDibujadas(montado.contenedor).filter(b => b.figura.getAttribute('fill-opacity') === '0.2')
     expect(barras.length).toBeGreaterThan(50)
-    const cuerpo = enPantalla(todos(n => n.nodeName === 'G' && n.getAttribute?.('shape-rendering') === 'crispEdges')[0].childNodes.filter(c => c.nodeName === 'RECT')[1])
+    const cuerpo = enPantalla(velasDibujadas(montado.contenedor)[0].cuerpo)
     for (const b of barras.map(enPantalla)) {
       expect(cajaEntera(b)).toBe(true)
       expect(Math.round(b.ancho)).toBe(Math.round(cuerpo.ancho))
     }
+    expect(todos(n => n.nodeName === 'G' && n.getAttribute?.('data-volumen') != null)[0].getAttribute('shape-rendering')).toBe('crispEdges')
+  })
+
+  it('son unas pocas figuras, una por color, y no una pieza por vela (el zoom se sentía trabado)', async () => {
+    // Cada vela al revés (abre donde antes cerraba): la primera a la vista pasa a ser una que baja.
+    datosAhora = { ...DATOS, puntos: puntos.map(p => { const o = 2 * p.c - p.o; return { ...p, o, h: Math.max(p.h, o * 1.01), l: Math.min(p.l, o * 0.99) } }) }
+    montado = await montar(el())
+    for (let i = 0; i < 4; i++) await montado.redibujar(el())
+    expect(velasDibujadas(montado.contenedor).length).toBeGreaterThan(50)
+    const grupos = todos(n => n.nodeName === 'G' && (n.getAttribute?.('data-velas') != null || n.getAttribute?.('data-volumen') != null))
+    expect(grupos).toHaveLength(2)
+    // Sube y baja, siempre en ese orden aunque la primera vela a la vista baje
+    // (acá baja): si dependiera de ella, al moverse cambiarían de lugar y el
+    // navegador tendría que rearmarlas en cada paso.
+    expect(velasDibujadas(montado.contenedor)[0].sube).toBe(false)
+    for (const g of grupos) expect(g.childNodes.map(p => p.getAttribute('data-sube') != null)).toEqual([true, false])
+    // Ni una pieza suelta por vela o por barra (antes: un <g> por vela con dos <rect>, y un <rect> por barra).
+    const crisp = (n) => n.getAttribute?.('shape-rendering') === 'crispEdges'
+    expect(todos(n => n.nodeName === 'RECT' && crisp(n)).length).toBe(0)
+    expect(todos(n => n.nodeName === 'G' && crisp(n) && n.childNodes.some(c => c.nodeName === 'RECT')).length).toBe(0)
   })
 })
 

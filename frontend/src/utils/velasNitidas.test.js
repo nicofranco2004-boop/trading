@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ANCHO_DE_VELA, barraEnPixeles, velaEnPixeles } from './velasNitidas'
+import { ANCHO_DE_VELA, barraEnPixeles, caminoDeCajas, escalaDelAparato, velaEnPixeles } from './velasNitidas'
 
 // En píxeles del aparato: lo que hay que mirar para saber si la vela cae justo.
 const enAparato = (caja, dpr) => Object.fromEntries(Object.entries(caja).map(([k, v]) => [k, v * dpr]))
@@ -81,5 +81,30 @@ describe('las velas nítidas (en píxeles enteros, como TradingView)', () => {
     expect(b.ancho).toBe(v.cuerpo.ancho)
     expect(b.y * 2).toBe(Math.round(210.4 * 2))
     expect((b.y + b.alto) * 2).toBe(520)
+  })
+})
+
+describe('muchas cajas en una sola figura (el zoom se sentía trabado: una pieza por vela)', () => {
+  it('cada caja es un rectángulo cerrado, en el orden en que llegó, en píxeles enteros del aparato', () => {
+    const v = velaEnPixeles({ x: 123.37, h: 40.21, l: 97.8, o: 50.55, c: 80.13 }, 3.25, { dpr: 2 })
+    const d = caminoDeCajas([v.mecha, v.cuerpo], { escala: 2 })
+    const m = enAparato(v.mecha, 2), c = enAparato(v.cuerpo, 2)
+    expect(d).toBe(`M${m.x} ${m.y}h${m.ancho}v${m.alto}h${-m.ancho}z` + `M${c.x} ${c.y}h${c.ancho}v${c.alto}h${-c.ancho}z`)
+    expect(d).not.toMatch(/\.\d/)   // enteros: ni un decimal
+  })
+
+  it('con decimales, para lo que no va en píxeles justos (las barras del Squeeze)', () => {
+    expect(caminoDeCajas([{ x: 1.23456, y: 2, ancho: 0.7, alto: 10.006 }], { decimales: 2 })).toBe('M1.23 2h0.7v10.01h-0.7z')
+    expect(caminoDeCajas([])).toBe('')
+  })
+
+  it('la escala lleva los píxeles del aparato a la hoja: ida y vuelta, el mismo píxel', () => {
+    // Hoja de 1000 × 260 que en la página mide 731 × 417, en una Mac.
+    const [, sx, sy] = /^scale\((\S+) (\S+)\)$/.exec(escalaDelAparato(1000, 260, 731, 417, 2)).map(Number)
+    // Un píxel del aparato → la hoja → la página (la hoja se estira a 731 × 417) → el aparato.
+    expect(37 * sx * (731 / 1000) * 2).toBeCloseTo(37, 9)
+    expect(37 * sy * (417 / 260) * 2).toBeCloseTo(37, 9)
+    // Con un dpr raro, como si fuera 1.
+    expect(escalaDelAparato(1000, 260, 500, 260, NaN)).toBe('scale(2 1)')
   })
 })

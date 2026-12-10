@@ -71,7 +71,7 @@ import { api, getClientContext } from '../../utils/api'
 import { factorDeFechas, fechaDeLaMira, marcasDeFechas, marcasDePrecioEn, empezarAMano, correrAMano, estirarAMano, arrastreDentroDelTope } from '../../utils/ejesGrafico'
 import { ESCALA_DE_FABRICA, anchoQueVale, armarEscala, cabeEnLaEscala, escalaDe, esLog, ladoDeAfuera, largoEnEje, precioALaAltura, precioCorrido, rangoConAire } from '../../utils/escalaPrecio'
 import { PRIORIDAD, taparRotulos } from '../../utils/rotulos'
-import { GROSOR, barraEnPixeles, velaEnPixeles } from '../../utils/velasNitidas'
+import { GROSOR, barraEnPixeles, caminoDeCajas, escalaDelAparato, pixelesDelAparato, velaEnPixeles } from '../../utils/velasNitidas'
 import { ANCHO_DEL_GRAFICO, archivoDelGrafico, specDelGrafico } from '../../utils/imagenGrafico'
 // Lo que queda libre abajo del gráfico estirado hasta el borde (`hastaAbajo`):
 // el mismo margen de la lista del costado, así los dos terminan a la misma altura.
@@ -2834,18 +2834,32 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
   // pantalla —`ancho` × `alto`, lo que mide el gráfico de verdad— y se vuelven a
   // pasar a la hoja de W × H, que se estira justo a ese tamaño: así cada borde cae
   // en un píxel y todas las velas miden lo mismo.
+  // Una figura por color, no una pieza por vela (utils/velasNitidas
+  // caminoDeCajas, Nico 10/12: el zoom se sentía trabado). La vela en curso va
+  // aparte, más transparente. Las medidas van en píxeles del aparato y `escala`
+  // las lleva a la hoja.
   const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1
   const nitidas = useMemo(() => {
     const sx = ancho / W, sy = alto / H
-    if (!(sx > 0) || !(sy > 0)) return { velas: [], volumen: [] }
+    if (!(sx > 0) || !(sy > 0)) return { escala: undefined, velas: [], volumen: [] }
     const espacio = ancho / Math.max(lugares - 1, 1)
-    const aHoja = (c) => ({ x: c.x / sx, y: c.y / sy, ancho: c.ancho / sx, alto: c.alto / sy })
+    const r = pixelesDelAparato(dpr)
+    // Siempre en el mismo orden: si dependiera de cómo es la primera vela a la
+    // vista, las figuras cambiarían de lugar al moverse y habría que rearmarlas.
+    const porColor = (lista, cajasDe) => {
+      const grupos = new Map(['sube', 'baja', 'sube-en-curso', 'baja-en-curso'].map(clave => [clave, []]))
+      for (const b of lista) grupos.get(`${b.sube ? 'sube' : 'baja'}${b.enCurso ? '-en-curso' : ''}`).push(...cajasDe(b))
+      return [...grupos].filter(([, cajas]) => cajas.length).map(([clave, cajas]) => ({
+        clave, sube: clave.startsWith('sube'), enCurso: clave.endsWith('en-curso'), d: caminoDeCajas(cajas, { escala: r }),
+      }))
+    }
     return {
-      velas: velas.map(b => {
+      escala: escalaDelAparato(W, H, ancho, alto, dpr),
+      velas: porColor(velas, b => {
         const p = velaEnPixeles({ x: b.x * sx, h: b.yh * sy, l: b.yl * sy, o: b.yo * sy, c: b.yc * sy }, espacio, { dpr })
-        return { ...b, mecha: aHoja(p.mecha), cuerpo: aHoja(p.cuerpo) }
+        return [p.mecha, p.cuerpo]
       }),
-      volumen: volumen.map(b => ({ ...b, ...aHoja(barraEnPixeles({ x: b.x * sx, arriba: b.y * sy, abajo: alto }, espacio, { dpr })) })),
+      volumen: porColor(volumen, b => [barraEnPixeles({ x: b.x * sx, arriba: b.y * sy, abajo: alto }, espacio, { dpr })]),
     }
   }, [velas, volumen, ancho, alto, lugares, dpr])
 
@@ -2881,12 +2895,17 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
     const maxSq = Math.max(...conSq.map(p => Math.abs(p.squeeze)), 0) || 1
     const ancho = Math.max((W / Math.max(lugares, 1)) * 0.7, 1)
     const medio = H_SQUEEZE / 2
-    const barras = puntos.map((p, i) => {
+    // Una figura por color y siempre en el mismo orden, como las velas (ver
+    // `nitidas`): una pieza por día eran otras 250 cosas en cada paso del zoom.
+    const porColor = new Map(Object.keys(SQUEEZE).map(clave => [clave, []]))
+    puntos.forEach((p, i) => {
       // En 0 no empuja para ningún lado: sin barra (si no, rayitas rojas).
-      if (!p.squeeze || !SQUEEZE[p.squeeze_color]) return null
+      if (!p.squeeze || !SQUEEZE[p.squeeze_color]) return
       const alto = Math.max((Math.abs(p.squeeze) / maxSq) * (medio * 0.92), 0.5)
-      return { k: i, x: xx(i) - ancho / 2, ancho, y: p.squeeze > 0 ? medio - alto : medio, alto, color: SQUEEZE[p.squeeze_color] }
-    }).filter(Boolean)
+      porColor.get(p.squeeze_color).push({ x: xx(i) - ancho / 2, ancho, y: p.squeeze > 0 ? medio - alto : medio, alto })
+    })
+    const barras = [...porColor].filter(([, cajas]) => cajas.length)
+      .map(([clave, cajas]) => ({ clave, color: SQUEEZE[clave], d: caminoDeCajas(cajas, { decimales: 2 }) }))
     return { d, barras, yClave: yAdx(ADX_CLAVE), pctAdx: (a) => (yAdx(a) / H_ADX) * 100 }
   }, [puntos, lugares])
 
@@ -3363,10 +3382,14 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
                 strokeOpacity="0.55" vectorEffect="non-scaling-stroke" />
             ))}
             {!conVelas && <path d={area} fill={`url(#area-${gid})`} />}
-            {nitidas.volumen.map(b => (
-              <rect key={`v${b.k}`} x={b.x} width={b.ancho} y={b.y} height={b.alto} shapeRendering="crispEdges"
-                fill={b.sube ? v('rendi-pos-fill') : v('rendi-neg-fill')} fillOpacity={b.enCurso ? 0.1 : 0.2} />
-            ))}
+            {nitidas.volumen.length > 0 && (
+              <g data-volumen="" transform={nitidas.escala} shapeRendering="crispEdges">
+                {nitidas.volumen.map(g => (
+                  <path key={g.clave} d={g.d} data-sube={g.sube ? '' : undefined}
+                    fill={g.sube ? v('rendi-pos-fill') : v('rendi-neg-fill')} fillOpacity={g.enCurso ? 0.1 : 0.2} />
+                ))}
+              </g>
+            )}
             {ver.bb && (
               <>
                 {/* Más livianas (Nico, 29/10): eran lo que más pesaba en la vista. */}
@@ -3383,17 +3406,16 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
               <line x1="0" x2={W} y1={escalaY(promedio)} y2={escalaY(promedio)} stroke={COLOR.promedio}
                 strokeWidth="1.3" strokeDasharray="6 5" vectorEffect="non-scaling-stroke" />
             )}
-            {conVelas ? nitidas.velas.map(b => {
-              const color = b.sube ? v('rendi-pos-fill') : v('rendi-neg-fill')
-              return (
-                // La vela de hoy mientras se mueve, más transparente: todavía no es una vela cerrada.
-                // La mecha también es un rectángulo: una raya de 1 px se suaviza aunque caiga justo.
-                <g key={b.k} opacity={b.enCurso ? 0.55 : undefined} data-en-curso={b.enCurso ? '' : undefined} fill={color} shapeRendering="crispEdges">
-                  <rect x={b.mecha.x} width={b.mecha.ancho} y={b.mecha.y} height={b.mecha.alto} />
-                  <rect x={b.cuerpo.x} width={b.cuerpo.ancho} y={b.cuerpo.y} height={b.cuerpo.alto} />
-                </g>
-              )
-            }) : (
+            {conVelas ? (
+              // La vela de hoy mientras se mueve, más transparente: todavía no es una vela cerrada.
+              // La mecha también es un rectángulo: una raya de 1 px se suaviza aunque caiga justo.
+              <g data-velas="" transform={nitidas.escala} shapeRendering="crispEdges">
+                {nitidas.velas.map(g => (
+                  <path key={g.clave} d={g.d} data-sube={g.sube ? '' : undefined} data-en-curso={g.enCurso ? '' : undefined}
+                    fill={g.sube ? v('rendi-pos-fill') : v('rendi-neg-fill')} opacity={g.enCurso ? 0.55 : undefined} />
+                ))}
+              </g>
+            ) : (
               <>
                 <path d={path.c} fill="none" stroke={COLOR.precio} strokeWidth={GROSOR.precio} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
                 {path.hoy && <path d={path.hoy} data-tramo-hoy="" fill="none" stroke={COLOR.precio} strokeWidth={GROSOR.precio} strokeDasharray="3 3" strokeLinecap="round" vectorEffect="non-scaling-stroke" />}
@@ -3817,9 +3839,11 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             aria-label={`Barras del Squeeze (si el precio empuja al alza o a la baja): verdes al alza, rojas a la baja.${ultimoInd?.squeeze ? ` ${ultimoInd === ultimo ? 'Hoy' : 'Al último cierre'}, ${ultimoInd.squeeze > 0 ? 'verde' : 'roja'}.` : ''}`}>
             <svg viewBox={`0 0 ${W} ${H_SQUEEZE}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full" aria-hidden="true">
               <line x1="0" x2={W} y1={H_SQUEEZE / 2} y2={H_SQUEEZE / 2} stroke={v('chart-grid')} strokeWidth="1" vectorEffect="non-scaling-stroke" />
-              {fuerza.barras.map(b => (
-                <rect key={b.k} x={b.x} width={b.ancho} y={b.y} height={b.alto} fill={b.color[0]} fillOpacity={b.color[1]} />
-              ))}
+              <g data-squeeze="">
+                {fuerza.barras.map(b => (
+                  <path key={b.clave} d={b.d} fill={b.color[0]} fillOpacity={b.color[1]} />
+                ))}
+              </g>
             </svg>
             {ph && (
               <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-ink-2/50" style={{ left: `${pctX(hover)}%` }} />

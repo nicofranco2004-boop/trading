@@ -11,6 +11,7 @@ import { createElement as h } from 'react'
 import { instalarNavegadorMinimo, montar, texto, buscar, buscarBoton, clic, enActo } from '../../testing/navegadorMinimo'
 import { abrirIndicadores } from '../../testing/panelIndicadores'
 import { elegirEnLaVista, opcionesDeLaVista, periodoElegido } from '../../testing/menuGrafico'
+import { barrasDibujadas, velasDibujadas as lasVelas } from '../../testing/velasDelGrafico'
 
 function puntos(n, f) {
   return Array.from({ length: n }, (_, i) => ({
@@ -120,8 +121,8 @@ function buscarRol(rol, parte) {
   }
   return null
 }
-// Una vela es un <g> con su mecha (line) y su cuerpo (rect).
-const velasDibujadas = () => contar(n => n.nodeName === 'G' && (n.childNodes || []).some(c => c.nodeName === 'RECT'))
+// Las velas van juntas en una figura por color (testing/velasDelGrafico.js).
+const velasDibujadas = () => lasVelas(montado.contenedor).length
 const puntosDeCompra = () => contar(n => n.nodeName === 'SPAN' && (n.getAttribute?.('title') || '').startsWith('Compraste el'))
 async function otraVez(props) {
   for (let i = 0; i < 2; i++) await montado.redibujar(h(LecturaTecnica, { asset: 'AAPL', symbolMiniChart: 'AAPL.BA', ...props }))
@@ -416,16 +417,7 @@ describe('LecturaTecnica', () => {
     respuestas = { '/tecnico/AAPL?moneda=usd': conVolumen, '/tecnico/AAPL?moneda=ars': ARS }
     const t = await dibujar({ pnlPctUsd: 0.1 })
     expect(t).toContain('Volumen')
-    const barras = () => {
-      let n = 0
-      const pila = [montado.contenedor]
-      while (pila.length) {
-        const x = pila.shift()
-        if (x.nodeName === 'RECT' && x.getAttribute?.('fill-opacity') === '0.2') n++
-        pila.push(...(x.childNodes || []))
-      }
-      return n
-    }
+    const barras = () => barrasDibujadas(montado.contenedor).filter(b => b.figura.getAttribute('fill-opacity') === '0.2').length
     expect(barras()).toBeGreaterThan(200)          // un año de ruedas, una barra por día
     await clic(montado.contenedor, buscarBoton(montado.contenedor, 'Volumen'))
     for (let i = 0; i < 2; i++) await montado.redibujar(h(LecturaTecnica, { asset: 'AAPL', symbolMiniChart: 'AAPL.BA', pnlPctUsd: 0.1 }))
@@ -539,7 +531,7 @@ describe('LecturaTecnica', () => {
     const panel = nodos(montado.contenedor).find(n => n.getAttribute?.('aria-label')?.startsWith('Fuerza de la tendencia'))
     expect(panel.getAttribute('aria-label')).toContain('(ADX): 25, con la línea de 23')
     const barras = nodos(montado.contenedor).find(n => n.getAttribute?.('aria-label')?.startsWith('Barras del Squeeze'))
-    expect(nodos(barras).filter(n => n.nodeName === 'RECT').length).toBeGreaterThan(200)
+    expect(barrasDibujadas(barras, 'data-squeeze').length).toBeGreaterThan(200)
   })
 
   it('sin ADX (pocos días) no dibuja el panel y la tarjeta dice que faltan datos', async () => {
@@ -574,7 +566,7 @@ describe('LecturaTecnica — la vela de hoy', () => {
     const { api } = await import('../../utils/api')
     return api.get.mock.calls.filter(([r]) => r.startsWith('/tecnico/AAPL/hoy')).length
   }
-  const enCurso = () => contar(n => n.nodeName === 'G' && n.getAttribute?.('data-en-curso') === '')
+  const enCurso = () => lasVelas(montado.contenedor).filter(v => v.enCurso).length
   const tramoHoy = () => contar(n => n.getAttribute?.('data-tramo-hoy') === '')
   const props = { asset: 'AAPL', symbolMiniChart: 'AAPL.BA', pnlPctUsd: 0.1 }
   const repintar = async (otras = {}) => { for (let i = 0; i < 2; i++) await montado.redibujar(h(LecturaTecnica, { ...props, ...otras })) }
@@ -594,6 +586,9 @@ describe('LecturaTecnica — la vela de hoy', () => {
     respuestas = { [RUTA]: { ...HOY, demora_min: 20 }, '/tecnico/AAPL?moneda=usd': USD }
     await dibujar({ pnlPctUsd: 0.1 })
     expect(enCurso()).toBe(1)                          // de entrada, en velas
+    // Su barra del volumen (la única: los días cerrados de esta prueba no traen
+    // volumen), también más tenue que las de los días cerrados (0,2).
+    expect(barrasDibujadas(montado.contenedor).map(b => b.figura.getAttribute('fill-opacity'))).toEqual(['0.1'])
     await clic(montado.contenedor, buscarBoton(montado.contenedor, '1D'))
     await repintar()
     await clic(montado.contenedor, buscarBoton(montado.contenedor, 'Semanales'))

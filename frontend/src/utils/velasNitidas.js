@@ -76,3 +76,39 @@ export function velaEnPixeles({ x, h, l, o, c }, espacio, { dpr = 1, mecha = nul
 export function barraEnPixeles({ x, arriba, abajo }, espacio, { dpr = 1, mecha = null } = {}) {
   return velaEnPixeles({ x, h: arriba, l: abajo, o: arriba, c: abajo }, espacio, { dpr, mecha }).cuerpo
 }
+
+/**
+ * Muchas cajas en una sola figura de SVG: el `d` de un <path> con un rectángulo
+ * por caja, en el orden en que llegaron.
+ *
+ * Por qué (Nico, 10/12: al acercar o alejar el gráfico «se sigue sintiendo
+ * trabado»): cada vela eran tres piezas (su grupo, la mecha y el cuerpo) y cada
+ * barra del volumen otra. Con 200 velas a la vista, cada paso del zoom cambiaba
+ * unas 1.400 cosas de la página (medido) y el navegador las acomodaba una por
+ * una. Juntas por color son media docena de figuras con los mismos píxeles.
+ *
+ * `cajas`: { x, y, ancho, alto }, como las devuelven velaEnPixeles y barraEnPixeles.
+ * `escala`: por cuánto se multiplica cada medida antes de escribirla, y
+ * `decimales`, con cuántos se escribe. Las velas van en píxeles del APARATO
+ * (escala = dpr, sin decimales: números enteros, exactos y cortos) y la figura
+ * va adentro de un <g transform={escalaDelAparato(…)}> que los lleva a la hoja.
+ */
+export function caminoDeCajas(cajas, { escala = 1, decimales = 0 } = {}) {
+  const n = decimales > 0 ? (v) => +(v * escala).toFixed(decimales) : (v) => Math.round(v * escala)
+  let d = ''
+  for (const c of cajas) {
+    const ancho = n(c.ancho)
+    d += `M${n(c.x)} ${n(c.y)}h${ancho}v${n(c.alto)}h${-ancho}z`
+  }
+  return d
+}
+
+/** Los píxeles del aparato por píxel de la página (con un valor raro, 1). */
+export const pixelesDelAparato = aparato
+
+/** El `transform` que lleva píxeles del aparato a una hoja de `hojaAncho` ×
+ *  `hojaAlto` unidades que en la página mide `anchoPx` × `altoPx`. */
+export function escalaDelAparato(hojaAncho, hojaAlto, anchoPx, altoPx, dpr = 1) {
+  const r = aparato(dpr)
+  return `scale(${hojaAncho / (anchoPx * r)} ${hojaAlto / (altoPx * r)})`
+}

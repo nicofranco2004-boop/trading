@@ -15,6 +15,7 @@ import { createElement as h } from 'react'
 import { instalarNavegadorMinimo, montar, texto, clic, enActo, medidas } from '../../testing/navegadorMinimo'
 import { abrirIndicadores } from '../../testing/panelIndicadores'
 import { CAPAS_TODAS } from './BarraGrafico'
+import { velasDibujadas } from '../../testing/velasDelGrafico'
 
 // Las diarias: los días hábiles del 1/6/2025 al 28/10/2026 (el 29 todavía no
 // está guardado: la vela de hoy no entra hasta la noche).
@@ -122,7 +123,8 @@ function todos(pred) {
   return out
 }
 const uno = (pred) => todos(pred)[0] || null
-const velas = () => todos(n => n.nodeName === 'G' && (n.childNodes || []).some(c => c.nodeName === 'RECT'))
+// De izquierda a derecha, juntas en una figura por color (testing/velasDelGrafico.js).
+const velas = () => velasDibujadas(montado.contenedor)
 const tarjetas = () => texto(uno(n => (n.getAttribute?.('class') || '').includes('xl:grid-cols-3')))
 async function elegirIntervalo(id, extra) {
   await clic(montado.contenedor, uno(n => n.nodeName === 'BUTTON' && n.getAttribute?.('data-capa') === 'intervalo'))
@@ -151,10 +153,11 @@ describe('velas de 1 hora y de 4 horas', () => {
     expect(pedidos.filter(r => r.includes('/horas'))).toEqual(['/tecnico/AAPL/horas?cada=1h&moneda=usd'])
     expect(velas()).toHaveLength(DIAS_HORAS.length * 7)
     // La vela en curso es la última y es la única más transparente.
-    const enCurso = velas().filter(g => g.getAttribute('data-en-curso') != null)
+    const enCurso = velas().filter(v => v.enCurso)
     expect(enCurso).toHaveLength(1)
-    expect(enCurso[0]).toBe(velas()[velas().length - 1])
-    expect(enCurso[0].getAttribute('opacity')).toBe('0.55')
+    expect(enCurso[0].cuerpo.x).toBe(velas()[velas().length - 1].cuerpo.x)
+    expect(enCurso[0].figura.getAttribute('opacity')).toBe('0.55')
+    expect(velas().filter(v => !v.enCurso).every(v => v.figura.getAttribute('opacity') == null)).toBe(true)
     // Mientras bajan las velas de 1H el gráfico se reemplaza por «cargando»:
     // el panel «Indicadores» (que no se guarda) vuelve cerrado y se reabre.
     await abrirIndicadores(montado.contenedor)
@@ -181,7 +184,7 @@ describe('velas de 1 hora y de 4 horas', () => {
     expect(velas()).toHaveLength(DIAS_HORAS.length * 7 + 1)
     // El último precio del costado es el de la vela nueva; la anterior ya no está en curso.
     expect(texto(montado.contenedor)).toContain('352,50')
-    expect(velas().filter(g => g.getAttribute('data-en-curso') != null)).toHaveLength(1)
+    expect(velas().filter(v => v.enCurso)).toHaveLength(1)
   })
 
   it('con la pestaña oculta no pide nada; al volver, sí', async () => {
@@ -450,7 +453,7 @@ describe('lo que encontró la auditoría', () => {
     respuestas['/tecnico/AAPL/horas?cada=1h&moneda=ars'] = { ...HORA(), moneda: 'ars', ticker: 'AAPL.BA', mercado: 'byma' }
     await abrir()
     await elegirIntervalo('1h')
-    const enCurso = () => uno(n => n.nodeName === 'G' && n.getAttribute?.('data-en-curso') === '')
+    const enCurso = () => velas().find(v => v.enCurso) || null
     await evento('mousedown', grafico(), { clientX: 10, clientY: 245 })
     await evento('mousemove', grafico(), { clientX: 160, clientY: 245 })
     await evento('mouseup', grafico(), { clientX: 160, clientY: 245 })
