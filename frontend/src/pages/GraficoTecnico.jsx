@@ -71,6 +71,7 @@ import {
   activoValido, avisoDelBuscador, filtrosDelBuscador, motivoDeLaFalla, opcionesDelBuscador, CAPA_DEL_GRAFICO, MARGEN_DE_LA_CAPA,
 } from '../utils/graficoTecnico'
 import { cuantosClientes } from '../utils/listaTecnica'
+import { claseDelFondo, useFondoDelGrafico } from '../utils/fondoDelGrafico'
 
 // Cuántos de los últimos que miraste van al lado del botón (el resto, en el buscador).
 const CHIPS = 3
@@ -140,10 +141,17 @@ export default function GraficoTecnico({ lista = null, pantallaEntera = false })
   // preguntarlo: al abrir el activo la página lo anota en la dirección
   // (?activo=) y eso cuenta como otro cambio.
   const llegada = useNavigationType()
+  // El color de fondo elegido para el gráfico: en el celular la sección entera
+  // va de ese color, de borde a borde (utils/fondoDelGrafico.js).
+  const fondo = useFondoDelGrafico()
   const [desdeAdentro] = useState(() => llegada === 'PUSH')
 
+  // En el celular, los botones del gráfico van en una barra que flota abajo,
+  // al alcance del pulgar (como TradingView; Nico, 10/12/2026: «armá lo de
+  // TV»). `--abajo-del-grafico` es lo que ocupa: el gráfico lo deja libre al
+  // medir hasta dónde llega (LecturaTecnica, `ajustar`). En la compu, 0.
   const entera = (hijos) => (pantallaEntera
-    ? <div className={CAPA_DEL_GRAFICO} data-seccion="grafico">{hijos}</div>
+    ? <div className={`${CAPA_DEL_GRAFICO} ${claseDelFondo(fondo)} ${LUGAR_DE_LA_BARRA_DE_ABAJO}`} data-seccion="grafico">{hijos}</div>
     : hijos)
   if (!activo) return entera(<Cargando />)
   const lado = <BotonDeLaLista abierta={vista.abierta} onAlternar={alternarLista} />
@@ -160,7 +168,7 @@ export default function GraficoTecnico({ lista = null, pantallaEntera = false })
             className="shrink-0 whitespace-nowrap text-[13px] font-medium text-data-violet hover:underline px-1">Ver análisis técnico →</Link>
           : null}
         fin={lado}
-        lugarDeBotones={setLugar} />
+        lugarDeBotones={setLugar} botonesAbajo={pantallaEntera} />
       </div>
       <div ref={filaDelGrafico} className="flex items-stretch gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -178,6 +186,17 @@ export default function GraficoTecnico({ lista = null, pantallaEntera = false })
 // antes si llegaste desde adentro de Rendi (`atras`); si entraste directo (un
 // favorito, la dirección escrita), al inicio — «atrás» te sacaría de Rendi.
 // Cambiar de activo adentro no suma pasos al «atrás» (useActivoDelGrafico).
+// La barra que flota abajo en el celular, con los botones del gráfico: cada
+// cuánto es una vela, el período y la moneda, línea o velas, compartir,
+// deshacer. Si no entran, se desliza de costado. Va debajo de «Tu lista» (que
+// en el celular es una hoja que sube desde abajo, z-60): abierta, la tapa. En
+// la compu (`sm:`) vuelve a ser el hueco de siempre, en la fila de arriba.
+// Su alto (44 de los botones + 8 de relleno + 2 de borde + 8 de margen = 62)
+// es el que deja libre el gráfico: LUGAR_DE_LA_BARRA_DE_ABAJO, un poco más.
+const BARRA_DE_ABAJO = 'max-sm:fixed max-sm:inset-x-2 max-sm:bottom-2 max-sm:z-[55] max-sm:flex max-sm:overflow-x-auto scrollbar-none ' +
+  'max-sm:rounded-xl max-sm:border max-sm:border-line-2 max-sm:bg-bg-raised/95 max-sm:p-1 max-sm:shadow-lg'
+const LUGAR_DE_LA_BARRA_DE_ABAJO = '[--abajo-del-grafico:64px] sm:[--abajo-del-grafico:0px]'
+
 function Volver({ atras = false }) {
   const navigate = useNavigate()
   const volver = () => (atras ? navigate(-1) : navigate('/'))
@@ -242,8 +261,10 @@ function Cargando() {
 // como TradingView, con `antes` y `fin` quietos en las puntas. `antes`: lo que
 // va al principio (en la sección «Gráfico», «Volver»). `arribaDeTodo`: la
 // sección «Gráfico» tapa la barra de arriba del celular, así que el buscador se
-// cuelga del borde de la pantalla y no de abajo de esa barra.
-export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie = PIE_DEL_GRAFICO, extra = null, fin = null, lista = null, lugarDeBotones = null, antes = null, arribaDeTodo = false }) {
+// cuelga del borde de la pantalla y no de abajo de esa barra. `botonesAbajo`:
+// en el celular, el hueco de los botones del gráfico no va en la fila sino en
+// una barra que flota abajo de todo (sección «Gráfico», como TradingView).
+export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie = PIE_DEL_GRAFICO, extra = null, fin = null, lista = null, lugarDeBotones = null, antes = null, arribaDeTodo = false, botonesAbajo = false }) {
   const [abierto, setAbierto] = useState(false)
   const caja = useRef(null)
   const boton = useRef(null)
@@ -292,7 +313,8 @@ export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie 
       {/* Con el alto de los botones desde el principio: llegan con el gráfico, y
           si el renglón crecía 2 px al llegar, la lista del costado (que se mide
           al abrir) quedaba 3 px más abajo que el gráfico. */}
-      {lugarDeBotones && <div ref={lugarDeBotones} className={`${primero} lg:ml-auto shrink-0 min-h-11 sm:min-h-[38px]`} data-lugar="botones-del-grafico" />}
+      {lugarDeBotones && <div ref={lugarDeBotones} className={`${primero} lg:ml-auto shrink-0 min-h-11 sm:min-h-[38px] ${botonesAbajo ? BARRA_DE_ABAJO : ''}`}
+        data-lugar="botones-del-grafico" data-abajo={botonesAbajo ? '' : undefined} />}
       </div>
       {fin}
       {abierto && (

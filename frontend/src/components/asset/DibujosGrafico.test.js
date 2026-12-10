@@ -1013,7 +1013,8 @@ describe('Fibonacci y Elliott a mano (Nico, 28/10: «poder calcularlo como ellos
     const tarjetas = todos(lista, n => n.nodeName === 'LI').map(n => n.getAttribute('data-fila'))
     expect(tarjetas).toEqual(['vol', 's200', 's50', 'bb', 'rsi', 'fuerza', 'eventos'])
     const enLaLista = todos(lista, n => n.nodeName === 'BUTTON').map(n => n.getAttribute('data-capa')).filter(Boolean)
-    expect(enLaLista.filter(c => !tarjetas.includes(c))).toEqual(['globo', 'fabrica'])
+    // Antes de todo, el lápiz que muestra las herramientas en el celular (10/12).
+    expect(enLaLista.filter(c => !tarjetas.includes(c))).toEqual(['herramientas', 'globo', 'fabrica'])
     const tipo = todos(montado.contenedor, n => n.getAttribute?.('aria-label') === 'Tipo de gráfico')[0]
     expect(todos(tipo, n => n.nodeName === 'BUTTON').map(n => n.getAttribute('data-capa'))).toEqual(['linea', 'velas'])
   })

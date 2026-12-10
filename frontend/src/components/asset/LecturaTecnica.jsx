@@ -55,7 +55,7 @@ import { Bell, ChevronDown, LineChart, Maximize2, Minimize2, Redo2, RotateCcw, T
 import { usePrivacy } from '../../contexts/PrivacyContext'
 import AssetMiniChart from '../home/AssetMiniChart'
 import ManijaDeAlto, { altoDelPanel, altosGuardados, guardarAltos, olvidarAltos } from './ManijaDeAlto'
-import BarraGrafico, { BarraFavoritas, CAPAS_DE_FABRICA, LeyendaIndicadores, capasGuardadas, guardarCapas, olvidarCapas, sonDeFabrica, TIPO_DE_FABRICA } from './BarraGrafico'
+import BarraGrafico, { BarraFavoritas, BotonLapiz, CAPAS_DE_FABRICA, LeyendaIndicadores, capasGuardadas, guardarCapas, olvidarCapas, sonDeFabrica, TIPO_DE_FABRICA } from './BarraGrafico'
 import { lecturasDeLaLista, diaDeLaLectura, verConPrevia } from '../../utils/lecturaDeLaLista'
 import MiniIndicador from './MiniIndicador'
 import CapaFibonacci, { COLOR_FIB, ID_FIB_AUTO, TarjetaFibonacci, preciosDeLaCapa, trazosDelFibonacci, ventanaDelTramo, ventanaDesde } from './CapaFibonacci'
@@ -79,6 +79,7 @@ import { MARGEN_ABAJO_PX, CAPA_DEL_GRAFICO, MARGEN_DE_LA_CAPA } from '../../util
 // Arrastrar una manija (la columna de precios, la fila de fechas, el gráfico)
 // no selecciona la página (Nico, 10/12, en Safari).
 import { cortarSeleccion, esEditable } from '../../utils/sinSeleccion'
+import { claseDelFondo, elegirFondo, useFondoDelGrafico } from '../../utils/fondoDelGrafico'
 import {
   DIBUJOS_MAXIMOS, copiaLocal, etiquetasDe, diaDelPunto, dibujoCorrido, dibujoTocado, dibujosDelServidor, dibujosGuardados, guardarDibujos, idNuevo,
   marcarSubidos, PINCEL_MAXIMO, COLORES_DIBUJO, colorDeLosNuevos, recordarColor, precioRedondo, puntasDe, puntoDelDia, subirDibujos,
@@ -653,6 +654,11 @@ export default function LecturaTecnica({
   // Esc primero cancela lo que se esté dibujando; recién el siguiente achica.
   const [grande, setGrande] = useState(false)
   const [conAyuda] = useState(verAyudaDeUso)
+  // En el celular, las herramientas de dibujo escondidas detrás del lápiz
+  // (BotonLapiz): cerradas de entrada, como TradingView; abrirlas no se guarda.
+  const [conHerramientas, setConHerramientas] = useState(false)
+  // El color de fondo elegido (Nico, 10/12/2026): el mismo en todos los gráficos.
+  const fondo = useFondoDelGrafico()
   // En pantalla completa el gráfico ocupa todo el alto que queda (Nico, 08/12:
   // «que la pantalla completa muestre únicamente el gráfico… en TradingView se
   // ve mucho más amplio»): lo mide Marco y llega acá en px. Al achicar, se olvida.
@@ -1369,9 +1375,11 @@ export default function LecturaTecnica({
         </div>
       )}
 
-      {/* La barra de herramientas parada al costado, también en el celular. */}
-      <div className="flex gap-1.5 sm:gap-3">
-        <BarraGrafico onAviso={setAviso} grupos={botones.barra} />
+      {/* La barra de herramientas parada al costado; en el celular, escondida
+          detrás del lápiz y flotando sobre el gráfico (BarraGrafico): ahí la
+          columna no ocupa lugar, y tampoco el hueco entre ella y el gráfico. */}
+      <div className="flex sm:gap-3">
+        <BarraGrafico onAviso={setAviso} grupos={botones.barra} abierta={conHerramientas} />
         <div className="min-w-0 flex-1">
           {aviso && (
             <div role="status" className="mb-2 flex items-start justify-between gap-2 rounded-lg border border-line-2 bg-bg-2/60 px-3 py-2 text-[12.5px] text-ink-1 leading-relaxed">
@@ -1515,6 +1523,9 @@ export default function LecturaTecnica({
           ) : (
           <Grafico leyenda={
             <LeyendaIndicadores items={botones.indicadores} onAviso={setAviso} deFabrica={deFabrica} onFabrica={volverDeFabrica}
+              fondo={fondo} onFondo={elegirFondo}
+              antes={<BotonLapiz abierta={conHerramientas} onClick={() => setConHerramientas(a => !a)}
+                prendida={botones.barra.some(g => g.some(b => b.herramienta && b.activo))} />}
               lecturas={lecturas} dia={diaDeLaLectura(actual.lectura)} previa={previa} onPrevia={setPrevia}
               mini={(i) => <MiniIndicador id={i.id} puntos={serie} promedio={promedio} colores={COLORES_MINI} icono={i.icono} />} />
           } flotante={verFavoritas && botones.favoritas.length ? <BarraFavoritas items={botones.favoritas} onAviso={setAviso} /> : null}
@@ -1544,7 +1555,11 @@ export default function LecturaTecnica({
                       {sinLugarEnHoras > 0 && `${sinLugarEnHoras === 1 ? 'Uno de tus dibujos arranca' : `${sinLugarEnHoras} de tus dibujos arrancan`} antes de las velas de ${INTERVALOS_POR_HORA[cadaHoras].nombre} que hay: ${sinLugarEnHoras === 1 ? 'se ve' : 'se ven'} en diarias. `}
                     </>
                   )}
-                  {tipo === 'velas' && !semanales && !horas && diarios.length > 300 && 'Cada vela es un día: acercá o pasá a velas semanales. '}
+                  {/* Ayuda de uso: sólo en las primeras visitas, como «Pellizcá…»
+                      (TradingView no tiene renglón de ayuda; Nico, 10/12/2026,
+                      «armá lo de TV»). Lo que es dato —de qué es cada vela en
+                      horas o semanas, la vela de hoy— sigue siempre. */}
+                  {conAyuda && tipo === 'velas' && !semanales && !horas && diarios.length > 300 && 'Cada vela es un día: acercá o pasá a velas semanales. '}
                   {conHoy && <span data-hoy="">{textoVelaDeHoy(conHoy, semanales)} </span>}
                   {conAyuda && <span className="sm:hidden">{`Pellizcá para acercar o alejar, deslizá para moverte, mantené apretado para ver cada ${horas ? 'vela' : 'día'} y tocá un dibujo para elegirlo.`}</span>}
                   {conAyuda && <span className="hidden sm:inline">Ruedita: acercar o alejar. Arrastrar: moverte. Doble click en los precios o las fechas: vuelve a automático.</span>}
@@ -1725,6 +1740,10 @@ function periodoDeMovimiento(m) {
 }
 
 function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReciente = null, conPesos = true, conTuyo = false, tipo, setTipo, intervalo, setIntervalo, grande = false, setGrande, titulo, compartir = null, antesDeCompartir = null, archivo, analisis = null, onAlto = null, hastaAbajo = false, botonesEn = null, deshacer = null, entera = false, children }) {
+  // El color de fondo de la caja y de la pantalla completa: el elegido en
+  // «Indicadores» → «Fondo» (utils/fondoDelGrafico.js; lo lee cada uno, y
+  // cambian juntos al elegir otro).
+  const fondo = useFondoDelGrafico()
   // En la ficha, ya ampliado (Nico, 24/10: «que sea automáticamente ampliado»).
   // Con «Pantalla completa», la MISMA sección fija sobre toda la página (no es
   // otra vista: mismos datos, mismos botones; R6). Arriba a la derecha, en UN
@@ -1779,7 +1798,11 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
       // En la sección «Gráfico» la caja va en una capa fija sobre la página:
       // lo que la página de atrás esté bajada no la mueve y no se suma.
       const abajoEnLaPagina = fin.getBoundingClientRect().bottom + (entera ? 0 : (window.scrollY || 0))
-      sobra = window.innerHeight - MARGEN_ABAJO_PX - abajoEnLaPagina
+      // En la sección «Gráfico» del celular, abajo flota la barra con los
+      // botones del gráfico (pages/GraficoTecnico.jsx, BARRA_DE_ABAJO): su
+      // lugar lo dice la sección en `--abajo-del-grafico` (0 en la compu).
+      const barra = entera ? (parseFloat(getComputedStyle(fin)?.getPropertyValue?.('--abajo-del-grafico')) || 0) : 0
+      sobra = window.innerHeight - MARGEN_ABAJO_PX - barra - abajoEnLaPagina
     }
     const nuevo = altoQueEntra(area.getBoundingClientRect().height, sobra)
     if (nuevo != null) onAlto(nuevo)
@@ -1857,7 +1880,7 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
   )
   return (
     <section ref={seccion} aria-label="Análisis técnico" role={grande ? 'dialog' : undefined} aria-modal={grande || undefined}
-      className={grande ? CAPA_DEL_GRAFICO : entera ? '' : 'mb-5'}>
+      className={grande ? `${CAPA_DEL_GRAFICO} ${claseDelFondo(fondo)}` : entera ? '' : 'mb-5'}>
       {/* Los botones van en su renglón, arriba del gráfico; en la pestaña
           «Gráfico» de la compu, en el renglón del activo de la página
           (`botonesEn`; Nico, 08/12, mejora 2 del lienzo): un renglón menos
@@ -1876,7 +1899,8 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
       {/* Con menos margen en pantalla completa y en la sección «Gráfico»: todo
           para el gráfico. En el celular, sin recuadro: de borde a borde
           (CAPA_DEL_GRAFICO). */}
-      <div ref={caja} data-caja-grafico="" className={`bg-bg-1 ${grande || entera ? 'sm:border sm:border-line/60 sm:rounded-xl sm:p-3' : 'border border-line/60 rounded-xl p-3 sm:p-4'}`}>
+      {/* El fondo, el elegido en «Indicadores» → «Fondo» (utils/fondoDelGrafico.js). */}
+      <div ref={caja} data-caja-grafico="" data-fondo={fondo} className={`bg-grafico-fondo ${claseDelFondo(fondo)} ${grande || entera ? 'sm:border sm:border-line/60 sm:rounded-xl sm:p-3' : 'border border-line/60 rounded-xl p-3 sm:p-4'}`}>
         {/* El gráfico y sus paneles: hasta acá llega lo que se estira con `hastaAbajo`. */}
         <div ref={elGrafico} data-grafico-y-paneles="">{children}</div>
         {grande && analisis && (
@@ -1917,7 +1941,10 @@ function Desplegable({ capa, etiqueta, titulo, boton, ancho = 'w-44', contenido,
     return () => { window.removeEventListener('scroll', cerrar, true); window.removeEventListener('resize', cerrar) }
   }, [abierto])
   // Ya dibujado, se mide: si a la izquierda se saldría de la pantalla, se corre
-  // lo justo; si abajo no entra, sube lo que haga falta. No mira el ancho de la
+  // lo justo; si abajo no entra, se abre ARRIBA del botón (en la sección
+  // «Gráfico» del celular los botones van en la barra de abajo: subirlo «lo que
+  // haga falta» lo dejaba tapando el botón). Si tampoco entra arriba, pegado al
+  // borde de arriba (y se desliza adentro: `max-h`). No mira el ancho de la
   // ventana (eso decide cosas por tamaño de pantalla, y tiene un solo dueño:
   // design-contract.test.js, «el breakpoint sigue teniendo un solo dueño»).
   useLayoutEffect(() => {
@@ -1926,16 +1953,16 @@ function Desplegable({ capa, etiqueta, titulo, boton, ancho = 'w-44', contenido,
     const vh = window.innerHeight || 0
     const arreglo = { medido: true }
     if (r.width > 0 && r.left < 8) arreglo.left = lugar.left + (8 - r.left)
-    if (r.height > 0 && vh > 0 && r.bottom > vh - 8) arreglo.top = Math.max(8, vh - r.height - 8)
+    if (r.height > 0 && vh > 0 && r.bottom > vh - 8) arreglo.top = Math.max(8, lugar.arriba - 4 - r.height)
     setLugar(l => (l ? { ...l, ...arreglo } : l))
   }, [lugar])
   const alternar = (el) => {
     if (lugar) { setLugar(null); return }
-    const r = el?.getBoundingClientRect?.() || { right: 0, bottom: 0 }
+    const r = el?.getBoundingClientRect?.() || { right: 0, bottom: 0, top: 0 }
     // Pegado a la derecha del botón (su borde derecho en `left`, y el menú
     // corrido su propio ancho hacia la izquierda: `-translate-x-full`): suele
     // ser el último del renglón y, a la derecha, en el celular se saldría.
-    setLugar({ top: r.bottom + 4, left: r.right })
+    setLugar({ top: r.bottom + 4, left: r.right, arriba: r.top })
   }
   return (
     <div ref={caja} className={`relative shrink-0 ${className}`}>
@@ -3321,10 +3348,18 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
                 <stop offset="100%" style={{ stopColor: COLOR.precio, stopOpacity: 0 }} />
               </linearGradient>
             </defs>
-            {/* La grilla: lisa y suave, sólo a la altura de los precios del
-                costado (como TradingView; antes, punteada y más marcada). */}
+            {/* La grilla: lisa y suave, a la altura de los precios del costado
+                (como TradingView; antes, punteada y más marcada) y, desde el
+                10/12/2026, también parada en cada fecha de abajo: juntas forman
+                los cuadros del fondo de TradingView (Nico, «estos rectángulos
+                que tiene TV de fondo»). La imagen de Compartir pinta la misma
+                (utils/shareCard.js). */}
             {ticks.map((t, k) => (
-              <line key={k} x1="0" x2={W} y1={escalaY(t)} y2={escalaY(t)} stroke={v('chart-grid')} strokeWidth="1"
+              <line key={k} data-grilla="precio" x1="0" x2={W} y1={escalaY(t)} y2={escalaY(t)} stroke={v('chart-grid')} strokeWidth="1"
+                strokeOpacity="0.55" vectorEffect="non-scaling-stroke" />
+            ))}
+            {meses.map(m => (
+              <line key={`f${m.i}`} data-grilla="fecha" x1={(pctX(m.i) / 100) * W} x2={(pctX(m.i) / 100) * W} y1="0" y2={H} stroke={v('chart-grid')} strokeWidth="1"
                 strokeOpacity="0.55" vectorEffect="non-scaling-stroke" />
             ))}
             {!conVelas && <path d={area} fill={`url(#area-${gid})`} />}
@@ -3414,7 +3449,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             return (
               <span key={lado} data-extremo={lado} aria-hidden="true"
                 className={`pointer-events-none absolute flex items-center gap-1 -translate-y-1/2 text-[11px] leading-none tabular text-ink-1 whitespace-nowrap ${haciaIzquierda ? '-translate-x-full flex-row-reverse pr-0.5' : 'pl-0.5'}`}
-                style={{ left: `${left}%`, top: `${top}%`, textShadow: `0 0 3px ${v('bg-1')}, 0 0 3px ${v('bg-1')}` }}>
+                style={{ left: `${left}%`, top: `${top}%`, textShadow: `0 0 3px ${v('grafico-fondo')}, 0 0 3px ${v('grafico-fondo')}` }}>
                 <span className="w-2.5 h-px bg-ink-2" />
                 {sinMoneda(e.precio)}
               </span>
@@ -3872,7 +3907,7 @@ export function FilaDeLaVela({ p, antes, conVelas, moneda, ver = {}, mirando = f
     && entra(anchoDeLaFila(lineas.map(l => `${l.k} ${l.v}`), SEPARACION_LINEAS) + RAYITA * lineas.filter(l => l.color).length)))
   return (
     <div data-fila-vela="" className="text-[11.5px] leading-5 tabular"
-      style={{ textShadow: `0 0 3px ${v('bg-1')}, 0 0 3px ${v('bg-1')}` }}>
+      style={{ textShadow: `0 0 3px ${v('grafico-fondo')}, 0 0 3px ${v('grafico-fondo')}` }}>
       <div className="flex flex-wrap items-baseline gap-x-2">
         {conVelas && entera && <>{dato('Ap.', vela.o)}{dato('Máx.', vela.h)}{dato('Mín.', vela.l)}</>}
         {dato(rotulo, vela.c)}

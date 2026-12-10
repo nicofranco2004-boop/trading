@@ -273,6 +273,24 @@ describe('pintarGrafico: lo que se ve en la imagen', () => {
     expect(t.some(x => /^(ene|feb|mar)$/.test(x))).toBe(true)   // las fechas de abajo
   })
 
+  // La cuadrícula, como en la pantalla (Nico, 10/12/2026, «los rectángulos que
+  // tiene TV de fondo»): además de las líneas de los precios, una parada en
+  // cada fecha de abajo, de arriba a abajo del gráfico de precio.
+  it('la cuadrícula: una línea vertical en cada fecha de abajo', async () => {
+    const { textos, rayas } = await pintar(specDelGrafico(base({ fechaDatos: dia(59) })))
+    const fechas = textos.filter(x => /^(ene|feb|mar)$/.test(x.t))
+    expect(fechas.length).toBeGreaterThan(1)
+    const verticales = []
+    for (let k = 0; k + 1 < rayas.length; k++) {
+      const [a, b] = [rayas[k], rayas[k + 1]]
+      if (Math.abs(a[0] - b[0]) < 0.01 && Math.abs(b[1] - a[1]) > 200) verticales.push(a[0])
+    }
+    for (const f of fechas) {
+      const centro = (f.x0 + f.x1) / 2
+      expect(verticales.some(x => Math.abs(x - centro) < 1), f.t).toBe(true)
+    }
+  })
+
   it('nada se sale de la imagen, ni con todo prendido y 60 dibujos en un celular angosto de precios largos', async () => {
     const muchos = Array.from({ length: 60 }, (_, k) => ({ id: `h${k}`, tipo: 'horizontal', precio: 1_000_000 + k * 9000, color: 'ambar' }))
     const spec = specDelGrafico(base({

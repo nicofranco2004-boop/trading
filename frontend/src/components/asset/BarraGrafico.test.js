@@ -333,24 +333,95 @@ describe('la barra de herramientas del gráfico', () => {
   })
 })
 
-// La barra parada al costado TAMBIÉN en el celular (Nico, 09/12/2026, «poné las
-// herramientas al costado», como TradingView): antes era una fila arriba del
-// gráfico que le comía ~50 px de alto.
-describe('la barra de herramientas, parada al costado en la compu y en el celular', () => {
+// El color de fondo, al pie del panel «Indicadores» (Nico, 10/12/2026: «opciones
+// de color de fondo que no sea 100 % negro»). Cambia la caja del gráfico y
+// queda guardado para la próxima vez.
+describe('el color de fondo del gráfico', () => {
+  const caja = () => nodos(n => attr(n, 'data-caja-grafico') != null)[0]
+  const circulito = (id) => nodos(n => n.nodeName === 'BUTTON' && attr(n, 'data-fondo') === id)[0]
+  const clasesDeLaCaja = () => attr(caja(), 'class').split(/\s+/)
+
+  it('de fábrica, «Como Rendi»; elegir «Azul noche» cambia la caja y queda guardado al volver', async () => {
+    await dibujar()
+    expect(attr(caja(), 'data-fondo')).toBe('rendi')
+    expect(clasesDeLaCaja()).toEqual(expect.arrayContaining(['bg-grafico-fondo', 'fondo-grafico-rendi']))
+    expect(attr(circulito('rendi'), 'aria-checked')).toBe('true')
+    // Cada circulito se pinta con su propio color (su clase), no con el elegido.
+    expect(attr(circulito('violeta'), 'class')).toContain('fondo-grafico-violeta bg-grafico-fondo')
+
+    await clic(montado.contenedor, circulito('azul'))
+    expect(attr(caja(), 'data-fondo')).toBe('azul')
+    expect(clasesDeLaCaja()).toContain('fondo-grafico-azul')
+    expect(clasesDeLaCaja()).not.toContain('fondo-grafico-rendi')
+    expect(attr(circulito('azul'), 'aria-checked')).toBe('true')
+    expect(attr(circulito('rendi'), 'aria-checked')).toBe('false')
+    expect(localStorage.getItem('rendi_grafico_fondo')).toBe('azul')
+
+    await montado.desmontar()
+    await dibujar()
+    expect(attr(caja(), 'data-fondo')).toBe('azul')
+  })
+
+  it('«Volver a lo de fábrica» no toca el fondo: es un gusto, como el tema claro u oscuro', async () => {
+    deFabrica()
+    localStorage.setItem('rendi_grafico_fondo', 'grafito')
+    await dibujar()
+    await clic(montado.contenedor, circulito('grafito'))     // ya elegido: sigue
+    await tocar('s200')                                       // algo distinto de fábrica
+    await clic(montado.contenedor, boton('fabrica'))
+    expect(attr(caja(), 'data-fondo')).toBe('grafito')
+  })
+})
+
+// La barra parada al costado (Nico, 09/12/2026, «poné las herramientas al
+// costado»: antes era una fila arriba del gráfico que le comía ~50 px de alto).
+// En el celular, desde el 10/12 («armá lo de TV»), escondida detrás de un lápiz
+// y flotando sobre el gráfico cuando se abre: como columna fija le quitaba 44 px
+// de ancho al gráfico. En la compu, siempre a la vista, como antes.
+describe('la barra de herramientas: al costado en la compu, detrás del lápiz en el celular', () => {
+  const barraDeHerramientas = () => nodos(n => attr(n, 'role') === 'toolbar' && attr(n, 'aria-label') === 'Herramientas del gráfico')[0]
+  const clasesDe = (n) => attr(n, 'class').split(/\s+/)
+
   it('va en columna sin depender del ancho, con botones de 44 px en el celular y 36 en la compu', async () => {
     await dibujar()
-    const barra = nodos(n => attr(n, 'role') === 'toolbar' && attr(n, 'aria-label') === 'Herramientas del gráfico')[0]
-    const clases = attr(barra, 'class').split(' ')
+    const barra = barraDeHerramientas()
+    const clases = clasesDe(barra)
     expect(clases).toContain('flex-col')
     expect(clases).toContain('absolute')
     expect(clases).toContain('overflow-y-auto')
     // Nada que la vuelva fila en algún ancho.
     expect(clases.some(c => /^(sm|md|lg):flex-col$/.test(c) || c === 'overflow-x-auto')).toBe(false)
-    expect(attr(barra.parentNode, 'class').split(' ')).toEqual(expect.arrayContaining(['w-11', 'sm:w-9']))
+    // En el celular la columna no ocupa lugar (flota); en la compu, 36 px.
+    expect(clasesDe(barra.parentNode)).toEqual(expect.arrayContaining(['w-0', 'sm:w-9']))
     // Al lado del gráfico, no arriba: su fila no cambia de dirección en el celular.
-    expect(attr(barra.parentNode.parentNode, 'class').split(' ')).not.toContain('flex-col')
+    expect(clasesDe(barra.parentNode.parentNode)).not.toContain('flex-col')
     const unBoton = nodos(n => n.nodeName === 'BUTTON' && barra.childNodes.some(g => g.childNodes?.includes(n)))[0]
     expect(attr(unBoton, 'class')).toContain('h-11 w-11 sm:h-9 sm:w-9')
+  })
+
+  it('en el celular arranca escondida; el lápiz la muestra y la esconde; en la compu, siempre a la vista', async () => {
+    await dibujar()
+    const lapiz = () => boton('herramientas')
+    // Escondida en el celular (`hidden`), a la vista desde `sm:`.
+    expect(clasesDe(barraDeHerramientas())).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
+    expect(attr(lapiz(), 'aria-expanded')).toBe('false')
+    // El lápiz es sólo del celular.
+    expect(clasesDe(lapiz())).toContain('sm:hidden')
+    await clic(montado.contenedor, lapiz())
+    expect(clasesDe(barraDeHerramientas())).toContain('flex')
+    expect(clasesDe(barraDeHerramientas())).not.toContain('hidden')
+    expect(attr(lapiz(), 'aria-expanded')).toBe('true')
+    await clic(montado.contenedor, lapiz())
+    expect(clasesDe(barraDeHerramientas())).toContain('hidden')
+  })
+
+  it('con una herramienta en uso, el lápiz se pinta aunque la barra esté escondida', async () => {
+    await dibujar()
+    const azul = () => clasesDe(boton('herramientas')).includes('text-rendi-accent')
+    expect(azul()).toBe(false)
+    await clic(montado.contenedor, boton('medir'))
+    expect(attr(boton('herramientas'), 'aria-expanded')).toBe('false')
+    expect(azul()).toBe(true)
   })
 
   it('el menú de un grupo se abre al costado del botón, sin salirse de un celular angosto', async () => {

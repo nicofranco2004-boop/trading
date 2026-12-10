@@ -740,6 +740,41 @@ describe('la sección «Gráfico»: el mismo gráfico, en pantalla completa de e
     expect(document.body.style.overflow || '').toBe('')
   })
 
+  // Como TradingView en el celular (Nico, 10/12/2026, «armá lo de TV»): los
+  // botones del gráfico (intervalo, moneda y período, deshacer, compartir) en
+  // una barra que flota abajo, al alcance del pulgar. En la compu, en el
+  // renglón del activo, como siempre. Lo decide el tamaño de la pantalla con
+  // las clases (`max-sm:` / `sm:`), no el código (R6 del contrato visual).
+  it('en el celular, los botones del gráfico flotan abajo; la capa le dice al gráfico cuánto lugar dejarles', async () => {
+    pantalla(false)
+    montado = await abrirSeccion(['/grafico'])
+    const lugar = hueco(montado.contenedor)
+    expect(lugar.atributos['data-abajo']).toBe('')
+    const clases = lugar.atributos.class.split(/\s+/)
+    expect(clases).toEqual(expect.arrayContaining(['max-sm:fixed', 'max-sm:inset-x-2', 'max-sm:bottom-2', 'max-sm:overflow-x-auto']))
+    // En la compu, nada de eso: ninguna clase de la barra sin su `max-sm:`.
+    expect(clases).not.toContain('fixed')
+    expect(clases).not.toContain('bottom-2')
+    const c = capa(montado.contenedor).atributos.class.split(/\s+/)
+    expect(c).toEqual(expect.arrayContaining(['[--abajo-del-grafico:64px]', 'sm:[--abajo-del-grafico:0px]']))
+    await montado.desmontar()
+    // La pestaña de Análisis técnico no es la sección: sus botones, arriba.
+    montado = await abrir('/analisis-tecnico?tab=grafico')
+    expect(hueco(montado.contenedor).atributos['data-abajo']).toBeUndefined()
+  })
+
+  it('la capa va del color de fondo elegido para el gráfico (el guardado; sin elegir, «Como Rendi»)', async () => {
+    pantalla(false)
+    montado = await abrirSeccion(['/grafico'])
+    expect(capa(montado.contenedor).atributos.class.split(/\s+/)).toEqual(expect.arrayContaining(['bg-grafico-fondo', 'fondo-grafico-rendi']))
+    await montado.desmontar()
+    localStorage.setItem('rendi_grafico_fondo', 'violeta')
+    montado = await abrirSeccion(['/grafico'])
+    const c = capa(montado.contenedor).atributos.class.split(/\s+/)
+    expect(c).toContain('fondo-grafico-violeta')
+    expect(c).not.toContain('fondo-grafico-rendi')
+  })
+
   it('la pestaña «Gráfico» de Análisis técnico NO es pantalla entera: sigue con el menú y el análisis abajo', async () => {
     pantalla(true)
     montado = await abrir('/analisis-tecnico?tab=grafico')

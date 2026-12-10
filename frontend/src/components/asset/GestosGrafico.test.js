@@ -247,6 +247,28 @@ describe('el dedo sobre el gráfico', () => {
   })
 })
 
+describe('la cuadrícula del fondo (Nico, 10/12: «los rectángulos que tiene TV de fondo»)', () => {
+  it('una línea parada en cada fecha de abajo, justo donde está la fecha, y siguen al mover el gráfico', async () => {
+    await dibujar({ pantallaEntera: true })
+    const comparar = () => {
+      const svg = buscar(n => String(n.nodeName).toLowerCase() === 'svg' && (n.childNodes || []).some(c => c.getAttribute?.('data-grilla') === 'precio'))
+      const ancho = Number(String(svg.getAttribute('viewBox')).split(' ')[2])
+      const lineas = svg.childNodes.filter(c => c.getAttribute?.('data-grilla') === 'fecha')
+        .map(c => `${Math.round((Number(c.getAttribute('x1')) / ancho) * 1000) / 10}`)
+      const rotulos = fechas().childNodes.filter(n => n.nodeName === 'SPAN' && n.getAttribute('data-mira') == null)
+        .map(n => `${Math.round(parseFloat(n.style.left) * 10) / 10}`)
+      expect(rotulos.length).toBeGreaterThan(2)
+      expect(lineas).toEqual(rotulos)
+      // Y las de los precios siguen estando.
+      expect(svg.childNodes.filter(c => c.getAttribute?.('data-grilla') === 'precio').length).toBeGreaterThan(2)
+    }
+    comparar()
+    await pasarATodo(montado.contenedor)
+    for (let i = 0; i < 2; i++) await montado.redibujar(el())
+    comparar()
+  })
+})
+
 describe('arrastrar no selecciona la página (Nico, 10/12, en Safari: «se me selecciona todo»)', () => {
   const pagina = () => document.documentElement.style
   const columna = () => buscar(n => n.getAttribute?.('data-columna-precios') != null)

@@ -126,6 +126,7 @@ export const CATALOGO = Object.freeze({
   graficoAyudaDeUso: e({ clave: 'rendi_grafico_ayuda', donde: LOCAL, tipo: PREFERENCIA,
     porque: 'en cuántas visitas ya se vio la ayuda de cómo se usa el gráfico («Pellizcá…», «Ruedita…»): se muestra en las 3 primeras' }),
   graficoFavoritas: e({ clave: 'rendi_grafico_favoritas', donde: LOCAL, tipo: PREFERENCIA, porque: 'tus herramientas de dibujo preferidas (la estrellita), para la barrita flotante del gráfico' }),
+  graficoFondo: e({ clave: 'rendi_grafico_fondo', donde: LOCAL, tipo: PREFERENCIA, porque: 'el color de fondo elegido para el gráfico (Como Rendi, Azul noche, Grafito, Violeta): cómo se ve, no qué tiene' }),
   temaDeLaFicha: e({ clave: 'rendi_ficha_tema_tecnico', donde: LOCAL, tipo: PREFERENCIA, porque: 'la pestaña elegida de las tarjetas de la ficha' }),
   vistaDeLaLista: e({ prefijo: 'rendi_lista_vista:', donde: LOCAL, tipo: PREFERENCIA,
     restos: /^[^:]+:(propia|cliente:\d+)$/,   // la persona y la cuenta (buscadorRapido.claveDeActivos)

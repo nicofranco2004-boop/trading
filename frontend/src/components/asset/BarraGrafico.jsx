@@ -48,9 +48,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import useCerrarAlTocarAfuera from '../../hooks/useCerrarAlTocarAfuera'
-import { Check, ChevronDown, Eye, EyeOff, RotateCcw, Star, Trash2, X } from 'lucide-react'
+import { Check, ChevronDown, Eye, EyeOff, Pencil, RotateCcw, Star, Trash2, X } from 'lucide-react'
 import { borrar as borrarDelAlmacen, guardar as guardarEnAlmacen, leer as leerDelAlmacen } from '../../utils/almacen'
 import { CATALOGO } from '../../utils/catalogoDelAlmacen'
+import { FONDOS } from '../../utils/fondoDelGrafico'
 import { CON_VISTA_PREVIA } from '../../utils/lecturaDeLaLista'
 // Los colores de la lectura de hoy: los de la franja «La lectura de hoy», no otros.
 import { TEXTO_TONO, ETIQUETA_TONO } from './LecturaDeHoy'
@@ -134,19 +135,23 @@ export const sonDeFabrica = (capas) => Object.keys(CAPAS_DE_FABRICA).every(k => 
  * `onAviso(texto)`: al tocar algo sin datos, la explicación (en el celular no
  * hay globo al pasar el mouse); null al tocar cualquier otra cosa.
  */
-export default function BarraGrafico({ grupos, onAviso }) {
+export default function BarraGrafico({ grupos, onAviso, abierta = false }) {
   // La barra va parada al costado y toma el alto del gráfico SIN decidirlo (por
   // eso va `absolute` adentro de su columna): con los 17 botones es más alta que
   // el gráfico, y si lo decidiera, el gráfico estirado hasta el borde de la
   // ventana (LecturaTecnica `hastaAbajo`) se medía con la barra y quedaba en su
-  // mínimo (medido 08/12). Si no entra, se desliza (como TradingView). También
-  // en el celular (Nico, 09/12/2026, «poné las herramientas al costado», como
-  // TradingView): antes era una fila arriba del gráfico que le comía ~50 px de
-  // alto. Ahí los botones miden 44 (lo que pide un dedo) y en la compu 36.
+  // mínimo (medido 08/12). Si no entra, se desliza (como TradingView).
+  // En el celular (Nico, 10/12/2026, «armá lo de TV»): escondida detrás del
+  // lápiz que va al lado de «Indicadores» (`BotonLapiz`; `abierta`), y abierta
+  // FLOTA sobre el borde izquierdo del gráfico, sin quitarle ancho: la columna
+  // no ocupa lugar (`w-0`). Antes (09/12, «poné las herramientas al costado»)
+  // era una columna fija de 44 px. Los botones miden 44 (lo que pide un dedo)
+  // y en la compu 36; en la compu va siempre a la vista, como antes.
   return (
-    <div className="relative w-11 shrink-0 sm:w-9">
-      <div role="toolbar" aria-label="Herramientas del gráfico" data-tour="grafico-herramientas"
-        className="absolute inset-y-0 left-0 flex w-11 flex-col gap-1 overflow-x-hidden overflow-y-auto scrollbar-none sm:w-9">
+    <div className="relative w-0 shrink-0 sm:w-9">
+      <div role="toolbar" aria-label="Herramientas del gráfico" data-tour="grafico-herramientas" data-abierta={abierta ? '' : undefined}
+        className={`absolute left-0 top-10 z-30 max-h-[calc(100%_-_3rem)] w-12 flex-col gap-1 overflow-x-hidden overflow-y-auto scrollbar-none rounded-r-lg border border-l-0 border-line-2 bg-bg-raised/95 p-0.5 shadow-lg ${
+          abierta ? 'flex' : 'hidden'} sm:inset-y-0 sm:z-auto sm:flex sm:max-h-none sm:w-9 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none`}>
         {grupos.filter(g => g.length).map((g, k) => (
           <div key={k} className={`flex flex-col gap-1 shrink-0 ${k > 0 ? 'border-t border-line/70 pt-1' : ''}`}>
             {g.map(b => (b.menu ? <BotonConMenu key={b.id} b={b} onAviso={onAviso} /> : <Boton key={b.id} b={b} onAviso={onAviso} />))}
@@ -154,6 +159,25 @@ export default function BarraGrafico({ grupos, onAviso }) {
         ))}
       </div>
     </div>
+  )
+}
+
+/**
+ * El lápiz del celular: muestra o esconde las herramientas de dibujo (como
+ * TradingView; Nico, 10/12/2026). Va al lado de «Indicadores», arriba a la
+ * izquierda del gráfico. En la compu no está: ahí la barra va siempre a la
+ * vista. `prendida`: hay una herramienta en uso (dibujando o midiendo); el
+ * lápiz se pinta de azul aunque la barra esté escondida, para que se sepa
+ * por qué el dedo dibuja en vez de mover el gráfico.
+ */
+export function BotonLapiz({ abierta, prendida = false, onClick }) {
+  return (
+    <button type="button" data-capa="herramientas" onClick={onClick} aria-expanded={abierta}
+      aria-label={abierta ? 'Esconder las herramientas de dibujo' : 'Mostrar las herramientas de dibujo'}
+      className={`pointer-events-auto sm:hidden shrink-0 inline-flex items-center justify-center w-9 min-h-8 rounded border transition-colors ${
+        abierta || prendida ? 'border-rendi-accent/60 bg-rendi-accent/15 text-rendi-accent' : 'border-line/60 bg-bg-1/85 text-ink-1 hover:text-ink-0'}`}>
+      <Pencil size={15} aria-hidden="true" />
+    </button>
   )
 }
 
@@ -399,6 +423,11 @@ export function medidaDelPanel(ancho, alto) {
  * (auditoría D, 29/10): mientras dure la herramienta se pliega solo y al
  * terminar vuelve como estaba; con el botón se puede abrir igual.
  * `dia`: «07/12», el cierre de la lectura, en el título del panel.
+ * `antes`: lo que va antes del botón (el lápiz de las herramientas en el celular).
+ * `fondo` / `onFondo`: el color de fondo del gráfico y cómo elegir otro
+ *   (utils/fondoDelGrafico.js). Va al pie, con los ajustes: un circulito de
+ *   cada color, pintado con el color de verdad (en claro o en oscuro, según el
+ *   tema). Elegirlo cambia todos los gráficos y queda guardado.
  * `junto`: lo que va al lado del botón, en el mismo renglón (desde el 09/12, la
  * fila de precios de la vela, LecturaTecnica `FilaDeLaVela`, como TradingView).
  * No toma clicks: el gráfico de abajo los sigue recibiendo.
@@ -410,7 +439,7 @@ export function medidaDelPanel(ancho, alto) {
  * el navegador). Y si no entra de alto, se desplaza adentro del gráfico en vez
  * de tapar la página.
  */
-export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, plegada = false, lecturas = {}, dia = '', previa = null, onPrevia = null, mini = null, anchoDisponible = null, altoDisponible = null, junto = null }) {
+export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, plegada = false, lecturas = {}, dia = '', previa = null, onPrevia = null, mini = null, anchoDisponible = null, altoDisponible = null, junto = null, antes = null, fondo = null, onFondo = null }) {
   const [elegida, setElegida] = useState(false)
   const [abiertaIgual, setAbiertaIgual] = useState(false)
   useEffect(() => { setAbiertaIgual(false) }, [plegada])
@@ -446,6 +475,8 @@ export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, plega
     // toma sólo lo que se ve (el botón y el panel), nunca la caja que los envuelve.
     <div ref={grupo} className="w-max max-w-[calc(100%-8px)] text-[11.5px] pointer-events-none" role="group" aria-label="Indicadores">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        {/* `antes`: el lápiz de las herramientas, en el celular (BotonLapiz). */}
+        {antes && <div className="flex shrink-0 items-start gap-1.5 -mr-1.5">{antes}</div>}
         <button type="button" onClick={() => setAbierta(!abierta)} aria-expanded={abierta}
           className="pointer-events-auto shrink-0 inline-flex items-center gap-1 min-h-8 sm:min-h-6 px-2 rounded border border-line/60 bg-bg-1/85 text-ink-1 hover:text-ink-0">
           Indicadores <span className="tabular text-ink-2">· {prendidos} de {usables.length}</span>
@@ -550,6 +581,19 @@ export function LeyendaIndicadores({ items, onAviso, deFabrica, onFabrica, plega
                 {i.nombre}
               </button>
             ))}
+            {onFondo && (
+              <div role="radiogroup" aria-label="Color de fondo del gráfico" data-fondos=""
+                className="inline-flex items-center gap-1.5 min-h-9 sm:min-h-7 px-1.5 text-ink-1">
+                <span aria-hidden="true">Fondo</span>
+                {FONDOS.map(f => (
+                  <button key={f.id} type="button" role="radio" aria-checked={fondo === f.id} data-fondo={f.id}
+                    aria-label={f.nombre} title={f.nombre}
+                    onClick={() => { onAviso?.(null); onFondo(f.id) }}
+                    className={`${f.clase} bg-grafico-fondo inline-flex w-8 h-8 sm:w-5 sm:h-5 shrink-0 rounded-full border transition-shadow ${
+                      fondo === f.id ? 'border-rendi-accent ring-2 ring-rendi-accent/40' : 'border-line-2 hover:border-ink-3'}`} />
+                ))}
+              </div>
+            )}
             <button type="button" data-capa="fabrica" onClick={onFabrica} disabled={deFabrica}
               title={deFabrica ? `El gráfico ya está como al principio: la vista limpia, en ${NOMBRE_DEL_TIPO[TIPO_DE_FABRICA]}, en la escala de siempre y con los paneles de abajo de su alto de siempre` : `Vuelve a la vista limpia y pasa el gráfico a ${NOMBRE_DEL_TIPO[TIPO_DE_FABRICA]}, en la escala de siempre (no logarítmica) y con los paneles de abajo (RSI, ADX, Squeeze) de su alto de siempre`}
               className="ml-auto inline-flex items-center gap-1.5 min-h-9 sm:min-h-7 px-1.5 rounded text-ink-2 enabled:hover:text-ink-0 enabled:hover:bg-bg-2 disabled:opacity-50">

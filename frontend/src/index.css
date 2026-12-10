@@ -498,6 +498,24 @@ body {
   color: rgb(var(--ink-0));
 }
 
+/* ── El fondo del gráfico, a elección (Nico, 10/12/2026: «opciones de color
+   de fondo que no sea 100 % negro», mirando TradingView) ──────────────────
+   Cada opción define `--grafico-fondo` (en CANALES, como todo el tema: ver
+   R8 del contrato) en claro y en oscuro. La clase va en la caja del gráfico
+   y en la capa de pantalla completa / sección «Gráfico»; quien no la lleva
+   usa `bg-1` (tailwind.config.js, `grafico-fondo`). La lista de opciones y
+   sus nombres: utils/fondoDelGrafico.js. «Azul noche» en oscuro es el de
+   TradingView, medido en la captura de Nico: 20 25 35.
+   Fuera de los @layer a propósito: así Tailwind no las descarta aunque el
+   nombre se arme en el código. */
+.fondo-grafico-rendi   { --grafico-fondo: var(--bg-1); }
+.fondo-grafico-azul    { --grafico-fondo: 238 243 250; }
+.fondo-grafico-grafito { --grafico-fondo: 240 240 242; }
+.fondo-grafico-violeta { --grafico-fondo: 244 241 252; }
+.dark .fondo-grafico-azul,    .dark.fondo-grafico-azul    { --grafico-fondo: 20 25 35; }
+.dark .fondo-grafico-grafito, .dark.fondo-grafico-grafito { --grafico-fondo: 30 31 35; }
+.dark .fondo-grafico-violeta, .dark.fondo-grafico-violeta { --grafico-fondo: 25 21 38; }
+
 /* Tabular nums globalmente — todos los números alinean pixel-perfect.
    Cualquier elemento financiero (precios, %, deltas) se beneficia. */
 .tabular,

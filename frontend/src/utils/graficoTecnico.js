@@ -43,7 +43,10 @@ export const MARGEN_ABAJO_PX = 12
 // color, como TradingView (Nico, 10/12: «Rendi se siente como todo junto»):
 // sin márgenes a los costados ni recuadro alrededor del gráfico; lo que va
 // arriba del gráfico (los botones, el activo) y el análisis llevan su margen.
-export const CAPA_DEL_GRAFICO = 'fixed inset-0 z-[70] overflow-y-auto bg-bg-1 py-2 sm:bg-bg-0 sm:px-4 sm:py-3'
+// En el celular, del color de fondo elegido para el gráfico (`bg-grafico-fondo`:
+// quien la usa le suma la clase del fondo, utils/fondoDelGrafico.js; sin ella,
+// `bg-1` como antes). En la compu, el marco oscuro de siempre.
+export const CAPA_DEL_GRAFICO = 'fixed inset-0 z-[70] overflow-y-auto bg-grafico-fondo py-2 sm:bg-bg-0 sm:px-4 sm:py-3'
 export const MARGEN_DE_LA_CAPA = 'px-2 sm:px-0'
 
 

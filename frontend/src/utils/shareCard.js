@@ -1580,10 +1580,16 @@ function pintarGrafico(ctx, spec, finEncabezado = PAD + 44) {
   const top = arriba
   const Y = (p) => top + (p / 100) * altoPrecio
 
-  // La grilla, a la altura de los precios del costado.
+  // La grilla: a la altura de los precios del costado y, desde el 10/12/2026
+  // (Nico, «los rectángulos que tiene TradingView de fondo»), también parada en
+  // cada fecha de abajo. La misma que la pantalla (LecturaTecnica, `data-grilla`).
   ctx.strokeStyle = color(g.grilla, LINEA)
   ctx.lineWidth = 1.5
   for (const t of g.eje) linea(ctx, x0, Y(t.y), x1, Y(t.y))
+  for (const f of spec.fechas || []) {
+    const cx = X(f.x)
+    if (cx > x0 && cx < x1) linea(ctx, cx, top, cx, top + altoPrecio)
+  }
   ctx.strokeStyle = LINEA
   linea(ctx, x0, top + altoPrecio, x1, top + altoPrecio)
 

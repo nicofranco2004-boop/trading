@@ -379,6 +379,29 @@ describe('pestaña «Gráfico» en la compu: hasta abajo y los botones en el ren
     await enActo(async () => { window.dispatchEvent(new Event('scroll')) })
     expect(enLaPagina(hueco, n => n.getAttribute?.('role') === 'menu')).toBeNull()
   })
+
+  // En la sección «Gráfico» del celular los botones van en la barra de abajo
+  // (Nico, 10/12/2026, «como TV»): el menú no entra debajo y se abre ARRIBA del
+  // botón. Antes se subía «lo que faltaba» y quedaba tapando el botón.
+  it('con el botón contra el borde de abajo, el menú se abre arriba del botón, sin taparlo', async () => {
+    const hueco = document.createElement('div')
+    await abrirCon({ botonesEn: hueco })
+    // Ventana de 800: el botón de 752 a 784; el menú mide 186 de alto.
+    medidas((n) => {
+      if (n.getAttribute?.('data-capa') === 'intervalo') return { left: 20, top: 752, width: 60, height: 32 }
+      if (n.getAttribute?.('role') === 'menu') {
+        const top = parseFloat(n.style.top) || 0
+        return { left: 100, top, width: 170, height: 186 }
+      }
+      return null
+    })
+    const intervalo = enLaPagina(hueco, n => n.nodeName === 'BUTTON' && n.getAttribute?.('data-capa') === 'intervalo')
+    await clic(hueco, intervalo)
+    const menu = enLaPagina(hueco, n => n.getAttribute?.('role') === 'menu' && n.getAttribute?.('aria-label') === 'Cada vela es')
+    expect(menu).not.toBeNull()
+    // 752 − 4 − 186 = 562: termina 4 px arriba del botón.
+    expect(parseFloat(menu.style.top)).toBe(562)
+  })
 })
 
 // La sección «Gráfico» del menú (Nico, 09/12/2026): la página entera ya es el
@@ -431,6 +454,26 @@ describe('la sección «Gráfico» (`pantallaEntera`): sólo el gráfico, la caj
     await abrirEntera()
     // 800 de ventana − 12 de margen − (84 + 500 + 182) = 22 → 522.
     expect(areaDelGrafico().style.height).toBe('522px')
+  })
+
+  it('en el celular deja libre el lugar de la barra de abajo (`--abajo-del-grafico`, que pone la sección)', async () => {
+    // La sección (pages/GraficoTecnico.jsx) le pone a su capa cuánto ocupa la
+    // barra que flota abajo, y la caja lo hereda. El navegador de prueba no
+    // hereda variables: la caja la devuelve como la ve el de verdad (medido
+    // en el navegador el 10/12: «64px» en la caja, a 375 de ancho).
+    const real = globalThis.getComputedStyle
+    const conBarra = (n) => {
+      const e = real(n)
+      if (!esCaja(n)) return e
+      return Object.create(e, { getPropertyValue: { value: (p) => (p === '--abajo-del-grafico' ? '64px' : e.getPropertyValue(p)) } })
+    }
+    vi.stubGlobal('getComputedStyle', conBarra)
+    try {
+      medirLaCapa()
+      await abrirEntera()
+      // 800 − 12 − 64 de la barra − (84 + 500 + 182) = −42 → 458.
+      expect(areaDelGrafico().style.height).toBe('458px')
+    } finally { vi.stubGlobal('getComputedStyle', real) }
   })
 
   it('la pestaña «Gráfico» (sin `pantallaEntera`) sigue con su análisis abajo y su pantalla completa', async () => {

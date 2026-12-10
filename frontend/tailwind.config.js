@@ -52,6 +52,11 @@ export default {
           2: 'rgb(var(--bg-2) / <alpha-value>)',  // slate — surface elevada / hover
           3: 'rgb(var(--bg-3) / <alpha-value>)',  // gunmetal — surface más elevada / active
         },
+        // El fondo del gráfico, a elección (utils/fondoDelGrafico.js; los
+        // valores en index.css, `.fondo-grafico-*`). Sin elegir, `bg-1`.
+        grafico: {
+          fondo: 'rgb(var(--grafico-fondo, var(--bg-1)) / <alpha-value>)',
+        },
         ink: {
           0: 'rgb(var(--ink-0) / <alpha-value>)',  // texto principal
           1: 'rgb(var(--ink-1) / <alpha-value>)',  // texto secundario (default)

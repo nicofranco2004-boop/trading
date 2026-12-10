@@ -546,6 +546,21 @@ describe('en el celular (un gráfico angosto, Nico 29/10)', () => {
       expect(texto(ayuda())).not.toMatch(/Pellizcá|Ruedita/)
     } finally { olvidarVisitaDeLaAyuda() }
   })
+
+  // «Cada vela es un día: acercá…» también es ayuda de uso (Nico, 10/12/2026,
+  // «armá lo de TV»: TradingView no tiene renglón de ayuda). Pasadas las
+  // primeras visitas, con más de 300 velas diarias, ya no aparece.
+  it('pasadas las primeras visitas, tampoco «Cada vela es un día»', async () => {
+    const { olvidarVisitaDeLaAyuda, VISITAS_CON_AYUDA } = await import('./LecturaTecnica')
+    try {
+      olvidarVisitaDeLaAyuda()
+      localStorage.setItem('rendi_grafico_ayuda', String(VISITAS_CON_AYUDA))
+      localStorage.setItem('rendi_grafico_tipo', 'velas')
+      await dibujar()
+      await elegirEnLaVista(montado.contenedor, 'Todo'); await redibujar()   // > 300 velas diarias
+      expect(texto(montado.contenedor)).not.toContain('Cada vela es un día')
+    } finally { olvidarVisitaDeLaAyuda() }
+  })
 })
 
 describe('desde que lo tenés', () => {
