@@ -309,6 +309,70 @@ export function moverVentana({ n, fin, total }, frac) {
   return fin2 === fin ? null : { n, fin: fin2 }
 }
 
+/**
+ * Arrastrar (dedo o mouse): cuántos lugares ENTEROS corre un arrastre de `dx`
+ * píxeles con `lugares` lugares en `ancho` píxeles. `frac` va a moverVentana y
+ * `px` es lo que se usó del arrastre: lo que no llega a un lugar queda para el
+ * próximo movimiento. Antes se tiraba (un arrastre de 1,4 velas movía 1 y el
+ * resto se perdía) y el gráfico se iba quedando atrás del dedo. null si
+ * todavía no alcanza para un lugar.
+ */
+export function pasosDelArrastre(dx, ancho, lugares) {
+  if (!(ancho > 0) || !(lugares > 0) || !Number.isFinite(dx)) return null
+  const k = Math.trunc((dx / ancho) * lugares)
+  return k ? { frac: k / lugares, px: (k * ancho) / lugares } : null
+}
+
+/**
+ * Lo que el gráfico sigue andando cuando soltás el dedo después de un
+ * deslizamiento rápido (como TradingView, Nico 10/12: «es más dinámico, Rendi se
+ * siente trabado»). Velocidad en píxeles por milisegundo; se frena sola.
+ */
+export const INERCIA = {
+  minima: 0.25,    // más lento que esto al soltar, el gráfico se queda donde lo dejaste
+  freno: 0.004,    // por milisegundo: a 1,5 px/ms recorre unos 375 px y para en ~1 s
+  parar: 0.02,
+  ventana: 100,    // los últimos 100 ms del dedo dicen a qué velocidad iba
+  // Dos movimientos que llegan casi juntos (el teléfono a veces los manda de a
+  // pares) darían una velocidad enorme y el gráfico saldría volando.
+  maxima: 3,
+}
+
+/** La velocidad del dedo al soltar (px/ms), con sus últimas posiciones
+ *  `muestras` = [{ x, t }] (t en ms). 0 si el dedo estaba quieto. */
+export function velocidadAlSoltar(muestras = [], ahora) {
+  const recientes = muestras.filter(m => ahora - m.t <= INERCIA.ventana)
+  if (recientes.length < 2) return 0
+  const a = recientes[0], b = recientes[recientes.length - 1]
+  if (!(b.t > a.t)) return 0
+  const v = (b.x - a.x) / (b.t - a.t)
+  return Math.max(-INERCIA.maxima, Math.min(INERCIA.maxima, v))
+}
+
+/** Un paso de la inercia: la velocidad después de `dt` ms y cuánto se anduvo. */
+export function pasoDeInercia(v, dt) {
+  const v2 = v * Math.exp(-INERCIA.freno * dt)
+  return { v: v2, dx: ((v + v2) / 2) * dt }
+}
+
+/**
+ * El precio más alto y el más bajo de lo que se ve, y en qué lugar están (Nico,
+ * 10/12, como TradingView). Con velas, la punta de la mecha (velaCompleta, la
+ * misma que se dibuja); con línea, el cierre. null con menos de dos precios.
+ */
+export function extremosVisibles(puntos = [], conVelas = false) {
+  let alto = null, bajo = null, antes = null, hay = 0
+  puntos.forEach((p, k) => {
+    if (p?.c == null) return
+    hay++
+    const vela = conVelas ? velaCompleta(p, antes) : { h: p.c, l: p.c }
+    antes = p.c
+    if (!alto || vela.h > alto.precio) alto = { k, precio: vela.h }
+    if (!bajo || vela.l < bajo.precio) bajo = { k, precio: vela.l }
+  })
+  return hay >= 2 && alto.precio > bajo.precio ? { alto, bajo } : null
+}
+
 /** Los últimos `ruedas` puntos. */
 export function recortar(puntos = [], ruedas) {
   return ruedas >= puntos.length ? puntos : puntos.slice(puntos.length - ruedas)

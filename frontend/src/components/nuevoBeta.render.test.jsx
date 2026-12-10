@@ -18,7 +18,7 @@ vi.mock('./CurrencySwitcher', () => ({ default: () => null }))
 vi.mock('./RecommendationsModal', () => ({ default: () => null }))
 
 import Sidebar from './Sidebar'
-import { FIN_DEL_NUEVO, sigueVigente, esBeta, GROUPS, pantallasVisibles } from '../utils/navegacion'
+import { FIN_DEL_NUEVO, FIN_DEL_NUEVO_GRAFICO, sigueVigente, esBeta, GROUPS, pantallasVisibles } from '../utils/navegacion'
 import { seccionesDelMenuMas } from '../pages/More'
 import { PESTANAS, pestanaDe } from '../pages/AnalisisTecnico'
 
@@ -83,10 +83,20 @@ describe('«Nuevo» 10 días, «Beta» hasta que Nico diga', () => {
   it('compu, día 11: se van solos el «Nuevo» y el resaltado; queda el «Beta»', () => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(elDia(FIN_DEL_NUEVO, 1))
     const html = dibujar()
-    expect(html).not.toContain('>Nuevo<')
+    // «Gráfico» tiene su propio «Nuevo», con su propia fecha (ver abajo).
+    expect(html.replace(/<a[^>]*data-menu="grafico"[\s\S]*?<\/a>/, '')).not.toContain('>Nuevo<')
     const tecnico = fila(html, '/analisis-tecnico')
     expect(tecnico).not.toContain('bg-data-violet/[0.08]')
     expect(tecnico).toContain('>Beta<')
+  })
+
+  it('«Gráfico» dice «Nuevo» hasta su día (Nico, 10/12) y al otro día se va solo', () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(elDia(FIN_DEL_NUEVO_GRAFICO))
+    expect(fila(dibujar(), '/grafico')).toContain('>Nuevo<')
+    vi.setSystemTime(elDia(FIN_DEL_NUEVO_GRAFICO, 1))
+    const html = dibujar()
+    expect(html).not.toContain('>Nuevo<')
+    expect(fila(html, '/grafico')).not.toContain('bg-data-violet/[0.08]')
   })
 
   it('«Más» del celular recibe lo mismo de la misma lista', () => {

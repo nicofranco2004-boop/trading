@@ -68,7 +68,7 @@ import { api } from '../utils/api'
 import { urlDeActivo } from '../utils/buscadorRapido'
 import { nombreDelCliente } from '../utils/navegacion'
 import {
-  activoValido, avisoDelBuscador, filtrosDelBuscador, motivoDeLaFalla, opcionesDelBuscador,
+  activoValido, avisoDelBuscador, filtrosDelBuscador, motivoDeLaFalla, opcionesDelBuscador, CAPA_DEL_GRAFICO, MARGEN_DE_LA_CAPA,
 } from '../utils/graficoTecnico'
 import { cuantosClientes } from '../utils/listaTecnica'
 
@@ -79,10 +79,9 @@ const ESPERA_MAXIMA_MS = 15000
 // Lo que dice el pie del buscador en el Gráfico (en Backtesting no hay dibujos).
 const PIE_DEL_GRAFICO = 'Al cambiar de activo, tus dibujos del que estabas quedan guardados en él.'
 
-// La capa de la sección «Gráfico»: la misma que la pantalla completa del
-// gráfico (LecturaTecnica, Marco con `grande`), así lo que ya se ve bien ahí
+// La capa de la sección «Gráfico»: LA MISMA que la pantalla completa del
+// gráfico (utils/graficoTecnico.js, CAPA_DEL_GRAFICO), así lo que ya se ve bien ahí
 // (los menús del gráfico, el buscador) se ve bien acá.
-const CAPA_ENTERA = 'fixed inset-0 z-[70] overflow-y-auto bg-bg-0 px-2 py-2 sm:px-4 sm:py-3'
 
 /** La dirección de Análisis técnico con este activo abierto en su pestaña
  *  Gráfico (la de entrada). */
@@ -144,13 +143,15 @@ export default function GraficoTecnico({ lista = null, pantallaEntera = false })
   const [desdeAdentro] = useState(() => llegada === 'PUSH')
 
   const entera = (hijos) => (pantallaEntera
-    ? <div className={CAPA_ENTERA} data-seccion="grafico">{hijos}</div>
+    ? <div className={CAPA_DEL_GRAFICO} data-seccion="grafico">{hijos}</div>
     : hijos)
   if (!activo) return entera(<Cargando />)
   const lado = <BotonDeLaLista abierta={vista.abierta} onAlternar={alternarLista} />
   return entera(
     <div className="flex flex-col gap-2">
-      {/* Se arma de nuevo con cada activo (`key`): el botón nuevo toma el foco. */}
+      {/* Se arma de nuevo con cada activo (`key`): el botón nuevo toma el foco.
+          En la sección, con su margen en el celular (el gráfico va de borde a borde). */}
+      <div className={pantallaEntera ? MARGEN_DE_LA_CAPA : ''}>
       <Encabezado key={activo} activo={activo} recientes={recientes} cliente={cliente} enfocar={enfocar} onElegir={elegir}
         lista={lista} arribaDeTodo={pantallaEntera}
         antes={pantallaEntera ? <Volver atras={desdeAdentro} /> : null}
@@ -160,6 +161,7 @@ export default function GraficoTecnico({ lista = null, pantallaEntera = false })
           : null}
         fin={lado}
         lugarDeBotones={setLugar} />
+      </div>
       <div ref={filaDelGrafico} className="flex items-stretch gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
           <GraficoDe key={activo} activo={activo} onTuyo={(s) => setActivo(s)} onAbierto={abierto} onFicha={onFicha}

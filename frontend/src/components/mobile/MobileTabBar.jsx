@@ -1,6 +1,6 @@
 // MobileTabBar — bottom tabs + FAB central (Sprint M1 mobile).
 // ═══════════════════════════════════════════════════════════════════════════
-// 5 tabs: Home · Posiciones · [+] · Insights · Más.
+// 5 tabs: Inicio · Cartera · [+] · Gráfico · Más.
 // El "+" no es navegación — abre un sheet de quick actions (Nueva op, Nueva
 // posición, Watchlist, Buscar). El sheet vive como sibling acá para no tener
 // que duplicar lógica en cada página. Abajo, en una franja aparte, «Importar
@@ -19,7 +19,7 @@
 import { useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import {
-  Home, Briefcase, Compass, MoreHorizontal, Plus,
+  Home, Briefcase, MoreHorizontal, Plus,
   PlusCircle, Repeat, Star, Search, TrendingDown,
   LayoutDashboard, Users, Newspaper,
 } from 'lucide-react'
@@ -30,7 +30,7 @@ import { prefetchRoute } from '../../utils/routePrefetch'
 import { useAuth } from '../../contexts/AuthContext'
 import { useAdvisorContext } from '../../contexts/AdvisorContext'
 import { useAlertsContext } from '../../contexts/AlertsContext'
-import { menuVisible } from '../../utils/navegacion'
+import { menuVisible, GRAFICO } from '../../utils/navegacion'
 import { direccionDeRegistrar, IMPORTAR_HISTORIAL } from '../../utils/registrar'
 
 const TABS = [
@@ -39,11 +39,10 @@ const TABS = [
   { to: '/',             label: 'Inicio',     icon: Home },
   { to: '/posiciones',   label: 'Cartera',    icon: Briefcase },
   // [+] FAB ocupa el slot 3 — no es NavLink
-  // Directo a donde llevaba /insights (que redirige): con /insights la pestaña
-  // nunca quedaba marcada (la dirección ya no decía /insights al llegar) y lo
-  // que se precargaba era la página vieja de Insights, no la que se abre. Se
-  // llama "Métricas", como la pantalla en el menú de la compu y en "Más".
-  { to: '/analisis?tab=diagnostico', label: 'Métricas', icon: Compass },
+  // «Gráfico», a un toque como entrar a TradingView (Nico, 10/12: eligió que
+  // ocupe el lugar de «Métricas», que sigue en «Más» → Salud de cartera). El
+  // mismo destino, nombre e ícono que el menú de la compu (utils/navegacion.js).
+  { to: GRAFICO.to,      label: GRAFICO.label, icon: GRAFICO.icon },
   { to: '/mas',          label: 'Más',        icon: MoreHorizontal },
 ]
 

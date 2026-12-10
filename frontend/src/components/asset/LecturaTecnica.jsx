@@ -75,7 +75,7 @@ import { GROSOR, barraEnPixeles, velaEnPixeles } from '../../utils/velasNitidas'
 import { ANCHO_DEL_GRAFICO, archivoDelGrafico, specDelGrafico } from '../../utils/imagenGrafico'
 // Lo que queda libre abajo del gráfico estirado hasta el borde (`hastaAbajo`):
 // el mismo margen de la lista del costado, así los dos terminan a la misma altura.
-import { MARGEN_ABAJO_PX } from '../../utils/graficoTecnico'
+import { MARGEN_ABAJO_PX, CAPA_DEL_GRAFICO, MARGEN_DE_LA_CAPA } from '../../utils/graficoTecnico'
 import {
   DIBUJOS_MAXIMOS, copiaLocal, etiquetasDe, diaDelPunto, dibujoCorrido, dibujoTocado, dibujosDelServidor, dibujosGuardados, guardarDibujos, idNuevo,
   marcarSubidos, PINCEL_MAXIMO, COLORES_DIBUJO, colorDeLosNuevos, recordarColor, precioRedondo, puntasDe, puntoDelDia, subirDibujos,
@@ -88,7 +88,7 @@ import {
   RSI_CASTIGADO, RSI_ESTIRADO, ADX_CLAVE, fmtAdx, tarjetas, conAvisosDeHoy, tarjetaBandas, lineaPromedio, marcas, variacionDeHoy,
   indiceDeFecha, tendenciasDistintas, velaCompleta, velasSemanales, zoomVentana, zoomEnElTope, moverVentana, RUEDAS_MINIMAS,
   ventanaInicial, margenDerecho, futuroMaximo, sumarVelaDeHoy, textoVelaDeHoy, notaDeLaMoneda, sinPrecioEnPesos,
-  mismaCuenta, fmtVolumen,
+  mismaCuenta, fmtVolumen, pasosDelArrastre, pasoDeInercia, velocidadAlSoltar, INERCIA, extremosVisibles,
 } from '../../utils/tecnico'
 import { useVelaDeHoy } from '../../hooks/useVelaDeHoy'
 import { cierreDeVela, textoCuenta } from '../../utils/cierreDeVela'
@@ -888,7 +888,13 @@ export default function LecturaTecnica({
   // true = el gesto ya usó lo que venía juntando: movió el gráfico o lo empujó
   // contra el tope (ver tecnico.zoomEnElTope). Los tres gestos empiezan de cero.
   const zoom = (factor, f) => { const v2 = zoomVentana(vista, factor, f); if (v2) setVentana(v2); return !!v2 || zoomEnElTope(vista, factor) }
-  const mover = (frac) => { const v2 = moverVentana(vista, frac); if (v2) setVentana(v2) }
+  // Desde la ventana ANTERIOR (no la de este dibujo): la inercia y un dedo
+  // rápido mandan varios movimientos antes de que se vuelva a dibujar, y con la
+  // de este dibujo el segundo repetía el primero y se perdía.
+  const mover = (frac) => setVentana(prev => {
+    const base = prev ? { n: prev.n, fin: Math.min(prev.fin, total + futuroMaximo(prev.n)), total } : vista
+    return moverVentana(base, frac) || prev
+  })
   const promedio = lineaPromedio(actual.puntos, pnlPct,
     moneda === 'usd' ? variacionDeHoy(referencia?.precio, actual.cierre_ref) : 0)
   const ultimaFecha = actual.puntos[actual.puntos.length - 1]?.d
@@ -1509,7 +1515,7 @@ export default function LecturaTecnica({
               lecturas={lecturas} dia={diaDeLaLectura(actual.lectura)} previa={previa} onPrevia={setPrevia}
               mini={(i) => <MiniIndicador id={i.id} puntos={serie} promedio={promedio} colores={COLORES_MINI} icono={i.icono} />} />
           } flotante={verFavoritas && botones.favoritas.length ? <BarraFavoritas items={botones.favoritas} onAviso={setAviso} /> : null}
-            grande={grande} altoFijo={ajustado ? altoGrande : null} puntos={dibujo.puntos} huecos={dibujo.huecos} moneda={moneda} promedio={verVista.prom ? promedio : null}
+            grande={grande} sinPagina={pantallaEntera} altoFijo={ajustado ? altoGrande : null} puntos={dibujo.puntos} huecos={dibujo.huecos} moneda={moneda} promedio={verVista.prom ? promedio : null}
             marcas={verVista.marcas ? misMarcas : []} ver={verVista} tipo={tipo} cada={horas ? cadaHoras : null} cuenta={cuenta}
             escalaDePrecio={escalaDePrecio} onEscala={setEscalaDePrecio}
             altosPaneles={altosPaneles} onAltoPanel={setAltoPanel}
@@ -1848,7 +1854,7 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
   )
   return (
     <section ref={seccion} aria-label="Análisis técnico" role={grande ? 'dialog' : undefined} aria-modal={grande || undefined}
-      className={grande ? 'fixed inset-0 z-[70] overflow-y-auto bg-bg-0 px-2 py-2 sm:px-4 sm:py-3' : entera ? '' : 'mb-5'}>
+      className={grande ? CAPA_DEL_GRAFICO : entera ? '' : 'mb-5'}>
       {/* Los botones van en su renglón, arriba del gráfico; en la pestaña
           «Gráfico» de la compu, en el renglón del activo de la página
           (`botonesEn`; Nico, 08/12, mejora 2 del lienzo): un renglón menos
@@ -1859,13 +1865,15 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
           {createPortal(botones, botonesEn)}
         </>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <div className={`flex flex-wrap items-center justify-between gap-2 mb-2 ${grande ? MARGEN_DE_LA_CAPA : ''}`}>
           {titulo ? <div className="text-[12.5px] text-ink-2 font-medium">{titulo}</div> : <span />}
           {botones}
         </div>
       )}
-      {/* Con menos margen en pantalla completa y en la sección «Gráfico»: todo para el gráfico. */}
-      <div ref={caja} className={`bg-bg-1 border border-line/60 rounded-xl ${grande || entera ? 'p-2 sm:p-3' : 'p-3 sm:p-4'}`}>
+      {/* Con menos margen en pantalla completa y en la sección «Gráfico»: todo
+          para el gráfico. En el celular, sin recuadro: de borde a borde
+          (CAPA_DEL_GRAFICO). */}
+      <div ref={caja} data-caja-grafico="" className={`bg-bg-1 ${grande || entera ? 'sm:border sm:border-line/60 sm:rounded-xl sm:p-3' : 'border border-line/60 rounded-xl p-3 sm:p-4'}`}>
         {/* El gráfico y sus paneles: hasta acá llega lo que se estira con `hastaAbajo`. */}
         <div ref={elGrafico} data-grafico-y-paneles="">{children}</div>
         {grande && analisis && (
@@ -1878,7 +1886,7 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
             </button>
           </div>
         )}
-        {analisis && (!grande ? analisis : verAnalisis && <div ref={elAnalisis} data-analisis="">{analisis}</div>)}
+        {analisis && (!grande ? analisis : verAnalisis && <div ref={elAnalisis} data-analisis="" className={MARGEN_DE_LA_CAPA}>{analisis}</div>)}
       </div>
     </section>
   )
@@ -2526,8 +2534,14 @@ function CuentaRegresiva({ mercado, cada }) {
 const LUGAR_DEL_BOTON = 164
 // Cada cuántos píxeles, como mínimo, un precio en la columna de la derecha.
 const PX_POR_PRECIO = 44
-function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huecos = 0, moneda, promedio, marcas: lista, ver, tipo = 'linea', cada = null, cuenta = null, fibonacci = null, elliott = null, onZoom, onMover, onFechasAuto, fechasAMano = false, reinicioPrecio, eventos = [], medicion = null, onToque = null, dibujos = [], elegido = null, onElegir = null, trazo = null, onTerminar = null, onMoverDibujo = null, conAviso = [], onPincel = null, colorNuevo = null, resultados = {}, onAncho = null, pie = null, lugaresMinimos = RUEDAS_MINIMAS + margenDerecho(RUEDAS_MINIMAS), escala: escalaRef = null, tesis = [], escalaDePrecio = 'lineal', onEscala = null, altosPaneles = {}, onAltoPanel = null, puntero = 'cruz', imantar = null, onBorrarDibujo = null, completar = null, tipoDeTrazo = 'pincel', flotante = null }) {
+function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huecos = 0, moneda, promedio, marcas: lista, ver, tipo = 'linea', cada = null, cuenta = null, fibonacci = null, elliott = null, onZoom, onMover, onFechasAuto, fechasAMano = false, reinicioPrecio, eventos = [], medicion = null, onToque = null, dibujos = [], elegido = null, onElegir = null, trazo = null, onTerminar = null, onMoverDibujo = null, conAviso = [], onPincel = null, colorNuevo = null, resultados = {}, onAncho = null, pie = null, lugaresMinimos = RUEDAS_MINIMAS + margenDerecho(RUEDAS_MINIMAS), escala: escalaRef = null, tesis = [], escalaDePrecio = 'lineal', onEscala = null, altosPaneles = {}, onAltoPanel = null, puntero = 'cruz', imantar = null, onBorrarDibujo = null, completar = null, tipoDeTrazo = 'pincel', flotante = null, sinPagina = false }) {
   const conVelas = tipo === 'velas'
+  // `sinPagina`: el gráfico ocupa la pantalla y atrás no hay página que bajar
+  // (la sección «Gráfico»). Ahí el dedo mueve el gráfico para cualquier lado,
+  // como TradingView; en la ficha y en Análisis técnico deslizar para arriba o
+  // para abajo sigue bajando la página (Nico, 10/12: «se siente trabado» — en
+  // la sección, un deslizamiento apenas en diagonal no movía nada: se tomaba
+  // como bajar una página que no existe).
   // Los dibujos de los paneles de abajo: la rayita de cada uno mide de acá el alto del que arranca.
   const areaRsi = useRef(null)
   const areaAdx = useRef(null)
@@ -2540,6 +2554,34 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
   // Un toque del dedo (para medir): dónde empezó y si se movió. El navegador
   // después del dedo manda también un click de mouse: se ignora un rato.
   const dedo = useRef(null)
+  // Al soltar después de un deslizamiento rápido el gráfico sigue andando y se
+  // frena solo (tecnico.js, INERCIA). Lee `onMover` y los lugares de ACÁ: cada
+  // cuadro de la animación tiene que usar lo del último dibujo, no lo del
+  // momento en que soltaste.
+  const inercia = useRef(null)
+  const moverRef = useRef(onMover)
+  moverRef.current = onMover
+  const lugaresRef = useRef(lugares)
+  lugaresRef.current = lugares
+  const frenar = () => { if (inercia.current) cancelAnimationFrame(inercia.current); inercia.current = null }
+  useEffect(() => frenar, [])
+  // Otro período, moneda, tipo o escala (o «Auto»): lo que seguía andando del
+  // deslizamiento anterior correría lo nuevo que elegiste.
+  useEffect(() => { frenar() }, [reinicioPrecio])
+  const seguirAndando = (v0) => {
+    frenar()
+    let v = v0, resto = 0, antes = null
+    const cuadro = (ahora) => {
+      const dt = antes == null ? 16 : Math.min(50, ahora - antes)
+      antes = ahora
+      const paso = pasoDeInercia(v, dt)
+      v = paso.v; resto += paso.dx
+      const p = pasosDelArrastre(resto, ref.current?.getBoundingClientRect?.().width, lugaresRef.current)
+      if (p) { moverRef.current?.(p.frac); resto -= p.px }
+      inercia.current = Math.abs(v) < INERCIA.parar ? null : requestAnimationFrame(cuadro)
+    }
+    inercia.current = requestAnimationFrame(cuadro)
+  }
   // Mirando un día con el dedo (mantener apretado y deslizar): la fecha de abajo
   // lo sigue, como la cruz sigue al mouse. Con el dedo no hay cruz.
   const [miraDedo, setMiraDedo] = useState(false)
@@ -3063,6 +3105,8 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
   // (con la campanita, 12 px más).
   const sinMoneda = (x) => fmtPrecio(x, moneda).replace(/^US\$ /, '')
   const conCampana = vistos.some(d => conAviso.includes(d.id))
+  // El precio más alto y el más bajo de lo que se ve, marcados en su vela.
+  const extremos = extremosVisibles(puntos, conVelas)
   const lugar = lugarDePrecios(
     [sinMoneda(max), sinMoneda(min), ultimo && sinMoneda(ultimo.c), ...ticks.map(rotuloDePrecio)],
     [promVisible && LUGAR_TU_PRECIO, promFuera && LUGAR_TU_PRECIO_FUERA,
@@ -3087,7 +3131,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             precio puede asomar sobre el borde. */}
         {/* Siempre ampliado (Nico, 24/10). En el celular, un alto que deja ver
             la barra y el RSI sin comerse la pantalla; en compu, el de antes con «Agrandar». */}
-        <div ref={ref} data-area-grafico="grafico" style={altoDelArea(grande, altoFijo).style} className={`relative mr-[var(--precios)] ${altoDelArea(grande, altoFijo).className} select-none touch-pan-y ${agarrado ? 'cursor-grabbing' : sobreDibujo ? 'cursor-pointer' : CLASE_PUNTERO[cruzVisible ? 'cruz' : puntero] || 'cursor-default'} ${precioMano ? 'overflow-hidden' : ''}`}
+        <div ref={ref} data-area-grafico="grafico" style={altoDelArea(grande, altoFijo).style} className={`relative mr-[var(--precios)] ${altoDelArea(grande, altoFijo).className} select-none ${sinPagina ? 'touch-none' : 'touch-pan-y'} ${agarrado ? 'cursor-grabbing' : sobreDibujo ? 'cursor-pointer' : CLASE_PUNTERO[cruzVisible ? 'cruz' : puntero] || 'cursor-default'} ${precioMano ? 'overflow-hidden' : ''}`}
           onMouseDown={e => {
             if (e.button != null && e.button !== 0) return
             if (onPincel) { arrastre.current = { pincel: true }; empezarPincel(e.clientX, e.clientY); return }
@@ -3120,8 +3164,8 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             }
             if (a) {
               const r = ref.current.getBoundingClientRect()
-              const frac = (e.clientX - a.x) / r.width
-              if (onMover && Math.abs(frac) * puntos.length >= 1) { onMover(frac); a.x = e.clientX }
+              const paso = pasosDelArrastre(e.clientX - a.x, r.width, lugares)
+              if (onMover && paso) { onMover(paso.frac); a.x += paso.px }
               // También para arriba y para abajo, hasta donde quieras aunque no
               // haya precios ahí, como TradingView (Nico, 29/10). Arrastrar en
               // vertical deja el precio «a mano» (vuelve con «Auto» o
@@ -3154,6 +3198,8 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
           onContextMenu={e => { if (onToque && onTerminar?.()) e.preventDefault(); else if (onToque) e.preventDefault() }}
           onTouchStart={e => {
             const t = e.touches[0]
+            // Tocar de nuevo frena lo que seguía andando del deslizamiento anterior.
+            frenar()
             // Dos dedos: pellizcar acerca o aleja, como la ruedita (Nico, 28/10).
             if (e.touches.length >= 2) {
               // Un segundo dedo a mitad de un trazo: era para acercar, el trazo no va.
@@ -3167,7 +3213,8 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
               return
             }
             dedo.current = { x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, quieto: true, t0: Date.now(),
-              xa: t.clientX, modo: null, agarre: elegido ? agarreEn(t.clientX, t.clientY, 16, elegido) : null }
+              xa: t.clientX, ya: t.clientY, modo: null, agarre: elegido ? agarreEn(t.clientX, t.clientY, 16, elegido) : null,
+              muestras: [{ x: t.clientX, t: e.timeStamp }] }
             mover(t.clientX)
           }}
           onTouchMove={e => {
@@ -3202,15 +3249,26 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
               // después deslizar pasea el globo con los datos de cada día; para
               // arriba o abajo se mueve la página (touch-pan-y). Se decide con
               // el primer movimiento y no cambia hasta levantar el dedo.
+              // Sin página atrás (`sinPagina`) no hay página que mover: el dedo
+              // arrastra el gráfico para cualquier lado, como el mouse. Si el
+              // primer movimiento es claramente de costado, sólo el tiempo (la
+              // escala de precios sigue en automático); si no, también el precio.
               if (!d.modo && !d.quieto) {
-                d.modo = Date.now() - d.t0 >= MANTENER_MS ? 'mira' : Math.abs(dx) > Math.abs(dy) ? 'arrastre' : 'pagina'
+                d.modo = Date.now() - d.t0 >= MANTENER_MS ? 'mira' : (sinPagina || Math.abs(dx) > Math.abs(dy)) ? 'arrastre' : 'pagina'
                 if (d.modo === 'mira') setMiraDedo(true)
+                d.conPrecio = d.modo === 'arrastre' && sinPagina && (!!precioMano || Math.abs(dy) * 2 >= Math.abs(dx))
               }
               if (d.modo === 'arrastre') {
                 setHover(null)
                 const r = ref.current.getBoundingClientRect()
-                const frac = (t.clientX - d.xa) / r.width
-                if (onMover && Math.abs(frac) * puntos.length >= 1) { onMover(frac); d.xa = t.clientX }
+                const paso = pasosDelArrastre(t.clientX - d.xa, r.width, lugares)
+                if (onMover && paso) { onMover(paso.frac); d.xa += paso.px }
+                const fy = (t.clientY - d.ya) / r.height
+                if (d.conPrecio && Math.abs(fy) >= 0.005) {
+                  setPrecioMano(correrAMano(precioMano || empezarAMano([min, max], compartible), fy, escalaDePrecio)); d.ya = t.clientY
+                }
+                d.muestras.push({ x: t.clientX, t: e.timeStamp })
+                if (d.muestras.length > 12) d.muestras.shift()
                 return
               }
               if (d.modo === 'pagina') { setHover(null); return }
@@ -3237,9 +3295,13 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
               // Con el dedo hace falta más margen para acertarle a una línea.
               ultimoDedo.current = Date.now()
               if (e.cancelable) e.preventDefault()
+            } else if (d?.modo === 'arrastre' && onMover) {
+              // Soltaste deslizando rápido: sigue andando y se frena solo.
+              const v = velocidadAlSoltar(d.muestras, e.timeStamp)
+              if (Math.abs(v) >= INERCIA.minima) seguirAndando(v)
             }
           }}
-          role="img" aria-label={`Precio con su promedio de 200 y de 50 días. ${ultimo?.enCurso ? 'Precio de hoy, en curso' : 'Último cierre'} ${fmtPrecio(ultimo?.c, moneda)}.${enLog ? ' En escala logarítmica.' : ''}`}>
+          role="img" aria-label={`Precio con su promedio de 200 y de 50 días. ${ultimo?.enCurso ? 'Precio de hoy, en curso' : 'Último cierre'} ${fmtPrecio(ultimo?.c, moneda)}.${extremos ? ` Lo más alto que se ve, ${fmtPrecio(extremos.alto.precio, moneda)}; lo más bajo, ${fmtPrecio(extremos.bajo.precio, moneda)}.` : ''}${enLog ? ' En escala logarítmica.' : ''}`}>
           <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full" aria-hidden="true">
             <defs>
               <linearGradient id={`area-${gid}`} x1="0" y1="0" x2="0" y2="1">
@@ -3329,6 +3391,23 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             <span aria-hidden="true" className="absolute w-2 h-2 -translate-x-1/2 -translate-y-1/2 rounded-full"
               style={{ left: `${pctX(puntos.length - 1)}%`, top: `${pctY(ultimo.c)}%`, background: COLOR.precio }} />
           )}
+          {/* El precio más alto y el más bajo de lo que se ve (Nico, 10/12, como
+              TradingView): al lado de su vela, con una rayita, hacia el centro
+              del gráfico para no salirse por los bordes. Con el precio a mano,
+              si quedó afuera de lo que se ve, no va. */}
+          {extremos && [['alto', extremos.alto], ['bajo', extremos.bajo]].map(([lado, e]) => {
+            const top = pctY(e.precio), left = pctX(e.k)
+            if (!(top >= 0 && top <= 100)) return null
+            const haciaIzquierda = left > 50
+            return (
+              <span key={lado} data-extremo={lado} aria-hidden="true"
+                className={`pointer-events-none absolute flex items-center gap-1 -translate-y-1/2 text-[11px] leading-none tabular text-ink-1 whitespace-nowrap ${haciaIzquierda ? '-translate-x-full flex-row-reverse pr-0.5' : 'pl-0.5'}`}
+                style={{ left: `${left}%`, top: `${top}%`, textShadow: `0 0 3px ${v('bg-1')}, 0 0 3px ${v('bg-1')}` }}>
+                <span className="w-2.5 h-px bg-ink-2" />
+                {sinMoneda(e.precio)}
+              </span>
+            )
+          })}
           {[[mA, precioA], [mB, precioB]].map(([l, precio], k) => l && !l.fuera && precio != null && (
             <span key={`m${k}`} aria-hidden="true" className="pointer-events-none absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg-1"
               style={{ left: `${l.x}%`, top: `${yDe(precio)}%`, background: COLOR.medir }} />
@@ -3516,7 +3595,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
           {(onEscala || precioMano || fechasAMano) && (
             <div className="absolute top-full mt-1 right-0 z-10 flex gap-0.5" onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
               {(precioMano || fechasAMano) && (
-                <button type="button" data-capa="automatico" onClick={() => { setPrecioMano(null); onFechasAuto?.() }}
+                <button type="button" data-capa="automatico" onClick={() => { frenar(); setPrecioMano(null); onFechasAuto?.() }}
                   aria-label="Automático" title="Vuelve el precio y las fechas a automático"
                   className="inline-flex items-center rounded border border-line-2 bg-bg-1 px-1 py-0.5 text-[10.5px] text-ink-1 hover:text-ink-0 whitespace-nowrap">
                   {/* Sólo el ícono (Nico, 09/12/2026: la columna más angosta): con
@@ -3590,7 +3669,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
           if (Math.abs(dx) >= 4 && onZoom(factorDeFechas(dx), 1)) ejeX.current.x = e.clientX
         }}
         onPointerUp={() => { ejeX.current = null }} onPointerCancel={() => { ejeX.current = null }}
-        onDoubleClick={() => onFechasAuto?.()}>
+        onDoubleClick={() => { frenar(); onFechasAuto?.() }}>
         {meses.map(m => (
           <span key={m.i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${pctX(m.i)}%` }}>{m.texto}</span>
         ))}

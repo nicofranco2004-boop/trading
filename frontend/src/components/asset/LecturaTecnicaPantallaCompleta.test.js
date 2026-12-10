@@ -208,7 +208,7 @@ describe('pantalla completa: sólo el gráfico, y «Ver análisis» abajo', () =
       if (n.nodeName === 'SECTION') return { left: 0, top: 0, width: 1280, height: 800 }
       if (n.getAttribute?.('data-area-grafico')) return { left: 0, top: 60, width: 1100, height: altoDe(n) }
       // Con el análisis abierto la caja crece mucho (las tarjetas de abajo).
-      if (clase(n).startsWith('bg-bg-1 border border-line/60 rounded-xl')) {
+      if (n.getAttribute?.('data-caja-grafico') != null) {
         return { left: 0, top: 50, width: 1200, height: altoDe(area()) + 130 + (uno(x => x.getAttribute?.('data-analisis') != null) ? 900 : 0) }
       }
       return null
@@ -385,7 +385,7 @@ describe('pestaña «Gráfico» en la compu: hasta abajo y los botones en el ren
 // gráfico (pages/GraficoTecnico.jsx, `pantallaEntera`), en una capa fija.
 describe('la sección «Gráfico» (`pantallaEntera`): sólo el gráfico, la caja hasta el borde', () => {
   const altoDe = (n) => parseFloat(n?.style?.height) || 500
-  const esCaja = (n) => n.nodeName === 'DIV' && clase(n).startsWith('bg-bg-1 border border-line/60 rounded-xl')
+  const esCaja = (n) => n.nodeName === 'DIV' && n.getAttribute?.('data-caja-grafico') != null
   // Una capa fija: su lugar en la pantalla no depende de cuánto esté bajada
   // la página de atrás. El gráfico arranca a 100 px; debajo, sus paneles y
   // las fechas (150) y el margen de adentro de la caja (16 arriba y abajo).

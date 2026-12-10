@@ -237,7 +237,7 @@ describe('en pantalla completa, el panel le saca lugar al gráfico de precio', (
       if (n.getAttribute?.('data-area-grafico')) return { left: 0, top: 60, width: 1100, height: altoDe(n, 500) }
       const p = n.getAttribute?.('data-panel')
       if (p) return { left: 0, top: 0, width: 1100, height: altoDe(n, DE_SIEMPRE[p]) }
-      if (clase(n).startsWith('bg-bg-1 border border-line/60 rounded-xl')) {
+      if (n.getAttribute?.('data-caja-grafico') != null) {
         const paneles = ['rsi', 'adx', 'squeeze'].reduce((s, k) => s + (area(k) ? altoDe(area(k), DE_SIEMPRE[k]) : 0), 0)
         return { left: 0, top: 50, width: 1200, height: altoDe(grafico(), 500) + 130 + paneles }
       }

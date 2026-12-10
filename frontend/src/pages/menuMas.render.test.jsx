@@ -185,6 +185,25 @@ describe('el puntito de alertas sin ver', () => {
   }
 })
 
+describe('«Gráfico» en el menú de la compu (Nico, 10/12: «pasa muy desapercibido»)', () => {
+  it('del tamaño y el peso de las secciones, no de una fila de adentro', () => {
+    const { html } = menuCompu({ tier: 'pro' }, null)
+    const fila = html.match(/<a[^>]*data-menu="grafico"[^>]*>/)?.[0] || ''
+    expect(fila).toContain('text-[15px]')
+    expect(fila).toContain('font-semibold')
+    // Las secciones (Tu Cartera…) llevan los mismos.
+    expect(html).toMatch(/<button[^>]*text-\[15px\] font-semibold[^>]*>[\s\S]*?Tu Cartera/)
+  })
+  it('dice «Nuevo» mientras dure (el mismo día que lee el resto del menú)', async () => {
+    const { GRAFICO, sigueVigente } = await import('../utils/navegacion')
+    const { html } = menuCompu({ tier: 'pro' }, null)
+    const bloque = html.slice(html.indexOf('data-menu="grafico"'), html.indexOf('Mervall-E AI'))
+    expect(bloque.includes('Nuevo')).toBe(sigueVigente(GRAFICO.resaltadaHasta))
+    expect(sigueVigente(GRAFICO.resaltadaHasta, '2026-12-10')).toBe(true)
+    expect(sigueVigente(GRAFICO.resaltadaHasta, '2026-12-25')).toBe(false)
+  })
+})
+
 describe('la barra de abajo del celular', () => {
   // Es una tercera lista (las pestañas fijas), escrita a mano a propósito:
   // cuáles van abajo es una decisión de diseño. Lo que no puede pasar es que
@@ -197,10 +216,14 @@ describe('la barra de abajo del celular', () => {
       for (const d of destinos(u, c)) expect(menu, d).toContain(d)
     })
   }
-  it('la pantalla de análisis se llama igual que en los menús: "Métricas"', () => {
+  it('«Gráfico» va en la barra, en el lugar de «Métricas» (Nico, 10/12), y Métricas sigue a mano en «Más»', () => {
     const barra = dibujar(MobileTabBar, { tier: 'pro' }, null)
-    expect(barra).toMatch(/href="\/analisis\?tab=diagnostico"[^>]*>[\s\S]*?Métricas/)
+    expect(barra).toMatch(/href="\/grafico"[^>]*>[\s\S]*?Gráfico/)
+    expect(barra).not.toContain('Métricas')
     expect(barra).not.toContain('Insights')
+    const mas = dibujar(More, { tier: 'pro' }, null)
+    expect(rutas(mas)).toContain('/analisis')
+    expect(mas).toContain('Métricas')
   })
   it('el "+" (cargar compras) sólo con una cartera a la vista', () => {
     const conMas = (u, c) => dibujar(MobileTabBar, u, c).includes('Abrir acciones rápidas')

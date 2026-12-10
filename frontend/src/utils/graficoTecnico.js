@@ -37,6 +37,15 @@ export const ACTIVO_DE_ENTRADA = 'SPY'
 // así los dos terminan a la misma altura (antes eran dos 12 sueltos).
 export const MARGEN_ABAJO_PX = 12
 
+// La capa de la pantalla completa del gráfico (LecturaTecnica, Marco con
+// `grande`) y de la sección «Gráfico» (pages/GraficoTecnico.jsx): UNA sola
+// (antes eran dos textos iguales). En el celular, de borde a borde y de un solo
+// color, como TradingView (Nico, 10/12: «Rendi se siente como todo junto»):
+// sin márgenes a los costados ni recuadro alrededor del gráfico; lo que va
+// arriba del gráfico (los botones, el activo) y el análisis llevan su margen.
+export const CAPA_DEL_GRAFICO = 'fixed inset-0 z-[70] overflow-y-auto bg-bg-1 py-2 sm:bg-bg-0 sm:px-4 sm:py-3'
+export const MARGEN_DE_LA_CAPA = 'px-2 sm:px-0'
+
 
 // Forma de ticker, la misma de `_SYMBOL_RE` del servidor (main.py): lo que no
 // la tiene no se guarda ni se abre (una dirección inventada, un fondo «FCI:»).

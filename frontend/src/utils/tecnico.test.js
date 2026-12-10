@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { tarjetas, tarjetaFuerza, tarjetaBandas, tarjetaMovimiento, textoRendPorMovimiento, colorSqueeze, fmtAdx, textoCruceAdx, textoSqueeze, velasSemanales, ADX_CLAVE, veredictoRsi, textoCruceRsi, lineaPromedio, marcas, indiceDeFecha, recortar, tendenciasDistintas, sumarVelaDeHoy, textoVelaDeHoy } from './tecnico'
+import { tarjetas, tarjetaFuerza, tarjetaBandas, tarjetaMovimiento, textoRendPorMovimiento, colorSqueeze, fmtAdx, textoCruceAdx, textoSqueeze, velasSemanales, ADX_CLAVE, veredictoRsi, textoCruceRsi, lineaPromedio, marcas, indiceDeFecha, recortar, tendenciasDistintas, sumarVelaDeHoy, textoVelaDeHoy,
+  pasosDelArrastre, velocidadAlSoltar, pasoDeInercia, INERCIA, extremosVisibles } from './tecnico'
 
 const L = {
   ruedas: 760, fecha: '2026-10-21', precio: 228.97,
@@ -645,5 +646,57 @@ describe('haciaDondeVa: el color del cartel del último precio (Nico, 02/11)', (
     const { haciaDondeVa } = await import('./tecnico')
     expect(haciaDondeVa([{ c: 95 }, { o: 100, c: 98 }], false)).toBe(1)
     expect(haciaDondeVa([], false)).toBe(0)
+  })
+})
+
+// ── El dedo sobre el gráfico (Nico, 10/12: «Rendi se siente trabado») ──────
+describe('pasosDelArrastre: lugares enteros y lo que sobra queda para después', () => {
+  it('con 100 lugares en 1000 px, 25 px son 2 lugares y sobran 5 px', () => {
+    expect(pasosDelArrastre(25, 1000, 100)).toEqual({ frac: 0.02, px: 20 })
+    expect(pasosDelArrastre(-25, 1000, 100)).toEqual({ frac: -0.02, px: -20 })
+  })
+  it('menos de un lugar, o sin medidas: todavía nada', () => {
+    expect(pasosDelArrastre(9, 1000, 100)).toBeNull()
+    expect(pasosDelArrastre(50, 0, 100)).toBeNull()
+    expect(pasosDelArrastre(50, undefined, 100)).toBeNull()
+    expect(pasosDelArrastre(NaN, 1000, 100)).toBeNull()
+  })
+})
+
+describe('la inercia al soltar', () => {
+  it('la velocidad sale de los últimos 100 ms del dedo', () => {
+    const muestras = [{ x: 0, t: 0 }, { x: 10, t: 200 }, { x: 40, t: 260 }, { x: 100, t: 300 }]
+    expect(velocidadAlSoltar(muestras, 300)).toBeCloseTo(90 / 100, 5)   // de x=10 (t=200) a x=100 (t=300)
+    expect(velocidadAlSoltar(muestras, 600)).toBe(0)                     // quieto antes de soltar
+    expect(velocidadAlSoltar([{ x: 5, t: 0 }], 0)).toBe(0)
+  })
+  it('con un tope: dos movimientos casi juntos no lo hacen salir volando', () => {
+    expect(velocidadAlSoltar([{ x: 0, t: 100 }, { x: 200, t: 101 }], 101)).toBe(INERCIA.maxima)
+    expect(velocidadAlSoltar([{ x: 0, t: 100 }, { x: -200, t: 101 }], 101)).toBe(-INERCIA.maxima)
+    expect(velocidadAlSoltar([{ x: 0, t: 100 }, { x: 200, t: 100 }], 100)).toBe(0)
+  })
+  it('se frena sola: a 1,5 px/ms anda unos cientos de px y para en menos de 2 s', () => {
+    let v = 1.5, anduvo = 0, ms = 0
+    while (Math.abs(v) >= INERCIA.parar) { const p = pasoDeInercia(v, 16); v = p.v; anduvo += p.dx; ms += 16 }
+    expect(anduvo).toBeGreaterThan(250)
+    expect(anduvo).toBeLessThan(450)
+    expect(ms).toBeLessThan(2000)
+  })
+})
+
+describe('extremosVisibles: lo más alto y lo más bajo que se ve', () => {
+  const p = (c, h, l) => ({ c, o: c, h, l })
+  it('con velas, la punta de las mechas', () => {
+    expect(extremosVisibles([p(10, 12, 9), p(11, 15, 10), p(9, 10, 7)], true))
+      .toEqual({ alto: { k: 1, precio: 15 }, bajo: { k: 2, precio: 7 } })
+  })
+  it('con línea, los cierres', () => {
+    expect(extremosVisibles([p(10, 12, 9), p(11, 15, 10), p(9, 10, 7)], false))
+      .toEqual({ alto: { k: 1, precio: 11 }, bajo: { k: 2, precio: 9 } })
+  })
+  it('sin precios o todo igual, nada', () => {
+    expect(extremosVisibles([], true)).toBeNull()
+    expect(extremosVisibles([p(10, 10, 10)], true)).toBeNull()
+    expect(extremosVisibles([{ c: null }, { c: 5 }, { c: 5 }], false)).toBeNull()
   })
 })

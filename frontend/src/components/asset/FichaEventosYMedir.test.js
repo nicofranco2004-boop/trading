@@ -458,14 +458,20 @@ describe('en el celular (un gráfico angosto, Nico 29/10)', () => {
   it('con un dedo, lo que promete la ayuda: deslizar mueve el gráfico en el tiempo; mantener apretado y deslizar muestra cada día', async () => {
     angosto()
     await dibujar()
-    const t = (cx, cy = 100) => ({ touches: [{ clientX: cx, clientY: cy }], changedTouches: [{ clientX: cx, clientY: cy }] })
+    // Con la hora de cada toque (ms): sin ella, React les pone la del reloj y
+    // dos movimientos en el mismo milisegundo son un deslizamiento rapidísimo,
+    // que al soltar sigue andando (la inercia, 10/12).
+    let ms = 1000
+    const t = (cx, cy = 100) => ({ timeStamp: (ms += 16), touches: [{ clientX: cx, clientY: cy }], changedTouches: [{ clientX: cx, clientY: cy }] })
+    const soltarQuieto = (cx, cy = 100) => ({ timeStamp: (ms += 400), touches: [], changedTouches: [{ clientX: cx, clientY: cy }] })
     const globo = () => todos(montado.contenedor, n => n.getAttribute?.('data-globo') != null)[0]
     const n = diasRecientes(300, puntos.length), lugares = n + margenDerecho(n)
-    // Deslizar hacia la derecha: para atrás en el tiempo (como arrastrar con el mouse).
+    // Deslizar hacia la derecha: para atrás en el tiempo (como arrastrar con el
+    // mouse), y soltar con el dedo quieto: el gráfico queda donde lo dejaste.
     await evento('touchstart', grafico(), t(200))
     for (const x of [400, 600]) await evento('touchmove', grafico(), t(x))
     expect(globo()).toBeUndefined()                  // mientras se mueve, sin el globo encima
-    await evento('touchend', grafico(), { touches: [], changedTouches: [{ clientX: 600, clientY: 100 }] })
+    await evento('touchend', grafico(), soltarQuieto(600))
     await redibujar()
     const corrido = Math.round(0.2 * lugares) * 2   // 400 px de 1000: dos pasos del 20 %
     expect(await primerDia()).toContain(`, el ${fecha(puntos[700 - n - corrido].d)}.`)

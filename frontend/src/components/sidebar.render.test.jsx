@@ -56,7 +56,7 @@ describe('<Sidebar> se dibuja con la lista compartida', () => {
     guardado = { rendi_sidebar_collapsed: 'true' }
     try {
       const nav = dibujar({ tier: 'pro' }).split('<nav')[1]
-      expect(nav).toMatch(/href="\/grafico"[^>]*title="Gráfico"|title="Gráfico"[^>]*href="\/grafico"/)
+      expect(nav).toMatch(/href="\/grafico"[^>]*title="Gráfico( · Nuevo)?"|title="Gráfico( · Nuevo)?"[^>]*href="\/grafico"/)
     } finally { guardado = {} }
   })
   it('usuario común: Tu Cartera, Salud de cartera, Análisis de mercado y Alertas (Importar va adentro de Registrar)', () => {

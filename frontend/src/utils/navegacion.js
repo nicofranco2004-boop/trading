@@ -79,7 +79,10 @@ export const GROUPS = [
 // misma lista y el mismo activo abierto; una puerta más, no una copia. Va
 // fuera del acordeón, arriba de todo, para que no haya que abrir nada. Lo ve
 // todo el que ve el análisis técnico, también el asesor en su nivel.
-export const GRAFICO = { to: '/grafico', label: 'Gráfico', icon: ChartSpline }
+// `resaltadaHasta`: dice «Nuevo» hasta ese día (Nico, 10/12: «en la compu pasa
+// muy desapercibido, tuve 20 segundos usando Rendi y recién ahí lo vi»).
+export const FIN_DEL_NUEVO_GRAFICO = '2026-12-24'
+export const GRAFICO = { to: '/grafico', label: 'Gráfico', icon: ChartSpline, resaltadaHasta: FIN_DEL_NUEVO_GRAFICO }
 
 // Sueltos — siempre visibles, fuera del acordeón (acciones a mano). El puntito
 // de "Alertas" ya NO es estático: se muestra sólo si hay eventos sin ver

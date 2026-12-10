@@ -266,19 +266,30 @@ export default function Sidebar() {
         {/* «Gráfico»: el gráfico solo, en pantalla completa, a un toque (Nico,
             09/12). Fuera del acordeón, para no tener que abrir nada
             (utils/navegacion.js, GRAFICO). */}
-        {grafico && (
-          <div className="mb-4">
-            <NavLink to={grafico.to} title={collapsed ? grafico.label : undefined} data-menu="grafico"
-              onMouseEnter={() => prefetchRoute(grafico.to)} onFocus={() => prefetchRoute(grafico.to)}
-              className={rowCls}>
-              {({ isActive }) => (<>
-                {isActive && <ActiveBar />}
-                <grafico.icon size={18} strokeWidth={1.75} aria-hidden="true" />
-                {!collapsed && <span>{grafico.label}</span>}
-              </>)}
-            </NavLink>
-          </div>
-        )}
+        {/* Del tamaño y el peso de «Tu Cartera» y las otras secciones, y con
+            «Nuevo» mientras dure (Nico, 10/12: «en la compu pasa muy
+            desapercibido»). Antes era una fila chica y gris, como las de adentro
+            de una sección, arriba de Mervall-E (violeta, con su robot), que se
+            llevaba la mirada. */}
+        {grafico && (() => {
+          const nuevo = sigueVigente(grafico.resaltadaHasta)
+          return (
+            <div className="mb-4">
+              <NavLink to={grafico.to} title={collapsed ? `${grafico.label}${nuevo ? ' · Nuevo' : ''}` : undefined} data-menu="grafico"
+                onMouseEnter={() => prefetchRoute(grafico.to)} onFocus={() => prefetchRoute(grafico.to)}
+                className={({ isActive }) => `relative flex items-center gap-2.5 ${collapsed ? 'justify-center px-2 py-2.5' : 'pl-3 pr-2.5 py-3'} rounded text-[15px] font-semibold transition-colors ${
+                  isActive ? 'text-ink-0 bg-bg-2' : `text-ink-1 hover:text-ink-0 ${nuevo ? FILA_RESALTADA : 'hover:bg-bg-1'}`}`}>
+                {({ isActive }) => (<>
+                  {isActive && <ActiveBar />}
+                  <grafico.icon size={18} strokeWidth={1.75} aria-hidden="true" className="text-data-violet" />
+                  {!collapsed && <span className="flex-1 min-w-0 truncate">{grafico.label}</span>}
+                  {!collapsed && nuevo && <EtiquetaNuevo />}
+                  {collapsed && nuevo && <><span aria-hidden="true" className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-data-violet ring-2 ring-bg-0" /><span className="sr-only">Nuevo</span></>}
+                </>)}
+              </NavLink>
+            </div>
+          )
+        })()}
 
         {/* Mervall-E AI — botón especial que abre drawer (no navega). En contexto
             de cliente el coach opera sobre LA CUENTA DEL CLIENTE (la IA sigue
