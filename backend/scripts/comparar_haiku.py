@@ -10,6 +10,16 @@ más lo que costó y lo que tardó cada una.
   · 3 resúmenes de fundamentales: una empresa que crece mucho, una estable y
     una que pierde plata.
 
+Con --metricas, en lugar de esos 5, las dos lecturas de Métricas («Analizar mi
+cartera» del Diagnóstico y «Analizar mi perfil»). Esos paquetes los arma el MISMO
+código que en producción (ai/builders/), sobre las bases de ejemplo de las pruebas;
+lo que en producción sale de los precios del día va inventado y marcado.
+
+Ojo (10/12/2026): el ✦ «Analizar» de cada pantalla ya NO usa Haiku: abre la
+conversación con Mervall-E (Sonnet). Haiku lo usan sólo el resumen de la ficha de
+fundamentales y las dos lecturas de Métricas. Los 2 casos del Inicio quedan como
+referencia, pero no miden algo que Haiku haga hoy en vivo.
+
 Configuraciones:
   · Haiku 4.5 tal como corre hoy (techo 2.500, sin razonamiento).
   · Haiku 5.5 tal como queda con el cambio (razonamiento "low", techo 6.000).
@@ -154,6 +164,75 @@ def paquetes():
     ]
 
 
+def paquetes_metricas():
+    """(clave, título, pantalla del registro, tier, paquete) de las dos lecturas de Métricas.
+
+    El paquete lo arma el builder real sobre las bases de ejemplo de las pruebas
+    (tests/test_ai_insights_summary.py y tests/test_ai_profile_crosses.py). En esas
+    bases no hay precios: lo que en producción sale de ellos (ganancia sin realizar,
+    caída, S&P del período, peso de cada posición) va inventado abajo, a mano."""
+    sys.path.insert(0, str(BACKEND / "tests"))
+    from test_ai_insights_summary import _conn as base_diagnostico
+    from test_ai_profile_crosses import _conn as base_perfil, _PROFILE
+    from ai.builders.insights_summary import build as armar_diagnostico
+    from ai.builders.profile_summary import build as armar_perfil
+
+    def diagnostico(hallazgos, veredictos, tenencias, n, total, exposicion, ganancia, caida, sp, inflacion):
+        p = armar_diagnostico(base_diagnostico(), 1, archetype="completo", findings=hallazgos,
+                              verdicts=veredictos, months_tracked=17, missing_prices=[])
+        # ── inventado: en producción sale de los precios del día ──
+        p["current_holdings_top"] = [
+            {"ticker": t, "market_value_usd": round(total * w / 100, 2), "share_pct": w,
+             "unrealized_pnl_usd": round(total * w / 100 * g / (100 + g), 2),
+             "unrealized_pnl_pct": g, "broker": b, "status": "open"}
+            for t, w, g, b in tenencias]
+        p["context"].update(n_positions=n, total_equity_usd=total)
+        p["exposure"] = exposicion
+        p["unrealized_pnl_total_usd"] = ganancia
+        p["drawdown"].update(caida, insufficient_data=False)
+        p["drawdown"].pop("reason", None)
+        p["vs_benchmarks"] = {"sp500_pct": sp, "inflation_ar_pct": inflacion}
+        p["investor_profile"] = dict(_PROFILE)   # main.py lo suma si hizo el test
+        return p
+
+    def perfil(posiciones, ventas):
+        ops = [(f"2026-{m:02d}-1{m % 9}", "Venta") for m in range(12 - ventas, 12)]
+        ops.append(("2026-05-05", "Compra"))
+        p = armar_perfil(base_perfil(positions=posiciones, operations=ops), 1)
+        p["investor_profile"] = dict(_PROFILE)
+        return p
+
+    return [
+        ("diag_pro", "Métricas · Analizar mi cartera · plan Pro", "insights.summary", "pro",
+         diagnostico(
+             [{"category": "Riesgo", "severity": "urgent", "text": "**Concentración**: NVDA es el 38 % de la cartera."},
+              {"category": "Comportamiento", "severity": "warning", "text": "Vendiste INTC con ganancia y esa plata quedó en efectivo."},
+              {"category": "Moneda", "severity": "info", "text": "El 20 % está en activos argentinos."}],
+             [{"label": "S&P 500", "pct": -3.2, "desde": "2025-07"},
+              {"label": "Inflación", "pct": 6.2, "desde": "2025-07"},
+              {"label": "Dólar", "pct": 4.1, "desde": "2025-07"}],
+             [("NVDA", 38.0, 42.0, "Schwab"), ("MELI", 22.0, 15.0, "Schwab"), ("GGAL", 12.0, -9.0, "Balanz")],
+             7, 32500.0, {"cash_pct": 18.0, "ar_pct": 20.0, "us_pct": 62.0, "crypto_pct": 0.0}, 4850.0,
+             {"medido_desde": "2025-07-01", "medido_hasta": "2026-12-09", "incluye_hoy": True,
+              "current_pct": -4.2, "max_pct": -18.5, "max_date": "2025-04-08", "days_since_peak": 12},
+             14.8, 27.4)),
+        ("diag_free", "Métricas · Analizar mi cartera · plan Free", "insights.summary", "free",
+         diagnostico(
+             [{"category": "Riesgo", "severity": "urgent", "text": "**Concentración**: GGAL es el 45 % de la cartera."},
+              {"category": "Moneda", "severity": "warning", "text": "El 75 % está en activos argentinos."}],
+             [{"label": "Inflación", "pct": -6.4, "desde": "2025-11"},
+              {"label": "Dólar", "pct": 3.0, "desde": "2025-11"},
+              {"label": "S&P 500", "pct": -9.1, "desde": "2025-11"}],
+             [("GGAL", 45.0, -12.0, "Balanz"), ("YPF", 30.0, 8.0, "Balanz")],
+             2, 5400.0, {"cash_pct": 25.0, "ar_pct": 75.0, "us_pct": 0.0, "crypto_pct": 0.0}, -190.0,
+             {"medido_desde": "2025-11-01", "medido_hasta": "2026-12-09", "incluye_hoy": True,
+              "current_pct": -11.0, "max_pct": -16.0, "max_date": "2026-10-02", "days_since_peak": 69},
+             12.1, 22.0)),
+        ("perfil_pro", "Métricas · Analizar mi perfil · plan Pro", "profile.summary", "pro",
+         perfil([("BTC", 9000, 0), ("AAPL", 6000, 0), ("ETH", 4000, 0), ("USDT", 1500, 0)], 6)),
+    ]
+
+
 CONFIGS = [
     # (clave, título, modelo, effort, max_tokens)
     ("h45", "Haiku 4.5 (hoy)", "claude-haiku-4-5", None, 2500),
@@ -191,20 +270,23 @@ def _probar_clave():
 
 # ─── Correr ──────────────────────────────────────────────────────────────────
 
-def correr(configs):
+def correr(configs, casos):
     from ai import llm
     from ai.prompts import render_dashboard_prompt, render_fundamentals_prompt, is_descriptive_tier
+    from ai.registry import REGISTRY
     from ai.schema import AnalysisResult
     # El formato de salida del resumen vive en main.py; se usa ése y no una
     # copia (DB_PATH ya apunta a una base temporal: el import no toca datos).
     from main import FundamentalsAISummary
 
     filas = []
-    for clave, titulo, tipo, tier, paquete in paquetes():
+    for clave, titulo, tipo, tier, paquete in casos:
         if tipo == "pantalla":
             sistema, salida = render_dashboard_prompt(tier=tier), AnalysisResult
-        else:
+        elif tipo == "fundamentales":
             sistema, salida = render_fundamentals_prompt(tier=tier), FundamentalsAISummary
+        else:   # una pantalla del registro, igual que /api/ai/analyze
+            sistema, salida = REGISTRY[tipo][1](tier=tier), AnalysisResult
         fila = {"clave": clave, "titulo": titulo, "tier": tier, "paquete": paquete, "resultados": {}}
         for ck, ctitulo, modelo, effort, techo in configs:
             print(f"  {titulo} → {ctitulo} …", flush=True)
@@ -298,7 +380,7 @@ pre{{white-space:pre-wrap;font-size:12px;background:var(--card);padding:10px;bor
 details{{margin-bottom:10px;color:var(--mut)}}
 </style></head><body>
 <h1>Haiku 4.5 contra Haiku 5.5</h1>
-<p class="sub">Mismos 5 paquetes (números inventados), mismas instrucciones que producción. Medido el {date.today().isoformat()}.</p>
+<p class="sub">Mismos {len(filas)} paquetes (números inventados), mismas instrucciones que producción. Medido el {date.today().isoformat()}.</p>
 <table><tr><th>Configuración</th><th>Total</th><th>Por análisis</th><th>Tarda (promedio)</th><th>Fallas</th></tr>{resumen}</table>
 {''.join(bloques)}
 </body></html>"""
@@ -308,13 +390,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--salida", default=f"comparacion_haiku_{date.today().isoformat()}")
     ap.add_argument("--tambien-medium", action="store_true")
+    ap.add_argument("--metricas", action="store_true",
+                    help="las dos lecturas de Métricas en lugar del Inicio y fundamentales")
     ap.add_argument("--solo-paquetes", action="store_true")
     ap.add_argument("--pedir-clave", action="store_true",
                     help="pide la clave al arrancar (no se ve al pegarla y no se guarda en ningún lado)")
     a = ap.parse_args()
 
+    casos = paquetes_metricas() if a.metricas else paquetes()
     if a.solo_paquetes:
-        for clave, titulo, tipo, tier, paquete in paquetes():
+        for clave, titulo, tipo, tier, paquete in casos:
             print(f"── {titulo} ({tipo}, plan {tier})")
             print(json.dumps(paquete, ensure_ascii=False, indent=2))
         return
@@ -328,7 +413,7 @@ def main():
         sys.exit("✋ No hay ANTHROPIC_API_KEY (ni en el entorno ni en backend/.env).")
     _probar_clave()
     configs = CONFIGS + ([CONFIG_MEDIUM] if a.tambien_medium else [])
-    filas = correr(configs)
+    filas = correr(configs, casos)
     out = Path(a.salida).expanduser()
     out.mkdir(parents=True, exist_ok=True)
     (out / "resultados.json").write_text(json.dumps(filas, ensure_ascii=False, indent=2))
