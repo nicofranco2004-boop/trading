@@ -42,6 +42,23 @@ describe('<Sidebar> se dibuja con la lista compartida', () => {
     const orden = ['/dashboard', '/posiciones', '/operaciones', '/analisis', '/perfil-inversor', '/', '/analisis-tecnico', '/fundamentals', '/novedades']
     expect(r.filter(to => orden.includes(to))).toEqual(orden)
   })
+  it('«Gráfico» (Nico, 09/12/2026): a un toque, suelto arriba de las secciones, para todos', () => {
+    for (const [u, c] of [[{ tier: 'pro' }, null], [{ tier: 'advisor' }, null], [{ tier: 'advisor' }, { id: 7 }]]) {
+      const html = dibujar(u, c)
+      const nav = html.slice(html.indexOf('<nav'))
+      // Una sola vez, antes de la primera sección: no hay que abrir nada.
+      expect(rutas(nav).filter(to => to === '/grafico')).toEqual(['/grafico'])
+      const primeraSeccion = Math.min(...['>Tu Cartera<', '>Análisis de mercado<'].map(t => nav.indexOf(t)).filter(i => i > 0))
+      expect(nav.indexOf('href="/grafico"')).toBeLessThan(primeraSeccion)
+      expect(nav).toContain('>Gráfico<')
+    }
+    // Achicado, su ícono, con el nombre al pasar el mouse.
+    guardado = { rendi_sidebar_collapsed: 'true' }
+    try {
+      const nav = dibujar({ tier: 'pro' }).split('<nav')[1]
+      expect(nav).toMatch(/href="\/grafico"[^>]*title="Gráfico"|title="Gráfico"[^>]*href="\/grafico"/)
+    } finally { guardado = {} }
+  })
   it('usuario común: Tu Cartera, Salud de cartera, Análisis de mercado y Alertas (Importar va adentro de Registrar)', () => {
     const r = rutas(dibujar({ tier: 'pro' }))
     for (const to of ['/dashboard', '/posiciones', '/operaciones', '/', '/analisis-tecnico', '/novedades', '/analisis', '/fundamentals', '/perfil-inversor', '/alertas']) {

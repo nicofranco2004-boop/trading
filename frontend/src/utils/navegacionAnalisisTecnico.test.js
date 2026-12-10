@@ -6,7 +6,7 @@
 // buscador ⌘K leen esta misma lista (utils/navegacion.js); la compu contra el
 // celular, dibujados, la cuida menuMas.render.test.jsx.
 import { describe, it, expect } from 'vitest'
-import { GROUPS, pantallasVisibles, menuVisible, RESUMEN_DEL_ASESOR } from './navegacion'
+import { GROUPS, GRAFICO, pantallasVisibles, menuVisible, RESUMEN_DEL_ASESOR } from './navegacion'
 import { seccionesDelMenuMas } from '../pages/More'
 import { pestanaDe, pestanasPara } from '../pages/AnalisisTecnico'
 
@@ -14,6 +14,19 @@ const grupo = (id) => GROUPS.find(g => g.id === id)
 const items = (id) => grupo(id).items.map(i => [i.to, i.label])
 
 describe('el menú del recuadro 22', () => {
+  it('«Gráfico» (Nico, 09/12/2026): lo ven todos; fuera del acordeón en la compu, en Análisis de mercado del buscador y de «Más»', () => {
+    expect(GRAFICO.to).toBe('/grafico')
+    for (const [user, clientCtx] of [[{ tier: 'pro' }, null], [{ tier: 'free' }, null], [{ tier: 'advisor' }, null], [{ tier: 'advisor' }, { id: 7, label: 'Ana' }]]) {
+      const m = menuVisible({ user, clientCtx })
+      expect(m.grafico).toBe(GRAFICO)
+      // No es una fila de ninguna sección: no hay que abrir nada para verlo.
+      expect(m.groups.flatMap(g => g.items).some(i => i.to === '/grafico')).toBe(false)
+      const enLaLista = pantallasVisibles({ user, clientCtx }).filter(i => i.to === '/grafico')
+      expect(enLaLista).toHaveLength(1)
+      expect(enLaLista[0].grupo).toBe('Análisis de mercado')
+    }
+  })
+
   it('Tu Cartera queda igual', () => {
     expect(grupo('cartera').label).toBe('Tu Cartera')
     expect(items('cartera')).toEqual([['/dashboard', 'Dashboard'], ['/posiciones', 'Cartera'], ['/operaciones', 'Movimientos']])
@@ -36,7 +49,9 @@ describe('el menú del recuadro 22', () => {
     const secciones = seccionesDelMenuMas(pantallasVisibles({ user: { tier: 'pro' } }))
     const de = (label) => secciones.find(s => s.label === label)?.items.map(i => i.to)
     expect(de('Salud de cartera')).toEqual(['/analisis', '/perfil-inversor'])
-    expect(de('Análisis de mercado')).toEqual(['/', '/analisis-tecnico', '/fundamentals', '/novedades'])
+    // «Gráfico» primero (Nico, 09/12/2026): en la compu va suelto arriba del
+    // menú, pero en «Más» es del mercado.
+    expect(de('Análisis de mercado')).toEqual(['/grafico', '/', '/analisis-tecnico', '/fundamentals', '/novedades'])
     const tecnico = secciones.flatMap(s => s.items).find(i => i.to === '/analisis-tecnico')
     expect(tecnico.sub).toBe('Tu cartera y tu watchlist, con su análisis técnico')
     expect(secciones.flatMap(s => s.items).some(i => /calidad de cartera/i.test(i.label))).toBe(false)
@@ -71,7 +86,7 @@ describe('el menú del recuadro 22', () => {
     // Lo mismo en «Más» del celular: en su sección, con la ayuda de su caso.
     const secciones = seccionesDelMenuMas(pantallasVisibles({ user: asesor }), { atOwnLevel: true })
     const mercado = secciones.find(s => s.label === 'Análisis de mercado')
-    expect(mercado.items.map(i => i.to)).toEqual([RESUMEN_DEL_ASESOR, '/analisis-tecnico', '/fundamentals'])
+    expect(mercado.items.map(i => i.to)).toEqual(['/grafico', RESUMEN_DEL_ASESOR, '/analisis-tecnico', '/fundamentals'])
     expect(mercado.items.find(i => i.to === '/analisis-tecnico').sub).toMatch(/tus clientes/)
     expect(secciones.find(s => s.label === 'Plan Asesor').items.map(i => i.to)).toContain('/novedades')
   })

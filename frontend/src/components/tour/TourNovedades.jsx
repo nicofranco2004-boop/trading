@@ -15,11 +15,16 @@ import { CATALOGO } from '../../utils/catalogoDelAlmacen'
 import { recienConfigurado } from '../../utils/bienvenidaObligatoria'
 
 // Nunca en las pantallas que piden la pantalla entera (login, alta de cuenta,
-// la primera lectura). Y no en la misma visita en que terminó la bienvenida
-// obligatoria: aterriza en el inicio con la lista de primeros pasos y ya tuvo
-// bastante; le toca la próxima vez que entre (utils/bienvenidaObligatoria.js).
+// la primera lectura). Tampoco en la sección «Gráfico» (/grafico): su capa tapa
+// el menú, la barra de arriba y la burbuja de Mervall-E, que son lo que el
+// paseo señala; se veía el primer cartel apuntando a una burbuja escondida
+// (visto en el navegador el 09/12/2026). Le toca al volver a Rendi.
+// Y no en la misma visita en que terminó la bienvenida obligatoria: aterriza en
+// el inicio con la lista de primeros pasos y ya tuvo bastante; le toca la
+// próxima vez que entre (utils/bienvenidaObligatoria.js).
 const PANTALLA_ENTERA = /^\/(login|registro|onboarding|bienvenida|claim|verify-email|reset-password)/
-export const dondeVaNovedades = (pathname) => !PANTALLA_ENTERA.test(pathname) && !recienConfigurado()
+const TAPA_EL_MENU = /^\/grafico\/?$/
+export const dondeVaNovedades = (pathname) => !PANTALLA_ENTERA.test(pathname) && !TAPA_EL_MENU.test(pathname) && !recienConfigurado()
 
 export default function TourNovedades() {
   return (

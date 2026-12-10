@@ -514,6 +514,32 @@ describe('en el celular (un gráfico angosto, Nico 29/10)', () => {
     expect(panel).toBeGreaterThan(-1)
     expect(t.indexOf('Pellizcá')).toBeLessThan(panel)
   })
+
+  // Sólo en las primeras visitas (Nico, 09/12/2026): TradingView no la muestra
+  // nunca, y ese renglón es del gráfico. Cuenta visitas, no gráficos.
+  it('la ayuda de cómo se usa: en las 3 primeras visitas, y no se esfuma en medio de una', async () => {
+    const { olvidarVisitaDeLaAyuda, VISITAS_CON_AYUDA } = await import('./LecturaTecnica')
+    const ayuda = () => todos(montado.contenedor, n => n.getAttribute?.('data-ayuda') != null)[0]
+    try {
+      // La última visita con ayuda: se ve, y queda anotada.
+      olvidarVisitaDeLaAyuda()
+      localStorage.setItem('rendi_grafico_ayuda', String(VISITAS_CON_AYUDA - 1))
+      await dibujar()
+      expect(texto(ayuda())).toContain('Pellizcá para acercar')
+      expect(texto(ayuda())).toContain('Ruedita: acercar o alejar')
+      expect(localStorage.getItem('rendi_grafico_ayuda')).toBe(String(VISITAS_CON_AYUDA))
+      // Otro gráfico en la MISMA visita (cambiaste de activo): sigue ahí.
+      await montado.desmontar()
+      await dibujar()
+      expect(texto(ayuda())).toContain('Pellizcá para acercar')
+      expect(localStorage.getItem('rendi_grafico_ayuda')).toBe(String(VISITAS_CON_AYUDA))
+      // La visita siguiente: ya no, ni la del celular ni la de la compu.
+      await montado.desmontar()
+      olvidarVisitaDeLaAyuda()
+      await dibujar()
+      expect(texto(ayuda())).not.toMatch(/Pellizcá|Ruedita/)
+    } finally { olvidarVisitaDeLaAyuda() }
+  })
 })
 
 describe('desde que lo tenés', () => {

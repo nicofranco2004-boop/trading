@@ -89,6 +89,10 @@ const ALTO_MINIMO_PX = 480
 // `--alto-barra-celular` + 8 px; medido en 1440 × 900: de 93 a 119 px). Más
 // arriba, la burbuja tapaba los botones de la lista.
 const PEGADA_ARRIBA = { top: 'calc(var(--alto-barra-celular, 80px) + 48px)' }
+// En la sección «Gráfico» (`enCapa`: pages/GraficoTecnico, `pantallaEntera`)
+// la página es una capa (z-70) que tapa la burbuja (z-40): ese hueco empujaba
+// la lista 82 px más abajo que el gráfico. Ahí arranca a la altura del gráfico.
+const PEGADA_EN_LA_CAPA = { top: 0 }
 
 /** El alto de la lista en la compu: lo que le queda a la pantalla debajo de
  *  donde empieza (o, pegada arriba al bajar, la pantalla menos los márgenes).
@@ -125,7 +129,7 @@ function useAltoHastaAbajo(ref, abierta) {
 export function BotonDeLaLista({ abierta, onAlternar }) {
   return (
     <button type="button" onClick={onAlternar} aria-pressed={abierta} aria-controls="lista-del-grafico"
-      className={`ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-[13.5px] font-semibold text-ink-0 lg:hidden ${
+      className={`ml-auto shrink-0 inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-[13.5px] font-semibold text-ink-0 lg:hidden ${
         abierta ? 'border-line-3 bg-bg-3' : 'border-line bg-bg-2'}`}>
       <IconoLista />
       Tu lista
@@ -167,8 +171,9 @@ export function IconoBandera({ id, size = 13 }) {
  * que no hay «Cartera» para elegir, y el puntito de «lo tenés» es «lo tiene
  * alguno de tus clientes» (`datos.tenencias` es lo de sus clientes).
  */
-export default function ListaDelGrafico({ datos, activo, onElegir, deLaFicha = null, vista: v, cliente = null, recientes = [], libro = false }) {
+export default function ListaDelGrafico({ datos, activo, onElegir, deLaFicha = null, vista: v, cliente = null, recientes = [], libro = false, enCapa = false }) {
   const { vista, abierta, compu, cambiar } = v
+  const pegada = enCapa ? PEGADA_EN_LA_CAPA : PEGADA_ARRIBA
   const { hidden } = usePrivacy()
   const [buscando, setBuscando] = useState(false)
   const [opciones, setOpciones] = useState(false)
@@ -243,7 +248,7 @@ export default function ListaDelGrafico({ datos, activo, onElegir, deLaFicha = n
 
   return (
     <>
-      <div ref={caja} style={PEGADA_ARRIBA} className={abierta ? 'contents lg:sticky lg:block lg:w-[336px] lg:shrink-0 lg:self-start' : 'hidden'}>
+      <div ref={caja} style={pegada} className={abierta ? 'contents lg:sticky lg:block lg:w-[336px] lg:shrink-0 lg:self-start' : 'hidden'}>
         <section id="lista-del-grafico" ref={seccion} aria-label={enCartera ? tituloCartera : titulo}
           className="fixed inset-x-0 bottom-0 z-[60] flex h-[55vh] flex-col overflow-hidden rounded-t-xl border-t border-line-3 bg-bg-1 text-ink-0 shadow-2xl lg:absolute lg:inset-0 lg:z-auto lg:h-auto lg:rounded-xl lg:border lg:border-line lg:shadow-none">
           {/* La manija de la hoja, en el celular. */}
@@ -406,7 +411,7 @@ export default function ListaDelGrafico({ datos, activo, onElegir, deLaFicha = n
 
       {/* La columnita del borde, en la compu: abre y cierra la lista. */}
       <div className="hidden w-12 shrink-0 flex-col items-center border-l border-line pt-1 lg:flex">
-        <button type="button" style={PEGADA_ARRIBA} onClick={() => (abierta ? cerrar() : cambiar({ abierta: true }))} aria-pressed={abierta}
+        <button type="button" style={pegada} onClick={() => (abierta ? cerrar() : cambiar({ abierta: true }))} aria-pressed={abierta}
           aria-controls="lista-del-grafico" aria-label={abierta ? `Cerrar ${titulo.toLowerCase()}` : `Abrir ${titulo.toLowerCase()}`}
           className={`sticky inline-flex h-12 w-[42px] flex-col items-center justify-center gap-0.5 rounded-lg border transition-colors ${
             abierta ? 'border-line-3 bg-bg-3 text-ink-0' : 'border-line text-ink-2 hover:text-ink-0'}`}>

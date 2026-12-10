@@ -207,15 +207,20 @@ describe('el panel «Indicadores»: tarjetas, cerrado de entrada', () => {
   })
 
   it('el panel toma el ancho y el alto del gráfico entero, no el de la caja de la lista', async () => {
-    // Un celular (medido en el navegador el 08/12): el gráfico mide 317 de ancho
-    // y lo que se observa es el área de dibujo, 245 × 341 (le deja 72 a la
-    // columna de precios). La caja de la lista se frena antes de esa columna y
-    // el panel quedaba en 229 o 237 px: las tarjetas cortaban todo, hasta «Alcista».
+    // Un celular (medido en el navegador el 08/12): lo que se observa es el área
+    // de dibujo, 245 × 341; a su derecha queda la columna de precios. La caja de
+    // la lista se frena antes de esa columna y el panel quedaba en 229 o 237 px:
+    // las tarjetas cortaban todo, hasta «Alcista». La columna mide lo que piden
+    // sus precios desde el 09/12 (antes, 72 fijos): el gráfico entero es el área
+    // más ese ancho, que dice `data-lugar-precios`.
     globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb } observe() { this.cb([{ contentRect: { width: 245, height: 341 } }]) } disconnect() {} }
     try {
       await dibujar()
       const panel = nodos(n => attr(n, 'data-panel-indicadores') != null)[0]
-      expect(panel.style.width).toBe('309px')        // el gráfico entero (317), 4 px de cada lado
+      const lugar = Number(attr(nodos(n => attr(n, 'data-lugar-precios') != null)[0], 'data-lugar-precios'))
+      expect(lugar).toBeGreaterThanOrEqual(52)
+      expect(lugar).toBeLessThan(72)                 // precios de 3 cifras: más angosta que antes
+      expect(panel.style.width).toBe(`${245 + lugar - 8}px`)   // el gráfico entero, 4 px de cada lado
       expect(panel.style.maxHeight).toBe('297px')    // y lo que no entra, se desplaza adentro
       expect(attr(panel, 'class')).toContain('overflow-y-auto')
     } finally {

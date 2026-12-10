@@ -99,7 +99,7 @@ const boton = (capa) => uno(n => n.nodeName === 'BUTTON' && n.getAttribute?.('da
 // El alto que pide un nodo («h-[68vh] min-h-72 sm:h-[74vh]»): lo único que
 // este navegador de prueba no mide, así que se compara lo pedido.
 const alto = (n) => clase(n).split(/\s+/).filter(c => /^(sm:)?(min-)?h-/.test(c)).sort().join(' ')
-const areaDelGrafico = () => uno(n => n.nodeName === 'DIV' && clase(n).startsWith('relative mr-[72px]') && clase(n).includes('touch-pan-y'))
+const areaDelGrafico = () => uno(n => n.nodeName === 'DIV' && n.getAttribute?.('data-area-grafico') === 'grafico')
 const cargandoGrafico = () => uno(n => n.getAttribute?.('role') === 'status' && n.getAttribute('aria-label') === 'Cargando gráfico')
 
 async function abrir() {
@@ -339,5 +339,104 @@ describe('pestaña «Gráfico» en la compu: hasta abajo y los botones en el ren
     expect(seccion().getAttribute('role')).toBeNull()
     expect(pantallaEn(hueco)).not.toBeNull()
     expect(pantallaEn(seccion())).toBeNull()
+  })
+
+  // En el celular el renglón del activo es UNA fila que se desliza de costado
+  // (Nico, 09/12/2026, como TradingView): los botones no se parten, «Compartir»
+  // va ahí y no abajo al lado de la ayuda, y los menús van fijos en la
+  // pantalla (uno `absolute` quedaba cortado por la fila).
+  it('en la fila que se desliza: sin partirse, con «Compartir», y los menús fijos en la pantalla', async () => {
+    const hueco = document.createElement('div')
+    await abrirCon({ botonesEn: hueco })
+    const grupo = enLaPagina(hueco, n => n.getAttribute?.('data-tour') === 'grafico-vista')
+    const clases = clase(grupo).split(' ')
+    expect(clases).not.toContain('flex-wrap')
+    expect(clases).toContain('lg:flex-wrap')
+    const compartirArriba = enLaPagina(hueco, n => n.nodeName === 'BUTTON' && n.getAttribute?.('data-capa') === 'compartir')
+    expect(compartirArriba).not.toBeNull()
+    expect(clase(compartirArriba).split(' ')).not.toContain('hidden')
+    // Primero cada cuánto es una vela y el período (en la compu, el orden de siempre).
+    for (const capa of ['intervalo', 'vista']) {
+      const caja = enLaPagina(hueco, n => n.nodeName === 'BUTTON' && n.getAttribute?.('data-capa') === capa).parentNode
+      expect(clase(caja).split(' ')).toEqual(expect.arrayContaining(['order-first', 'lg:order-none']))
+    }
+    // Uno solo: el de abajo (al lado de la ayuda) no se dibuja.
+    expect(todos(n => n.nodeName === 'BUTTON' && n.getAttribute?.('data-capa') === 'compartir')).toHaveLength(0)
+
+    // El menú de cada cuánto es una vela: colgado del botón, fijo en la pantalla.
+    medidas((n) => (n.getAttribute?.('data-capa') === 'intervalo' ? { left: 300, top: 10, width: 40, height: 32 } : null))
+    const intervalo = enLaPagina(hueco, n => n.nodeName === 'BUTTON' && n.getAttribute?.('data-capa') === 'intervalo')
+    await clic(hueco, intervalo)
+    const menu = enLaPagina(hueco, n => n.getAttribute?.('role') === 'menu' && n.getAttribute?.('aria-label') === 'Cada vela es')
+    expect(menu).not.toBeNull()
+    expect(clase(menu).split(' ')).toContain('fixed')
+    expect(clase(menu)).not.toContain('absolute')
+    expect(parseFloat(menu.style.top)).toBe(46)       // 10 + 32 + 4 abajo del botón
+    // Pegado a la derecha del botón: su borde derecho (340), corrido su propio ancho.
+    expect(parseFloat(menu.style.left)).toBe(340)
+    expect(clase(menu).split(' ')).toContain('-translate-x-full')
+    // Deslizar la fila lo cierra: si no, quedaría flotando lejos de su botón.
+    await enActo(async () => { window.dispatchEvent(new Event('scroll')) })
+    expect(enLaPagina(hueco, n => n.getAttribute?.('role') === 'menu')).toBeNull()
+  })
+})
+
+// La sección «Gráfico» del menú (Nico, 09/12/2026): la página entera ya es el
+// gráfico (pages/GraficoTecnico.jsx, `pantallaEntera`), en una capa fija.
+describe('la sección «Gráfico» (`pantallaEntera`): sólo el gráfico, la caja hasta el borde', () => {
+  const altoDe = (n) => parseFloat(n?.style?.height) || 500
+  const esCaja = (n) => n.nodeName === 'DIV' && clase(n).startsWith('bg-bg-1 border border-line/60 rounded-xl')
+  // Una capa fija: su lugar en la pantalla no depende de cuánto esté bajada
+  // la página de atrás. El gráfico arranca a 100 px; debajo, sus paneles y
+  // las fechas (150) y el margen de adentro de la caja (16 arriba y abajo).
+  // El gráfico de ADENTRO del nodo que se mide (mientras se monta la primera
+  // vez todavía no hay `montado`).
+  const graficoDe = (raiz) => {
+    const pila = [raiz]
+    while (pila.length) {
+      const x = pila.shift()
+      if (x.getAttribute?.('data-area-grafico') === 'grafico') return x
+      pila.push(...(x.childNodes || []))
+    }
+    return null
+  }
+  const medirLaCapa = () => medidas((n) => {
+    if (n.getAttribute?.('data-area-grafico')) return { left: 0, top: 100, width: 1000, height: altoDe(n) }
+    if (n.getAttribute?.('data-grafico-y-paneles') != null) return { left: 0, top: 100, width: 1000, height: altoDe(graficoDe(n)) + 150 }
+    if (esCaja(n)) return { left: 0, top: 84, width: 1000, height: altoDe(graficoDe(n)) + 150 + 32 }
+    return null
+  })
+  afterEach(() => { window.innerHeight = 800; window.scrollY = 0 })
+  const p = { ...props, soloGrafico: true, pantallaEntera: true }
+  async function abrirEntera() {
+    montado = await montar(h(LecturaTecnica, p))
+    for (let i = 0; i < 4; i++) await montado.redibujar(h(LecturaTecnica, p))
+  }
+
+  it('sin lo que detecta Rendi abajo (está en Análisis técnico) y sin el botón de pantalla completa', async () => {
+    await abrirEntera()
+    expect(/no es una recomendación para comprar ni vender/.test(texto(seccion()))).toBe(false)
+    expect(boton('pantalla')).toBeNull()
+    expect(boton('ver-analisis')).toBeNull()
+    // Sin el margen de abajo de la ficha: nada que separar.
+    expect(clase(seccion())).not.toContain('mb-5')
+    // El resto de los botones del gráfico, como siempre.
+    expect(boton('velas')).not.toBeNull()
+  })
+
+  it('la CAJA entera termina a 12 px del borde de abajo, aunque la página de atrás esté bajada', async () => {
+    // Venías de una pantalla bajada 300 px: la capa no se mueve con eso.
+    window.scrollY = 300
+    medirLaCapa()
+    await abrirEntera()
+    // 800 de ventana − 12 de margen − (84 + 500 + 182) = 22 → 522.
+    expect(areaDelGrafico().style.height).toBe('522px')
+  })
+
+  it('la pestaña «Gráfico» (sin `pantallaEntera`) sigue con su análisis abajo y su pantalla completa', async () => {
+    montado = await montar(h(LecturaTecnica, { ...props, soloGrafico: true }))
+    for (let i = 0; i < 4; i++) await montado.redibujar(h(LecturaTecnica, { ...props, soloGrafico: true }))
+    expect(/no es una recomendación para comprar ni vender/.test(texto(seccion()))).toBe(true)
+    expect(boton('pantalla')).not.toBeNull()
   })
 })

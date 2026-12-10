@@ -60,6 +60,7 @@ const CLAVES = {
   // Se llamaba «Calidad de cartera»: quien la busque así la sigue encontrando.
   '/fundamentals':     ['fundamentals', 'empresas', 'calidad', 'calidad de cartera', 'balances'],
   '/analisis-tecnico': ['técnico', 'gráfico', 'tendencia', 'rsi', 'adx', 'señales', 'tu lista', 'watchlist'],
+  '/grafico':          ['velas', 'dibujar', 'tradingview', 'pantalla completa', 'chart'],
   '/perfil-inversor':  ['perfil', 'riesgo'],
   '/alertas':          ['avisos', 'notificaciones'],
   '/imports':          ['importar', 'csv', 'excel', 'archivo'],

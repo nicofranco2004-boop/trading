@@ -332,3 +332,38 @@ describe('la barra de herramientas del gráfico', () => {
     }
   })
 })
+
+// La barra parada al costado TAMBIÉN en el celular (Nico, 09/12/2026, «poné las
+// herramientas al costado», como TradingView): antes era una fila arriba del
+// gráfico que le comía ~50 px de alto.
+describe('la barra de herramientas, parada al costado en la compu y en el celular', () => {
+  it('va en columna sin depender del ancho, con botones de 44 px en el celular y 36 en la compu', async () => {
+    await dibujar()
+    const barra = nodos(n => attr(n, 'role') === 'toolbar' && attr(n, 'aria-label') === 'Herramientas del gráfico')[0]
+    const clases = attr(barra, 'class').split(' ')
+    expect(clases).toContain('flex-col')
+    expect(clases).toContain('absolute')
+    expect(clases).toContain('overflow-y-auto')
+    // Nada que la vuelva fila en algún ancho.
+    expect(clases.some(c => /^(sm|md|lg):flex-col$/.test(c) || c === 'overflow-x-auto')).toBe(false)
+    expect(attr(barra.parentNode, 'class').split(' ')).toEqual(expect.arrayContaining(['w-11', 'sm:w-9']))
+    // Al lado del gráfico, no arriba: su fila no cambia de dirección en el celular.
+    expect(attr(barra.parentNode.parentNode, 'class').split(' ')).not.toContain('flex-col')
+    const unBoton = nodos(n => n.nodeName === 'BUTTON' && barra.childNodes.some(g => g.childNodes?.includes(n)))[0]
+    expect(attr(unBoton, 'class')).toContain('h-11 w-11 sm:h-9 sm:w-9')
+  })
+
+  it('el menú de un grupo se abre al costado del botón, sin salirse de un celular angosto', async () => {
+    await dibujar()
+    const anchoAntes = window.innerWidth
+    window.innerWidth = 375
+    medidas((n) => (attr(n, 'data-capa') === MENU.fib ? { left: 12, top: 300, width: 44, height: 44 } : null))
+    try {
+      await clic(montado.contenedor, boton(MENU.fib))
+      const menu = nodos(n => attr(n, 'role') === 'menu')[0]
+      // Al costado (56 + 8 = 64) entraría hasta 352; el menú mide 288: 375 − 288 − 8 = 79 como tope.
+      expect(parseFloat(menu.style.left)).toBe(64)
+      expect(parseFloat(menu.style.top)).toBe(300)
+    } finally { window.innerWidth = anchoAntes; medidas() }
+  })
+})

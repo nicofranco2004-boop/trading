@@ -135,19 +135,20 @@ export const sonDeFabrica = (capas) => Object.keys(CAPAS_DE_FABRICA).every(k => 
  * hay globo al pasar el mouse); null al tocar cualquier otra cosa.
  */
 export default function BarraGrafico({ grupos, onAviso }) {
-  // En la compu la barra va parada al costado y toma el alto del gráfico SIN
-  // decidirlo (por eso va `absolute` adentro de su columna): con los 17 botones
-  // es más alta que el gráfico, y si lo decidiera, el gráfico estirado hasta el
-  // borde de la ventana (LecturaTecnica `hastaAbajo`) se medía con la barra y
-  // quedaba en su mínimo (medido 08/12). Si no entra, se desliza (como
-  // TradingView). En el celular es una fila arriba del gráfico, que se desliza
-  // de costado.
+  // La barra va parada al costado y toma el alto del gráfico SIN decidirlo (por
+  // eso va `absolute` adentro de su columna): con los 17 botones es más alta que
+  // el gráfico, y si lo decidiera, el gráfico estirado hasta el borde de la
+  // ventana (LecturaTecnica `hastaAbajo`) se medía con la barra y quedaba en su
+  // mínimo (medido 08/12). Si no entra, se desliza (como TradingView). También
+  // en el celular (Nico, 09/12/2026, «poné las herramientas al costado», como
+  // TradingView): antes era una fila arriba del gráfico que le comía ~50 px de
+  // alto. Ahí los botones miden 44 (lo que pide un dedo) y en la compu 36.
   return (
-    <div className="shrink-0 sm:relative sm:w-9">
+    <div className="relative w-11 shrink-0 sm:w-9">
       <div role="toolbar" aria-label="Herramientas del gráfico" data-tour="grafico-herramientas"
-        className="flex sm:flex-col gap-1.5 sm:gap-1 -mx-3 px-3 sm:mx-0 sm:px-0 pb-1.5 sm:pb-0 overflow-x-auto scrollbar-none sm:absolute sm:inset-y-0 sm:left-0 sm:w-9 sm:overflow-x-hidden sm:overflow-y-auto">
+        className="absolute inset-y-0 left-0 flex w-11 flex-col gap-1 overflow-x-hidden overflow-y-auto scrollbar-none sm:w-9">
         {grupos.filter(g => g.length).map((g, k) => (
-          <div key={k} className={`flex sm:flex-col gap-1.5 sm:gap-1 shrink-0 ${k > 0 ? 'border-l sm:border-l-0 sm:border-t border-line/70 pl-1.5 sm:pl-0 sm:pt-1' : ''}`}>
+          <div key={k} className={`flex flex-col gap-1 shrink-0 ${k > 0 ? 'border-t border-line/70 pt-1' : ''}`}>
             {g.map(b => (b.menu ? <BotonConMenu key={b.id} b={b} onAviso={onAviso} /> : <Boton key={b.id} b={b} onAviso={onAviso} />))}
           </div>
         ))}
@@ -237,11 +238,10 @@ function BotonConMenu({ b, onAviso }) {
     const r = boton.current?.getBoundingClientRect?.() || { left: 0, right: 0, top: 0, bottom: 0 }
     const ancho = ANCHO_MENU
     const vw = typeof window !== 'undefined' ? window.innerWidth || 1024 : 1024
-    // Al lado del botón si entra (la barra parada de la compu); si no, debajo
-    // (la fila del celular), sin salirse de la pantalla.
-    setLugar(vw - r.right > ancho + 16
-      ? { left: r.right + 8, top: r.top }
-      : { left: Math.max(8, Math.min(r.left, vw - ancho - 8)), top: r.bottom + 6 })
+    // Al lado del botón (la barra va parada, también en el celular), sin
+    // salirse de la pantalla: en un celular angosto se corre un poco sobre la
+    // barra en vez de taparle el botón de abajo.
+    setLugar({ left: Math.max(8, Math.min(r.right + 8, vw - ancho - 8)), top: r.top })
   }
   return (
     <>
@@ -403,7 +403,7 @@ export function medidaDelPanel(ancho, alto) {
  * fila de precios de la vela, LecturaTecnica `FilaDeLaVela`, como TradingView).
  * No toma clicks: el gráfico de abajo los sigue recibiendo.
  * `anchoDisponible`: el ancho del gráfico entero, CON la columna de precios
- * (LecturaTecnica.jsx `LUGAR_DE_PRECIOS`); `altoDisponible`: el alto del área de
+ * (LecturaTecnica.jsx `lugarDePrecios`, que ya no es fijo); `altoDisponible`: el alto del área de
  * dibujo. El panel usa ese ancho (hasta 512 px) y no el de la caja de la lista,
  * que se frena antes de la columna de precios: en el celular eso lo dejaba en
  * 229 px de 375 y las tarjetas cortaban todo, hasta «Alcista» (08/12, visto en

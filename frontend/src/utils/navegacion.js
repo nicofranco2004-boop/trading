@@ -5,7 +5,7 @@
 import {
   Briefcase, List, Wallet, LineChart, Activity, Newspaper, Compass, TrendingUp,
   Gauge, Bell, Upload, LayoutDashboard, UserRound, Users, CalendarDays,
-  BookOpen, Settings, Shield, CandlestickChart,
+  BookOpen, Settings, Shield, CandlestickChart, ChartSpline,
 } from 'lucide-react'
 import { hoyISO } from './fecha'
 
@@ -69,6 +69,17 @@ export const GROUPS = [
     ],
   },
 ]
+
+// «Gráfico» (Nico, 09/12/2026): el gráfico solo, en pantalla completa, a UN
+// toque desde cualquier pantalla, «como poner TradingView y en 2 segundos ya
+// estás en el gráfico». Antes había que abrir «Análisis de mercado», entrar a
+// «Análisis técnico» y recién ahí estaba el gráfico, con el menú y las
+// pestañas alrededor. Es EL MISMO gráfico que la pestaña «Gráfico» de Análisis
+// técnico (pages/Grafico.jsx monta pages/GraficoTecnico.jsx): mismos dibujos,
+// misma lista y el mismo activo abierto; una puerta más, no una copia. Va
+// fuera del acordeón, arriba de todo, para que no haya que abrir nada. Lo ve
+// todo el que ve el análisis técnico, también el asesor en su nivel.
+export const GRAFICO = { to: '/grafico', label: 'Gráfico', icon: ChartSpline }
 
 // Sueltos — siempre visibles, fuera del acordeón (acciones a mano). El puntito
 // de "Alertas" ya NO es estático: se muestra sólo si hay eventos sin ver
@@ -149,6 +160,7 @@ export function menuVisible({ user, clientCtx } = {}) {
     isAdvisor,
     atOwnLevel,
     groups: atOwnLevel ? [MERCADO_DEL_ASESOR] : GROUPS,
+    grafico: GRAFICO,
     loose,
     // Lo que va adentro del botón Registrar (compu y celular), o null.
     importar: loose.find(i => i.enRegistrar) || null,
@@ -182,9 +194,13 @@ export function etiquetaDeGrupo(grupo, clientCtx) {
 // repetidos (Dashboard aparece en dos grupos según el nivel). Para el buscador.
 export function pantallasVisibles({ user, clientCtx } = {}) {
   const m = menuVisible({ user, clientCtx })
+  // «Gráfico» va suelto arriba en el menú de la compu, pero es del mercado: en
+  // el buscador y en «Más» del celular aparece en Análisis de mercado.
+  const mercado = m.groups.find(g => g.id === 'mercado')
   const lista = [
     ...m.asesorPropio,
     ...(m.clientesDesdeCliente ? [ASESOR_PROPIO.find(i => i.to === '/clientes')] : []),
+    ...(mercado ? [{ ...m.grafico, grupoId: mercado.id, grupo: etiquetaDeGrupo(mercado, clientCtx), grupoNuevoHasta: mercado.nuevoHasta }] : []),
     ...m.groups.flatMap(g => g.items.map(i => ({ ...i, grupoId: g.id, grupo: etiquetaDeGrupo(g, clientCtx), grupoNuevoHasta: g.nuevoHasta }))),
     ...m.loose,
     ...m.utilidades,

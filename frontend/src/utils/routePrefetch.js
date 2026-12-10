@@ -34,6 +34,7 @@ const importMap = {
   '/reportes':        () => import('../pages/Reports'),
   '/novedades':       () => import('../pages/Novedades'),
   '/analisis-tecnico': () => import('../pages/AnalisisTecnico'),
+  '/grafico':         () => import('../pages/Grafico'),
   '/clientes':        () => import('../pages/AdvisorClients'),
   '/importar-historiales': () => import('../pages/AdvisorImports'),
   '/cobros':          () => import('../pages/AdvisorCobros'),

@@ -370,3 +370,21 @@ describe('el zoom en los extremos responde igual que en el medio', () => {
     await puntero('pointerup', columna, { pointerType: 'mouse', clientX: 10, clientY: 1460 })
   })
 })
+
+// La columna de precios mide lo que pide su precio más largo, como TradingView
+// (Nico, 09/12/2026: la de TradingView mide 60 px; la de Rendi medía 72 fijos).
+describe('el ancho de la columna de precios', () => {
+  it('precios cortos: el mínimo (lo que miden «Log» y el botón de automático)', async () => {
+    const { lugarDePrecios, PRECIOS_MINIMO } = await import('./LecturaTecnica')
+    expect(lugarDePrecios(['2,94', '3,10', '3,05'])).toBe(PRECIOS_MINIMO)
+    expect(PRECIOS_MINIMO).toBeLessThan(60)
+  })
+  it('precios largos: lo que piden, de a 4 px, y nunca menos que lo ya sabido', async () => {
+    const { lugarDePrecios } = await import('./LecturaTecnica')
+    // «20.086,31»: 7 cifras × 6,7 + 2 signos × 5,2 = 57,3; + 20 de costados = 77,3 → 80.
+    expect(lugarDePrecios(['20.086,31', '19.500'])).toBe(80)
+    expect(lugarDePrecios(['300,40'])).toBe(60)          // 5 × 6,7 + 5,2 + 20 = 58,7 → 60, lo de TradingView
+    expect(lugarDePrecios(['2,94'], [68])).toBe(68)      // el cartel de «Tu precio» fuera del gráfico
+    expect(lugarDePrecios([null, undefined, ''])).toBeGreaterThanOrEqual(52)
+  })
+})

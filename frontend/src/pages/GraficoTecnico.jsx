@@ -39,10 +39,21 @@
 // gráfico de cada activo: cambiar de activo no la arma de nuevo (no vuelve
 // arriba ni se cierra). Sus datos son los de la página (`lista`: useListaTecnica,
 // que Análisis técnico pide una vez para todas sus pestañas).
+//
+// La sección «Gráfico» (menú, arriba de todo; Nico, 09/12/2026: «como poner
+// TradingView y en 2 segundos ya estás en el gráfico») es ESTA misma pantalla
+// con `pantallaEntera` (pages/Grafico.jsx): una capa fija sobre toda la página,
+// sin el menú de Rendi, de entrada. Arriba, en el mismo renglón del activo,
+// «Volver» (a la pantalla de antes, o al inicio si se entró directo) y «Ver
+// análisis técnico» (la pestaña Gráfico de Análisis técnico con el MISMO
+// activo: el gráfico con lo que detecta Rendi abajo). El buscador y tu lista
+// siguen ahí (en la pantalla completa del gráfico de la ficha no están: hay
+// que achicar para cambiar de activo). En el celular, lo mismo: el gráfico
+// hasta abajo y tu lista como la hoja que sube.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ChevronDown, Search, X } from 'lucide-react'
+import { Link, useNavigate, useNavigationType } from 'react-router-dom'
+import { ArrowLeft, ChevronDown, Search, X } from 'lucide-react'
 import LecturaTecnica from '../components/asset/LecturaTecnica'
 import ListaDelGrafico, { BotonDeLaLista, useVistaDeLaLista } from '../components/ListaDelGrafico'
 import { useListaDelGrafico } from '../hooks/useListaDelGrafico'
@@ -68,9 +79,19 @@ const ESPERA_MAXIMA_MS = 15000
 // Lo que dice el pie del buscador en el Gráfico (en Backtesting no hay dibujos).
 const PIE_DEL_GRAFICO = 'Al cambiar de activo, tus dibujos del que estabas quedan guardados en él.'
 
+// La capa de la sección «Gráfico»: la misma que la pantalla completa del
+// gráfico (LecturaTecnica, Marco con `grande`), así lo que ya se ve bien ahí
+// (los menús del gráfico, el buscador) se ve bien acá.
+const CAPA_ENTERA = 'fixed inset-0 z-[70] overflow-y-auto bg-bg-0 px-2 py-2 sm:px-4 sm:py-3'
+
+/** La dirección de Análisis técnico con este activo abierto en su pestaña
+ *  Gráfico (la de entrada). */
+export const urlDelAnalisis = (activo) => `/analisis-tecnico?activo=${encodeURIComponent(activo)}`
+
 /** `lista`: la de la página (useListaTecnica). Sin ella (otra pantalla que
- *  monte sólo el gráfico), la lista del costado pide la suya. */
-export default function GraficoTecnico({ lista = null }) {
+ *  monte sólo el gráfico), la lista del costado pide la suya.
+ *  `pantallaEntera`: la sección «Gráfico» (ver arriba). */
+export default function GraficoTecnico({ lista = null, pantallaEntera = false }) {
   const { clientCtx } = useAdvisorContext()
   const cliente = nombreDelCliente(clientCtx)
   // El asesor en su nivel: sin cartera propia (la lista del costado no ofrece
@@ -84,11 +105,12 @@ export default function GraficoTecnico({ lista = null }) {
   // ficha corta de la lista: la misma cuenta que /activo/:ticker.
   const [deLaFicha, setDeLaFicha] = useState(null)
   const onFicha = useCallback((x) => setDeLaFicha(x), [])
-  // En la compu, los botones del gráfico van al final del renglón del activo
-  // (Nico, 08/12: mejora 2 del lienzo, un renglón menos antes del gráfico) y el
-  // gráfico se estira hasta el borde de abajo de la ventana. `lugar`: el hueco
-  // del renglón donde los pone el gráfico (LecturaTecnica, `botonesEn`). En el
-  // celular, como siempre: sus botones en su renglón y el alto de siempre.
+  // Los botones del gráfico van al final del renglón del activo (Nico, 08/12:
+  // mejora 2 del lienzo, un renglón menos antes del gráfico). `lugar`: el hueco
+  // del renglón donde los pone el gráfico (LecturaTecnica, `botonesEn`). En la
+  // compu el renglón se parte si no entra; en el celular es UNA fila que se
+  // desliza de costado, como TradingView (Nico, 09/12/2026, «cambiá lo de
+  // arriba»): antes eran cuatro renglones, 228 px antes del gráfico.
   const [lugar, setLugar] = useState(null)
   // En el celular la lista es una hoja que tapa la mitad de abajo: al abrirla,
   // la página sube hasta el gráfico para que quede a la vista arriba de la hoja
@@ -98,31 +120,75 @@ export default function GraficoTecnico({ lista = null }) {
     const abrir = !vista.abierta
     vista.cambiar({ abierta: abrir })
     const el = filaDelGrafico.current
-    if (!abrir || vista.compu || !el || typeof window === 'undefined') return
+    // En la sección «Gráfico» la página de atrás no se mueve: el gráfico ya
+    // está arriba, a la vista sobre la hoja.
+    if (!abrir || vista.compu || pantallaEntera || !el || typeof window === 'undefined') return
     const barra = parseFloat(window.getComputedStyle?.(document.documentElement)?.getPropertyValue('--alto-barra-celular')) || 0
     window.scrollTo?.({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - barra - 8), behavior: 'smooth' })
   }
+  // En la sección «Gráfico», la página de atrás queda quieta mientras tanto
+  // (como en la pantalla completa del gráfico: LecturaTecnica, `grande`).
+  useEffect(() => {
+    if (!pantallaEntera || typeof document === 'undefined') return undefined
+    const antes = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = antes }
+  }, [pantallaEntera])
 
-  if (!activo) return <Cargando />
-  return (
+  // Cómo llegaste a la sección «Gráfico», mirado UNA vez al entrar: con un
+  // toque adentro de Rendi (el menú, un link: 'PUSH') o desde afuera (un
+  // favorito, la dirección escrita, recargar: 'POP'). Después ya no sirve
+  // preguntarlo: al abrir el activo la página lo anota en la dirección
+  // (?activo=) y eso cuenta como otro cambio.
+  const llegada = useNavigationType()
+  const [desdeAdentro] = useState(() => llegada === 'PUSH')
+
+  const entera = (hijos) => (pantallaEntera
+    ? <div className={CAPA_ENTERA} data-seccion="grafico">{hijos}</div>
+    : hijos)
+  if (!activo) return entera(<Cargando />)
+  const lado = <BotonDeLaLista abierta={vista.abierta} onAlternar={alternarLista} />
+  return entera(
     <div className="flex flex-col gap-2">
       {/* Se arma de nuevo con cada activo (`key`): el botón nuevo toma el foco. */}
       <Encabezado key={activo} activo={activo} recientes={recientes} cliente={cliente} enfocar={enfocar} onElegir={elegir}
-        lista={lista} extra={<BotonDeLaLista abierta={vista.abierta} onAlternar={alternarLista} />}
-        lugarDeBotones={vista.compu ? setLugar : null} />
+        lista={lista} arribaDeTodo={pantallaEntera}
+        antes={pantallaEntera ? <Volver atras={desdeAdentro} /> : null}
+        extra={pantallaEntera
+          ? <Link to={urlDelAnalisis(activo)} data-capa="ver-analisis-tecnico"
+            className="shrink-0 whitespace-nowrap text-[13px] font-medium text-data-violet hover:underline px-1">Ver análisis técnico →</Link>
+          : null}
+        fin={lado}
+        lugarDeBotones={setLugar} />
       <div ref={filaDelGrafico} className="flex items-stretch gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
           <GraficoDe key={activo} activo={activo} onTuyo={(s) => setActivo(s)} onAbierto={abierto} onFicha={onFicha}
-            hastaAbajo={vista.compu} botonesEn={vista.compu ? lugar : null} />
+            hastaAbajo={vista.compu || pantallaEntera} botonesEn={lugar} pantallaEntera={pantallaEntera} />
         </div>
         <ListaDelGrafico datos={datos} activo={activo} onElegir={elegir} deLaFicha={deLaFicha} vista={vista}
-          cliente={cliente} recientes={recientes} libro={libro} />
+          cliente={cliente} recientes={recientes} libro={libro} enCapa={pantallaEntera} />
       </div>
-    </div>
+    </div>,
   )
 }
 
-function GraficoDe({ activo, onTuyo, onAbierto, onFicha, hastaAbajo = false, botonesEn = null }) {
+// «Volver», arriba a la izquierda de la sección «Gráfico»: a la pantalla de
+// antes si llegaste desde adentro de Rendi (`atras`); si entraste directo (un
+// favorito, la dirección escrita), al inicio — «atrás» te sacaría de Rendi.
+// Cambiar de activo adentro no suma pasos al «atrás» (useActivoDelGrafico).
+function Volver({ atras = false }) {
+  const navigate = useNavigate()
+  const volver = () => (atras ? navigate(-1) : navigate('/'))
+  return (
+    <button type="button" onClick={volver} data-capa="volver" aria-label="Volver a Rendi" title="Volver a Rendi, con su menú"
+      className="shrink-0 inline-flex items-center gap-1.5 min-h-11 min-w-11 sm:min-h-9 sm:min-w-0 justify-center sm:px-2.5 rounded-lg text-[13px] font-medium text-ink-1 hover:text-ink-0 hover:bg-bg-2 transition-colors">
+      <ArrowLeft size={16} aria-hidden="true" />
+      <span className="sr-only sm:not-sr-only">Volver</span>
+    </button>
+  )
+}
+
+function GraficoDe({ activo, onTuyo, onAbierto, onFicha, hastaAbajo = false, botonesEn = null, pantallaEntera = false }) {
   // Lo tenés con otro nombre (pediste GGAL.BA y tu lote es GGAL de IOL; BTC y
   // tu lote es BTC-USD): el tuyo, con tu precio y tus compras. Lo decide la
   // ficha, que sabe en qué mercado está cada lote (tu GGAL de Schwab NO es
@@ -150,7 +216,7 @@ function GraficoDe({ activo, onTuyo, onAbierto, onFicha, hastaAbajo = false, bot
       </div>
     )
   }
-  return <LecturaTecnica key={`${activo}|${ficha.accionLocal}`} titulo={null} {...ficha.grafico} soloGrafico hastaAbajo={hastaAbajo} botonesEn={botonesEn} />
+  return <LecturaTecnica key={`${activo}|${ficha.accionLocal}`} titulo={null} {...ficha.grafico} soloGrafico hastaAbajo={hastaAbajo} botonesEn={botonesEn} pantallaEntera={pantallaEntera} />
 }
 
 function Cargando() {
@@ -164,13 +230,18 @@ function Cargando() {
 
 // Arriba del gráfico: el activo (abre el buscador), los últimos que miraste y
 // la ficha completa. Lo usa también la pestaña «Backtesting» (pages/Backtesting.jsx),
-// con su propio `pie` del buscador (null: sin pie). `extra`: lo que va al final
-// del renglón (en el Gráfico, el botón «Tu lista» del celular). `lista`: la de
-// la página (useListaTecnica), de donde el buscador del asesor en su nivel saca
-// lo de sus clientes. `lugarDeBotones`: si viene, al final del renglón queda un
-// hueco para los botones del gráfico (en el Gráfico de la compu; lo llena
-// LecturaTecnica con `botonesEn`).
-export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie = PIE_DEL_GRAFICO, extra = null, lista = null, lugarDeBotones = null }) {
+// con su propio `pie` del buscador (null: sin pie). `extra`: lo que va después
+// de «Ver ficha» (en la sección «Gráfico», «Ver análisis técnico»). `fin`: lo
+// que va al final, quieto (el botón «Tu lista» del celular). `lista`: la de la
+// página (useListaTecnica), de donde el buscador del asesor en su nivel saca lo
+// de sus clientes. `lugarDeBotones`: si viene, al final del renglón queda un
+// hueco para los botones del gráfico (lo llena LecturaTecnica con `botonesEn`)
+// y, en el celular, el renglón pasa a ser UNA fila que se desliza de costado,
+// como TradingView, con `antes` y `fin` quietos en las puntas. `antes`: lo que
+// va al principio (en la sección «Gráfico», «Volver»). `arribaDeTodo`: la
+// sección «Gráfico» tapa la barra de arriba del celular, así que el buscador se
+// cuelga del borde de la pantalla y no de abajo de esa barra.
+export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie = PIE_DEL_GRAFICO, extra = null, fin = null, lista = null, lugarDeBotones = null, antes = null, arribaDeTodo = false }) {
   const [abierto, setAbierto] = useState(false)
   const caja = useRef(null)
   const boton = useRef(null)
@@ -181,34 +252,50 @@ export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie 
   // en la página).
   const cerrar = () => { setAbierto(false); boton.current?.focus?.() }
   useEffect(() => { if (enfocar) boton.current?.focus?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // La fila que se desliza: el menú del buscador y los de los botones van
+  // fijos en la pantalla (si no, la fila los cortaría). En la compu se parte.
+  // Es `relative` para que lo que va `absolute` adentro (los textos para el
+  // lector de pantalla, `sr-only`) quede adentro de ella: si no, se medía
+  // contra la caja de afuera y estiraba la sección 260 px a la derecha, con
+  // una barra de desplazamiento abajo de todo (visto en el navegador, 09/12).
+  // En el celular, primero el activo y enseguida los botones del gráfico
+  // (cada cuánto es una vela, el período), como TradingView; los links, al
+  // final. En la compu, el orden de siempre.
+  const enUnaFila = !!lugarDeBotones
+  const primero = enUnaFila ? 'order-first lg:order-none' : ''
   return (
-    <div ref={caja} className="relative flex flex-wrap items-center gap-2 text-ink-0">
+    <div ref={caja} className={`relative flex items-center gap-2 text-ink-0 ${enUnaFila ? '' : 'flex-wrap'}`}>
+      {antes}
+      <div data-fila-de-arriba={enUnaFila ? '' : undefined}
+        className={enUnaFila ? 'relative flex min-w-0 flex-1 items-center gap-2 overflow-x-auto scrollbar-none lg:flex-wrap lg:overflow-visible' : 'contents'}>
       <button ref={boton} type="button" onClick={() => setAbierto(a => !a)} aria-haspopup="dialog" aria-expanded={abierto}
         aria-label={`Cambiar de activo (ahora: ${activo})`} data-capa="activo" data-tour="grafico-activo"
-        className="inline-flex items-center gap-2 min-h-11 sm:min-h-9 pl-2.5 pr-3 rounded-lg border border-line-3 bg-bg-2 hover:border-ink-3 transition-colors">
+        className={`${primero} shrink-0 inline-flex items-center gap-2 min-h-11 sm:min-h-9 pl-2.5 pr-3 rounded-lg border border-line-3 bg-bg-2 hover:border-ink-3 transition-colors`}>
         <Search size={15} aria-hidden="true" className="text-ink-1" />
         <span className="text-[16px] font-semibold tracking-tight">{activo}</span>
         <ChevronDown size={14} aria-hidden="true" className={`text-ink-2 transition-transform ${abierto ? 'rotate-180' : ''}`} />
       </button>
       {otros.length > 0 && (
-        <div className="flex items-center gap-1.5" role="group" aria-label="Últimos que miraste">
+        <div className="shrink-0 flex items-center gap-1.5" role="group" aria-label="Últimos que miraste">
           {otros.map(s => (
             <button key={s} type="button" onClick={() => onElegir(s)}
-              className="inline-flex items-center min-h-11 sm:min-h-8 px-2.5 rounded-full border border-line text-[13px] font-medium text-ink-1 hover:text-ink-0 hover:border-ink-3 transition-colors">
+              className="shrink-0 inline-flex items-center min-h-11 sm:min-h-8 px-2.5 rounded-full border border-line text-[13px] font-medium text-ink-1 hover:text-ink-0 hover:border-ink-3 transition-colors">
               {s}
             </button>
           ))}
         </div>
       )}
-      <Link to={urlDeActivo(activo)} className="text-[13px] font-medium text-data-violet hover:underline px-1">Ver ficha →</Link>
+      <Link to={urlDeActivo(activo)} className="shrink-0 whitespace-nowrap text-[13px] font-medium text-data-violet hover:underline px-1">Ver ficha →</Link>
       {extra}
       {/* Con el alto de los botones desde el principio: llegan con el gráfico, y
           si el renglón crecía 2 px al llegar, la lista del costado (que se mide
           al abrir) quedaba 3 px más abajo que el gráfico. */}
-      {lugarDeBotones && <div ref={lugarDeBotones} className="ml-auto min-h-[38px]" data-lugar="botones-del-grafico" />}
+      {lugarDeBotones && <div ref={lugarDeBotones} className={`${primero} lg:ml-auto shrink-0 min-h-11 sm:min-h-[38px]`} data-lugar="botones-del-grafico" />}
+      </div>
+      {fin}
       {abierto && (
         <Buscador activo={activo} recientes={recientes} cliente={cliente} caja={caja} pie={pie} lista={lista}
-          onCerrar={cerrar}
+          arribaDeTodo={arribaDeTodo} onCerrar={cerrar}
           onElegir={(s) => { cerrar(); onElegir(s) }} />
       )}
     </div>
@@ -218,7 +305,7 @@ export function Encabezado({ activo, recientes, cliente, enfocar, onElegir, pie 
 // El buscador. No dice cuántos dibujos hay en cada activo: contados de la copia
 // del navegador, en una compu compartida mostraba los de la persona anterior
 // (auditoría 30/10; hoy esa copia va a nombre de su dueño, utils/dibujos.js).
-function Buscador({ activo, recientes, cliente, caja, pie, lista: deLaPagina, onCerrar, onElegir }) {
+function Buscador({ activo, recientes, cliente, caja, pie, lista: deLaPagina, arribaDeTodo = false, onCerrar, onElegir }) {
   // El asesor en su nivel no tiene cartera propia: en lugar de «Tu cartera»,
   // «De tus clientes» (Nico, 02/12/2026). Lo de sus clientes NO se pide acá:
   // son las `tenencias` de la lista de la página (useListaTecnica, el MISMO
@@ -323,7 +410,7 @@ function Buscador({ activo, recientes, cliente, caja, pie, lista: deLaPagina, on
     // media pantalla: el teclado tapa la otra mitad (el alto de la pantalla no
     // se achica cuando aparece, ni en iPhone ni en Android).
     <div role="dialog" aria-label="Buscar un activo" onKeyDown={teclaEnElBuscador}
-      className="fixed inset-x-3 top-[calc(var(--alto-barra-celular,80px)_+_8px)] z-[80] lg:absolute lg:inset-x-auto lg:left-0 lg:top-full lg:mt-1.5 lg:w-[34rem] max-h-[45vh] lg:max-h-[70vh] flex flex-col rounded-xl border border-line-2 bg-bg-raised shadow-lg overflow-hidden">
+      className={`fixed inset-x-3 ${arribaDeTodo ? 'top-2' : 'top-[calc(var(--alto-barra-celular,80px)_+_8px)]'} z-[80] lg:absolute lg:inset-x-auto lg:left-0 lg:top-full lg:mt-1.5 lg:w-[34rem] max-h-[45vh] lg:max-h-[70vh] flex flex-col rounded-xl border border-line-2 bg-bg-raised shadow-lg overflow-hidden`}>
       <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-line">
         <Search size={17} aria-hidden="true" className="text-ink-1 shrink-0" />
         <label htmlFor="grafico-buscar" className="sr-only">Buscar un activo</label>

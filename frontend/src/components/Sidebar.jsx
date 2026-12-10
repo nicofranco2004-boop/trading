@@ -77,7 +77,7 @@ export default function Sidebar() {
   // Qué ve cada uno (asesor en su nivel, adentro de un cliente, el resto):
   // la regla vive en utils/navegacion.js, compartida con el buscador ⌘K.
   const { atOwnLevel, groups: visibleGroups, loose: visibleLoose, importar,
-          asesorPropio, clientesDesdeCliente, utilidades } = menuVisible({ user, clientCtx })
+          asesorPropio, clientesDesdeCliente, utilidades, grafico } = menuVisible({ user, clientCtx })
   const visibleLeaves = visibleGroups.flatMap(g => g.items)
   // Los «sueltos» ya no son filas: Alertas va de campanita al lado de
   // Registrar e Importar adentro de su menú. Qué se ve sigue saliendo de la
@@ -258,6 +258,23 @@ export default function Sidebar() {
                 {isActive && <ActiveBar />}
                 <Users size={18} strokeWidth={1.75} aria-hidden="true" />
                 {!collapsed && <span>Clientes</span>}
+              </>)}
+            </NavLink>
+          </div>
+        )}
+
+        {/* «Gráfico»: el gráfico solo, en pantalla completa, a un toque (Nico,
+            09/12). Fuera del acordeón, para no tener que abrir nada
+            (utils/navegacion.js, GRAFICO). */}
+        {grafico && (
+          <div className="mb-4">
+            <NavLink to={grafico.to} title={collapsed ? grafico.label : undefined} data-menu="grafico"
+              onMouseEnter={() => prefetchRoute(grafico.to)} onFocus={() => prefetchRoute(grafico.to)}
+              className={rowCls}>
+              {({ isActive }) => (<>
+                {isActive && <ActiveBar />}
+                <grafico.icon size={18} strokeWidth={1.75} aria-hidden="true" />
+                {!collapsed && <span>{grafico.label}</span>}
               </>)}
             </NavLink>
           </div>

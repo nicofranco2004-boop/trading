@@ -89,6 +89,16 @@ async function abrir(ruta) {
 }
 const esperar = async () => { for (let i = 0; i < 8; i++) await enActo(async () => { await new Promise(r => setTimeout(r, 0)) }) }
 const activoDe = (donde) => new URLSearchParams(donde.actual.search).get('activo')
+// El hueco del renglón del activo donde el gráfico pone sus botones.
+const hueco = (c) => {
+  const pila = [c]
+  while (pila.length) {
+    const n = pila.shift()
+    if (n.atributos?.['data-lugar'] === 'botones-del-grafico') return n
+    pila.push(...(n.childNodes || []))
+  }
+  return null
+}
 const botonDelActivo = (c) => {
   const pila = [c]
   while (pila.length) {
@@ -297,15 +307,6 @@ async function abrirElFiltroTuCartera() {
 // botones del gráfico suben al renglón del activo y el gráfico llega al borde
 // de abajo de la ventana; en el celular, como siempre.
 describe('compu y celular: dónde van los botones del gráfico y hasta dónde llega', () => {
-  const hueco = (c) => {
-    const pila = [c]
-    while (pila.length) {
-      const n = pila.shift()
-      if (n.atributos?.['data-lugar'] === 'botones-del-grafico') return n
-      pila.push(...(n.childNodes || []))
-    }
-    return null
-  }
   const pantalla = (compu) => {
     window.matchMedia = (q) => ({ matches: compu && /min-width: (1024|640|768)px/.test(q), media: q, addEventListener() {}, removeEventListener() {} })
   }
@@ -326,13 +327,35 @@ describe('compu y celular: dónde van los botones del gráfico y hasta dónde ll
     })).toBe(true)
   })
 
-  it('en el celular: sin hueco, los botones en su renglón y el alto de siempre', async () => {
+  it('en el celular: los botones también en el renglón del activo, que es UNA fila que se desliza; el alto de siempre', async () => {
+    // Como TradingView (Nico, 09/12/2026, «cambiá lo de arriba»): antes eran
+    // cuatro renglones (228 px) antes del gráfico.
     pantalla(false)
     montado = await abrir('/analisis-tecnico?tab=grafico')
-    expect(hueco(montado.contenedor)).toBeNull()
+    const lugar = hueco(montado.contenedor)
+    expect(lugar).not.toBeNull()
     const g = recibido.at(-1)
     expect(g.hastaAbajo).toBe(false)
-    expect(g.botonesEn).toBeNull()
+    expect(g.botonesEn).toBe(lugar)
+    // La fila: no se parte (sin flex-wrap) y se desliza de costado; en la compu sí se parte.
+    const fila = lugar.parentNode
+    expect(fila.atributos['data-fila-de-arriba']).toBe('')
+    const clases = fila.atributos.class.split(' ')
+    expect(clases).toContain('overflow-x-auto')
+    expect(clases).not.toContain('flex-wrap')
+    expect(clases).toContain('lg:flex-wrap')
+    // `relative`: lo `absolute` de adentro (los textos para el lector de
+    // pantalla) se mide contra la fila; si no, estiraba la sección hacia la
+    // derecha y aparecía una barra de desplazamiento abajo de todo.
+    expect(clases).toContain('relative')
+    // En el celular, el activo y enseguida los botones del gráfico; los links, al final.
+    expect(botonDelActivo(montado.contenedor).atributos.class.split(' ')).toEqual(expect.arrayContaining(['order-first', 'lg:order-none']))
+    expect(lugar.atributos.class.split(' ')).toEqual(expect.arrayContaining(['order-first', 'lg:order-none', 'lg:ml-auto']))
+    expect(lugar.atributos.class.split(' ')).not.toContain('ml-auto')
+    // El botón de tu lista queda quieto en la punta derecha, afuera de lo que se desliza.
+    const lista = fila.parentNode.childNodes.find(n => n.nodeName === 'BUTTON' && n.atributos?.['aria-controls'] === 'lista-del-grafico')
+    expect(lista).toBeTruthy()
+    expect(fila.parentNode.childNodes.indexOf(lista)).toBeGreaterThan(fila.parentNode.childNodes.indexOf(fila))
   })
 })
 
@@ -647,5 +670,173 @@ describe('la lista al costado del gráfico', () => {
     await clic(montado.contenedor, porEtiqueta(montado.contenedor, 'Cerrar tu lista'))
     expect(JSON.parse(almacen.get('rendi_grafico_lista')).abierta).toBe(false)
     expect(porEtiqueta(montado.contenedor, 'Abrir tu lista')).not.toBeNull()
+  })
+})
+
+// La sección «Gráfico» del menú (Nico, 09/12/2026: «como poner TradingView y en
+// 2 segundos ya estás en el gráfico»): la página de verdad (pages/Grafico.jsx)
+// en /grafico, con Análisis técnico y otras pantallas en el mismo router, para
+// ir y volver como en la app.
+describe('la sección «Gráfico»: el mismo gráfico, en pantalla completa de entrada', () => {
+  const nodo = (c, pred) => {
+    const pila = [c]
+    while (pila.length) {
+      const n = pila.shift()
+      if (pred(n)) return n
+      pila.push(...(n.childNodes || []))
+    }
+    return null
+  }
+  const capa = (c) => nodo(c, n => n.atributos?.['data-seccion'] === 'grafico')
+  const conCapa = (c, capaDe) => nodo(c, n => n.atributos?.['data-capa'] === capaDe)
+  const pantalla = (compu) => {
+    window.matchMedia = (q) => ({ matches: compu && /min-width: (1024|640|768)px/.test(q), media: q, addEventListener() {}, removeEventListener() {} })
+  }
+  async function abrirSeccion(entradas, indice = entradas.length - 1) {
+    const { MemoryRouter, Routes, Route, useLocation, Link } = await import('react-router-dom')
+    const { default: Grafico } = await import('./Grafico')
+    const { default: AnalisisTecnico } = await import('./AnalisisTecnico')
+    const donde = { actual: null }
+    function Mirar() { donde.actual = useLocation(); return null }
+    // Las otras pantallas tienen un link a la sección, como el menú.
+    const Otra = ({ nombre }) => h('div', null, h('p', null, `Pantalla ${nombre}`),
+      h(Link, { to: '/grafico', 'data-menu': 'grafico' }, 'Gráfico'))
+    const m = await montar(h(MemoryRouter, { initialEntries: entradas, initialIndex: indice },
+      h(Mirar),
+      h(Routes, null,
+        h(Route, { path: '/grafico', element: h(Grafico) }),
+        h(Route, { path: '/analisis-tecnico', element: h(AnalisisTecnico) }),
+        h(Route, { path: '/posiciones', element: h(Otra, { nombre: 'Cartera' }) }),
+        h(Route, { path: '/', element: h(Otra, { nombre: 'Inicio' }) }))))
+    await esperar()
+    return { ...m, donde, t: () => texto(m.contenedor) }
+  }
+  afterEach(() => { document.body.style.overflow = '' })
+
+  it('abre en pantalla completa: una capa sobre todo, con el activo, tu lista, «Ver análisis técnico» y «Volver»', async () => {
+    pantalla(true)
+    montado = await abrirSeccion(['/grafico'])
+    const c = capa(montado.contenedor)
+    expect(c).not.toBeNull()
+    expect(c.atributos.class).toContain('fixed inset-0')
+    // Todo adentro de la capa: el botón del activo, el de tu lista y los dos de arriba.
+    expect(botonDelActivo(c)).not.toBeNull()
+    expect(nodo(c, n => /tu lista$/i.test(n.atributos?.['aria-label'] || ''))).not.toBeNull()
+    expect(conCapa(c, 'volver')).not.toBeNull()
+    const analisis = conCapa(c, 'ver-analisis-tecnico')
+    expect(texto(analisis)).toBe('Ver análisis técnico →')
+    expect(analisis.atributos.href).toBe('/analisis-tecnico?activo=NVDA')
+    // El gráfico es el de la pestaña, en su modo de pantalla entera: hasta
+    // abajo y con sus botones en el renglón del activo.
+    const g = recibido.at(-1)
+    expect(g.asset).toBe('NVDA')
+    expect(g.pantallaEntera).toBe(true)
+    expect(g.hastaAbajo).toBe(true)
+    expect(g.botonesEn).not.toBeNull()
+    // La página de atrás queda quieta mientras tanto, y se suelta al salir.
+    expect(document.body.style.overflow).toBe('hidden')
+    await montado.desmontar()
+    montado = null
+    expect(document.body.style.overflow || '').toBe('')
+  })
+
+  it('la pestaña «Gráfico» de Análisis técnico NO es pantalla entera: sigue con el menú y el análisis abajo', async () => {
+    pantalla(true)
+    montado = await abrir('/analisis-tecnico?tab=grafico')
+    expect(capa(montado.contenedor)).toBeNull()
+    expect(recibido.at(-1).pantallaEntera).toBe(false)
+    expect(conCapa(montado.contenedor, 'ver-analisis-tecnico')).toBeNull()
+    expect(conCapa(montado.contenedor, 'volver')).toBeNull()
+    expect(document.body.style.overflow || '').toBe('')
+  })
+
+  it('«Ver análisis técnico» lleva a Análisis técnico con el MISMO activo, en su pestaña Gráfico', async () => {
+    pantalla(true)
+    montado = await abrirSeccion(['/grafico?activo=GGAL'])
+    expect(recibido.at(-1).asset).toBe('GGAL')
+    await clic(montado.contenedor, conCapa(montado.contenedor, 'ver-analisis-tecnico'))
+    await esperar()
+    expect(montado.donde.actual.pathname).toBe('/analisis-tecnico')
+    expect(activoDe(montado.donde)).toBe('GGAL')
+    expect(capa(montado.contenedor)).toBeNull()
+    const g = recibido.at(-1)
+    expect(g.asset).toBe('GGAL')
+    expect(g.pantallaEntera).toBe(false)
+    // La página de atrás vuelve a moverse.
+    expect(document.body.style.overflow || '').toBe('')
+  })
+
+  it('el activo es el mismo en las dos puertas: lo que elegiste en una abre en la otra', async () => {
+    pantalla(true)
+    montado = await abrirSeccion(['/grafico?activo=TSLA'])
+    await montado.desmontar()
+    montado = await abrir('/analisis-tecnico')
+    expect(activoDe(montado.donde)).toBe('TSLA')
+    expect(recibido.at(-1).asset).toBe('TSLA')
+  })
+
+  it('«Volver» va a la pantalla de antes; si entraste directo (un favorito), al inicio', async () => {
+    pantalla(true)
+    // Desde la Cartera, con el link del menú.
+    montado = await abrirSeccion(['/posiciones'])
+    await clic(montado.contenedor, nodo(montado.contenedor, n => n.atributos?.['data-menu'] === 'grafico'))
+    await esperar()
+    expect(montado.donde.actual.pathname).toBe('/grafico')
+    // Al abrir el activo la página lo anota en la dirección: no cambia a dónde vuelve.
+    expect(activoDe(montado.donde)).toBe('NVDA')
+    await clic(montado.contenedor, conCapa(montado.contenedor, 'volver'))
+    await esperar()
+    expect(montado.donde.actual.pathname).toBe('/posiciones')
+    expect(montado.t()).toContain('Pantalla Cartera')
+    await montado.desmontar()
+
+    montado = await abrirSeccion(['/grafico'])
+    await clic(montado.contenedor, conCapa(montado.contenedor, 'volver'))
+    await esperar()
+    expect(montado.donde.actual.pathname).toBe('/')
+    expect(montado.t()).toContain('Pantalla Inicio')
+  })
+
+  it('en el celular también: el gráfico hasta abajo (sus botones en la fila de arriba) y el buscador colgado del borde de arriba', async () => {
+    pantalla(false)
+    montado = await abrirSeccion(['/grafico'])
+    const g = recibido.at(-1)
+    expect(g.pantallaEntera).toBe(true)
+    expect(g.hastaAbajo).toBe(true)
+    expect(g.botonesEn).toBe(hueco(montado.contenedor))
+    expect(g.botonesEn).not.toBeNull()
+    // «Volver» quieto a la izquierda, afuera de la fila que se desliza.
+    const fila = g.botonesEn.parentNode
+    const volver = fila.parentNode.childNodes.find(n => n.atributos?.['data-capa'] === 'volver')
+    expect(fila.parentNode.childNodes.indexOf(volver)).toBe(0)
+    // La barra de arriba del celular queda tapada: el buscador no deja su hueco.
+    await clic(montado.contenedor, botonDelActivo(montado.contenedor))
+    const buscador = nodo(montado.contenedor, n => n.atributos?.role === 'dialog' && n.atributos?.['aria-label'] === 'Buscar un activo')
+    expect(buscador.atributos.class).toContain('top-2')
+    expect(buscador.atributos.class).not.toContain('--alto-barra-celular')
+  })
+
+  it('tu lista arranca a la altura del gráfico: sin el hueco de la burbuja de Mervall-E, que la capa tapa', async () => {
+    pantalla(true)
+    almacen.set('rendi_grafico_lista', JSON.stringify({ abierta: true }))
+    montado = await abrirSeccion(['/grafico'])
+    const caja = nodo(montado.contenedor, n => n.atributos?.id === 'lista-del-grafico').parentNode
+    expect(parseFloat(caja.style.top)).toBe(0)
+    const boton = nodo(montado.contenedor, n => n.nodeName === 'BUTTON' && n.atributos?.['aria-label'] === 'Cerrar tu lista')
+    expect(parseFloat(boton.style.top)).toBe(0)
+    await montado.desmontar()
+    // En Análisis técnico, debajo de la burbuja, como siempre.
+    montado = await abrir('/analisis-tecnico?tab=grafico')
+    const otra = nodo(montado.contenedor, n => n.atributos?.id === 'lista-del-grafico').parentNode
+    expect(otra.style.top).toContain('--alto-barra-celular')
+  })
+
+  it('abrir tu lista en el celular no mueve la página de atrás', async () => {
+    pantalla(false)
+    const movidas = []
+    window.scrollTo = (x) => movidas.push(x)
+    montado = await abrirSeccion(['/grafico'])
+    await clic(montado.contenedor, nodo(montado.contenedor, n => n.nodeName === 'BUTTON' && /tu lista$/i.test(n.atributos?.['aria-label'] || '')))
+    expect(movidas).toEqual([])
   })
 })

@@ -194,6 +194,7 @@ export const PANTALLAS = [
   ['/analisis', 'pantalla:/analisis', 'Análisis'],
   ['/fundamentals', 'pantalla:/fundamentals', 'Análisis fundamental'],
   ['/analisis-tecnico', 'pantalla:/analisis-tecnico', 'Análisis técnico'],
+  ['/grafico', 'pantalla:/grafico', 'Gráfico'],
   ['/ai', 'pantalla:/ai', 'Mervall-E AI'],
   ['/novedades', 'pantalla:/novedades', 'Novedades'],
   ['/mensual', 'pantalla:/mensual', 'Mensual'],

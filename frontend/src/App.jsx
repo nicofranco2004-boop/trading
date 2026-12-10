@@ -93,6 +93,7 @@ const Analisis = lazy(() => import('./pages/Analisis'))
 const Fundamentals = lazy(() => import('./pages/Fundamentals'))
 const AssetDetail = lazy(() => import('./pages/AssetDetail'))
 const AnalisisTecnico = lazy(() => import('./pages/AnalisisTecnico'))
+const Grafico = lazy(() => import('./pages/Grafico'))
 const Cartera = lazy(() => import('./pages/Cartera'))
 const PerfilInversor = lazy(() => import('./pages/PerfilInversor'))
 // Plan Asesor: roster de clientes + drill-down + operación grupal (tier advisor)
@@ -291,6 +292,10 @@ function AppRoutes() {
           Señales de la semana (?tab=senales). /tu-lista era la dirección de la
           lista antes de tener lugar en el menú. */}
       <Route path="/analisis-tecnico" element={<AnalisisTecnico />} />
+      {/* «Gráfico» (menú, arriba de todo; Nico, 09/12/2026): el MISMO gráfico
+          de la pestaña «Gráfico» de Análisis técnico, solo y en pantalla
+          completa de entrada (pages/Grafico.jsx). */}
+      <Route path="/grafico" element={<Grafico />} />
       <Route path="/tu-lista" element={<Navigate to="/analisis-tecnico?tab=lista" replace />} />
       {/* Dashboard vuelve a ser página propia (ítem "Dashboard" del sidebar,
           principal dentro de "Tu Cartera"). Antes era un tab de Cartera. */}

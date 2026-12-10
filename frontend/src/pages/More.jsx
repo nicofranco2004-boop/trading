@@ -64,6 +64,8 @@ const EN_EL_CELULAR = {
   // mercado): se llama igual acá. En la compu es "Resumen", otra pantalla.
   '/analisis':        { sub: 'Diagnóstico, comportamiento, reportes' },
   '/perfil-inversor': { sub: 'Perfil declarado vs. la cartera real' },
+  // «Gráfico», el primero de Análisis de mercado (Nico, 09/12/2026).
+  '/grafico':         { sub: 'El gráfico solo, en pantalla completa, para hacer tus análisis' },
   '/':                { label: 'Inicio', sub: 'Saldo del día, mapa del mercado y noticias' },
   '/analisis-tecnico': { sub: 'Tu cartera y tu watchlist, con su análisis técnico' },
   '/fundamentals':    { sub: 'Las empresas de tus acciones y CEDEARs + buscador de empresas' },
@@ -88,6 +90,7 @@ const ES_DEL_ASESOR = new Set(ASESOR_PROPIO.map(i => i.to))
 // como en la compu, con la ayuda de su caso — no tiene cartera ni saldo propios,
 // y «Tu lista» del análisis técnico es lo que tienen sus clientes.
 const MERCADO_DEL_ASESOR = {
+  '/grafico':           { sub: 'El gráfico solo, en pantalla completa, para hacer tus análisis' },
   [RESUMEN_DEL_ASESOR]: { sub: 'Índices, mapa del mercado, lo que más se movió y noticias' },
   '/analisis-tecnico':  { sub: 'Los activos de tus clientes y tu watchlist, con su análisis técnico' },
   '/fundamentals':      { sub: 'Qué tan sólida es una empresa y si el precio la acompaña' },

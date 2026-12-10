@@ -98,5 +98,14 @@ describe('«se acaba de configurar» (para que el tutorial de novedades espere)'
     regla.marcarRecienConfigurado()
     expect(dondeVaNovedades('/')).toBe(false)
   })
+  it('ni en la sección «Gráfico»: su capa tapa el menú y la burbuja que el tutorial señala', async () => {
+    // Visto en el navegador el 09/12/2026: el primer cartel apuntaba a la
+    // burbuja de Mervall-E, escondida debajo de la capa.
+    const { dondeVaNovedades } = await import('../components/tour/TourNovedades')
+    expect(dondeVaNovedades('/grafico')).toBe(false)
+    expect(dondeVaNovedades('/grafico/')).toBe(false)
+    // El gráfico de Análisis técnico sí tiene el menú a la vista.
+    expect(dondeVaNovedades('/analisis-tecnico')).toBe(true)
+  })
 })
 

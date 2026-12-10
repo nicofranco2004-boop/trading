@@ -278,6 +278,28 @@ function fechaCorta(iso) {
 // La ficha abierta desde el aviso de una línea tuya («Ver en el gráfico» de
 // Mis alertas, el botón del mail o el push: /activo/AAPL?linea=…&moneda=…):
 // cuál y en qué moneda (alerts_engine._camino_a_la_ficha). null si no vino.
+// La ayuda de cómo se usa el gráfico («Pellizcá…» en el celular, «Ruedita…» en
+// la compu), sólo en las primeras visitas (Nico, 09/12/2026: TradingView no la
+// muestra, y ese renglón es del gráfico). Cuenta VISITAS —cada vez que se abre
+// Rendi y se mira un gráfico—, no gráficos: cambiar de activo en la misma visita
+// no gasta una vez. Y se decide una sola vez por visita, para que no se esfume
+// mientras la estás leyendo. Sin almacenamiento (modo privado), se ve siempre.
+export const VISITAS_CON_AYUDA = 3
+let ayudaDeEstaVisita = null
+export function verAyudaDeUso() {
+  if (ayudaDeEstaVisita == null) {
+    let vistas = 0
+    try { vistas = parseInt(leerDelAlmacen(CATALOGO.graficoAyudaDeUso) || '0', 10) || 0 } catch { /* sin almacenamiento */ }
+    ayudaDeEstaVisita = vistas < VISITAS_CON_AYUDA
+    if (ayudaDeEstaVisita) {
+      try { guardarEnAlmacen(CATALOGO.graficoAyudaDeUso, String(vistas + 1)) } catch { /* sin almacenamiento */ }
+    }
+  }
+  return ayudaDeEstaVisita
+}
+/** Para las pruebas: como si se abriera Rendi de nuevo. */
+export function olvidarVisitaDeLaAyuda() { ayudaDeEstaVisita = null }
+
 function lineaDeLaDireccion() {
   try {
     const q = new URLSearchParams(window.location.search)
@@ -307,6 +329,13 @@ export default function LecturaTecnica({
   // la página (`botonesEn`, el lugar que deja pages/GraficoTecnico.jsx). En
   // pantalla completa, todo como siempre.
   hastaAbajo = false, botonesEn = null,
+  // La sección «Gráfico» (menú → Gráfico; Nico, 09/12/2026): la página entera
+  // ya es el gráfico, en pantalla completa (pages/GraficoTecnico.jsx,
+  // `pantallaEntera`). Sin lo que detecta Rendi abajo (eso está en Análisis
+  // técnico, a un toque con «Ver análisis técnico») y sin el botón de pantalla
+  // completa, que ahí no tiene nada que agrandar. Va con `hastaAbajo`: la caja
+  // del gráfico termina en el borde de abajo de la ventana.
+  pantallaEntera = false,
 }) {
   const { hidden: oculto } = usePrivacy()
   const [moneda, setMoneda] = useState(() => (lineaDeLaDireccion()?.moneda === 'ars' ? 'ars' : 'usd'))
@@ -620,13 +649,18 @@ export default function LecturaTecnica({
   // ficha con el menú de Rendi. Mientras tanto la página de atrás no se mueve.
   // Esc primero cancela lo que se esté dibujando; recién el siguiente achica.
   const [grande, setGrande] = useState(false)
+  const [conAyuda] = useState(verAyudaDeUso)
   // En pantalla completa el gráfico ocupa todo el alto que queda (Nico, 08/12:
   // «que la pantalla completa muestre únicamente el gráfico… en TradingView se
   // ve mucho más amplio»): lo mide Marco y llega acá en px. Al achicar, se olvida.
   // Fuera de pantalla completa, con `hastaAbajo`, lo mismo: el alto que entra
   // hasta el borde de abajo de la ventana. Sin ninguno de los dos, se olvida.
   const [altoGrande, setAltoGrande] = useState(null)
-  const ajustado = grande || hastaAbajo
+  // Hasta el borde de abajo: la pestaña «Gráfico» de la compu (`hastaAbajo`) y
+  // la sección «Gráfico» (`pantallaEntera`, que siempre llega al borde). UNA
+  // cuenta para el alto que se guarda y para el marco que lo mide.
+  const llegaAlBorde = hastaAbajo || pantallaEntera
+  const ajustado = grande || llegaAlBorde
   useEffect(() => { if (!ajustado) setAltoGrande(null) }, [ajustado])
   useEffect(() => {
     if (!grande) return
@@ -749,9 +783,9 @@ export default function LecturaTecnica({
   // `arriba`: «La lectura de hoy», encima del marco. Su lugar existe siempre
   // (null mientras carga): así el marco no se vuelve a armar al llegar los datos.
   const marco = (hijos, { conPesos = datos.ars?.disponible !== false, visto = ventana ? null : rango ?? (anchoGrafico > 0 && anchoGrafico < ANCHO_ANGOSTO ? 'reciente' : 'todo'), recientes = null, textoReciente = null, compartir = null, antesDeCompartir = null, arriba = null, analisis = null, deshacer = null } = {}) => (
-    <>{arriba}<Marco analisis={analisis} deshacer={deshacer} onAlto={setAltoGrande} hastaAbajo={hastaAbajo} botonesEn={botonesEn} moneda={moneda} setMoneda={setMoneda} rango={visto} setRango={elegirRango} recientes={recientes} textoReciente={textoReciente} compartir={compartir} antesDeCompartir={antesDeCompartir} archivo={archivoDelGrafico(asset)}
+    <>{arriba}<Marco analisis={pantallaEntera ? null : analisis} entera={pantallaEntera} deshacer={deshacer} onAlto={setAltoGrande} hastaAbajo={llegaAlBorde} botonesEn={botonesEn} moneda={moneda} setMoneda={setMoneda} rango={visto} setRango={elegirRango} recientes={recientes} textoReciente={textoReciente} compartir={compartir} antesDeCompartir={antesDeCompartir} archivo={archivoDelGrafico(asset)}
       conPesos={conPesos} conTuyo={!!primera} tipo={tipo} setTipo={setTipo} intervalo={intervalo} setIntervalo={elegirIntervalo}
-      grande={grande} setGrande={setGrande} titulo={titulo}>{hijos}</Marco></>
+      grande={grande} setGrande={pantallaEntera ? null : setGrande} titulo={titulo}>{hijos}</Marco></>
   )
   // Cargando: el marco con sus botones queda quieto y el gris va adentro, con la
   // altura del gráfico ya reservada (antes desaparecía todo y la página saltaba).
@@ -1326,7 +1360,8 @@ export default function LecturaTecnica({
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row gap-1.5 sm:gap-3">
+      {/* La barra de herramientas parada al costado, también en el celular. */}
+      <div className="flex gap-1.5 sm:gap-3">
         <BarraGrafico onAviso={setAviso} grupos={botones.barra} />
         <div className="min-w-0 flex-1">
           {aviso && (
@@ -1502,11 +1537,13 @@ export default function LecturaTecnica({
                   )}
                   {tipo === 'velas' && !semanales && !horas && diarios.length > 300 && 'Cada vela es un día: acercá o pasá a velas semanales. '}
                   {conHoy && <span data-hoy="">{textoVelaDeHoy(conHoy, semanales)} </span>}
-                  <span className="sm:hidden">{`Pellizcá para acercar o alejar, deslizá para moverte, mantené apretado para ver cada ${horas ? 'vela' : 'día'} y tocá un dibujo para elegirlo.`}</span>
-                  <span className="hidden sm:inline">Ruedita: acercar o alejar. Arrastrar: moverte. Doble click en los precios o las fechas: vuelve a automático.</span>
+                  {conAyuda && <span className="sm:hidden">{`Pellizcá para acercar o alejar, deslizá para moverte, mantené apretado para ver cada ${horas ? 'vela' : 'día'} y tocá un dibujo para elegirlo.`}</span>}
+                  {conAyuda && <span className="hidden sm:inline">Ruedita: acercar o alejar. Arrastrar: moverte. Doble click en los precios o las fechas: vuelve a automático.</span>}
                 </p>
-                {/* «Compartir» en el celular: arriba no entra en el renglón de los controles. */}
-                <CompartirGrafico armar={compartir} antes={antesDeCompartir} archivo={archivoDelGrafico(asset)} className="sm:hidden shrink-0" />
+                {/* «Compartir» en el celular: en la ficha no entra en el renglón de
+                    los controles. En el Gráfico (`botonesEn`) va arriba, en la fila
+                    que se desliza. */}
+                {(!botonesEn || grande) && <CompartirGrafico armar={compartir} antes={antesDeCompartir} archivo={archivoDelGrafico(asset)} className="sm:hidden shrink-0" />}
               </div>
             }
             lugaresMinimos={lugaresMinimos}
@@ -1678,7 +1715,7 @@ function periodoDeMovimiento(m) {
   return dias >= 700 ? 'Últimos 2 años' : `Desde el ${fechaCorta(m.desde)}`
 }
 
-function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReciente = null, conPesos = true, conTuyo = false, tipo, setTipo, intervalo, setIntervalo, grande = false, setGrande, titulo, compartir = null, antesDeCompartir = null, archivo, analisis = null, onAlto = null, hastaAbajo = false, botonesEn = null, deshacer = null, children }) {
+function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReciente = null, conPesos = true, conTuyo = false, tipo, setTipo, intervalo, setIntervalo, grande = false, setGrande, titulo, compartir = null, antesDeCompartir = null, archivo, analisis = null, onAlto = null, hastaAbajo = false, botonesEn = null, deshacer = null, entera = false, children }) {
   // En la ficha, ya ampliado (Nico, 24/10: «que sea automáticamente ampliado»).
   // Con «Pantalla completa», la MISMA sección fija sobre toda la página (no es
   // otra vista: mismos datos, mismos botones; R6). Arriba a la derecha, en UN
@@ -1725,9 +1762,14 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
       const margen = parseFloat(getComputedStyle(sec).paddingBottom) || 0
       sobra = sec.clientHeight - margen - abajoDeLaCaja
     } else {
-      const fin = elGrafico.current
+      // En la sección «Gráfico» (`entera`) no hay nada abajo: termina en el
+      // borde la CAJA entera, no sólo el gráfico (si no, su margen de abajo y el
+      // de la sección quedaban afuera y la pantalla se podía correr 30 px).
+      const fin = entera ? caja.current : elGrafico.current
       if (!fin || !(window.innerHeight > 0)) return
-      const abajoEnLaPagina = fin.getBoundingClientRect().bottom + (window.scrollY || 0)
+      // En la sección «Gráfico» la caja va en una capa fija sobre la página:
+      // lo que la página de atrás esté bajada no la mueve y no se suma.
+      const abajoEnLaPagina = fin.getBoundingClientRect().bottom + (entera ? 0 : (window.scrollY || 0))
       sobra = window.innerHeight - MARGEN_ABAJO_PX - abajoEnLaPagina
     }
     const nuevo = altoQueEntra(area.getBoundingClientRect().height, sobra)
@@ -1763,12 +1805,21 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
   // Los botones de arriba a la derecha (deshacer y rehacer, pantalla completa,
   // línea o velas, cada cuánto es una vela y la moneda con el período).
   // data-tour: lo ilumina el recorrido de Análisis técnico (tour/pasosTecnico.js).
+  // En el renglón del activo de la página (`botonesEn`), sin partirse: en el
+  // celular ese renglón es una sola fila que se desliza de costado, como
+  // TradingView (Nico, 09/12/2026, «cambiá lo de arriba»).
+  const enLaFila = !!botonesEn && !grande
+  // En esa fila del celular, primero cada cuánto es una vela y el período (lo
+  // que más se toca, como TradingView): si no, «deshacer» y «Compartir» los
+  // dejaban afuera de la vista. En la compu, el orden de siempre.
+  const alFrente = enLaFila ? 'order-first lg:order-none' : ''
   const botones = (
-    <div data-tour="grafico-vista" className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+    <div data-tour="grafico-vista" className={`flex items-center justify-end gap-1.5 sm:gap-2 ${enLaFila ? 'shrink-0 lg:flex-wrap' : 'flex-wrap'}`}>
       {/* «Compartir»: la imagen del gráfico (CompartirGrafico.jsx); sólo con
-          gráfico. En el celular va al lado de la ayuda, abajo de las fechas. */}
+          gráfico. En el celular de la ficha va al lado de la ayuda, abajo de
+          las fechas; en la fila que se desliza, acá. */}
       {deshacer}
-      {compartir && <CompartirGrafico armar={compartir} antes={antesDeCompartir} archivo={archivo} className="hidden sm:inline-flex" />}
+      {compartir && <CompartirGrafico armar={compartir} antes={antesDeCompartir} archivo={archivo} className={enLaFila ? 'inline-flex' : 'hidden sm:inline-flex'} />}
       {setGrande && (
         <button type="button" data-capa="pantalla" onClick={() => setGrande(!grande)} aria-pressed={grande}
           title={grande ? 'Volver a la ficha, con el menú de Rendi (también con Esc)' : 'Ver el gráfico en pantalla completa'}
@@ -1789,20 +1840,20 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
         </div>
       )}
       {tipo === 'velas' && setIntervalo && (
-        <ElegirIntervalo valor={intervalo} alElegir={setIntervalo} />
+        <ElegirIntervalo valor={intervalo} alElegir={setIntervalo} className={alFrente} />
       )}
-      <ElegirVista moneda={moneda} setMoneda={setMoneda} conPesos={conPesos}
+      <ElegirVista className={alFrente} moneda={moneda} setMoneda={setMoneda} conPesos={conPesos}
         rango={rango} setRango={setRango} recientes={recientes} textoReciente={textoReciente} conTuyo={conTuyo} />
     </div>
   )
   return (
     <section ref={seccion} aria-label="Análisis técnico" role={grande ? 'dialog' : undefined} aria-modal={grande || undefined}
-      className={grande ? 'fixed inset-0 z-[70] overflow-y-auto bg-bg-0 px-2 py-2 sm:px-4 sm:py-3' : 'mb-5'}>
+      className={grande ? 'fixed inset-0 z-[70] overflow-y-auto bg-bg-0 px-2 py-2 sm:px-4 sm:py-3' : entera ? '' : 'mb-5'}>
       {/* Los botones van en su renglón, arriba del gráfico; en la pestaña
           «Gráfico» de la compu, en el renglón del activo de la página
           (`botonesEn`; Nico, 08/12, mejora 2 del lienzo): un renglón menos
           antes del gráfico. En pantalla completa, siempre acá. */}
-      {botonesEn && !grande ? (
+      {enLaFila ? (
         <>
           {titulo && <div className="text-[12.5px] text-ink-2 font-medium mb-2">{titulo}</div>}
           {createPortal(botones, botonesEn)}
@@ -1813,7 +1864,8 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
           {botones}
         </div>
       )}
-      <div ref={caja} className={`bg-bg-1 border border-line/60 rounded-xl ${grande ? 'p-2 sm:p-3' : 'p-3 sm:p-4'}`}>
+      {/* Con menos margen en pantalla completa y en la sección «Gráfico»: todo para el gráfico. */}
+      <div ref={caja} className={`bg-bg-1 border border-line/60 rounded-xl ${grande || entera ? 'p-2 sm:p-3' : 'p-3 sm:p-4'}`}>
         {/* El gráfico y sus paneles: hasta acá llega lo que se estira con `hastaAbajo`. */}
         <div ref={elGrafico} data-grafico-y-paneles="">{children}</div>
         {grande && analisis && (
@@ -1835,23 +1887,58 @@ function Marco({ moneda, setMoneda, rango, setRango, recientes = null, textoReci
 // Un botón que despliega sus opciones debajo (como el «1D» de TradingView):
 // se cierra al elegir, al tocar afuera o con Esc. `contenido(cerrar)` dibuja
 // las opciones.
-function Desplegable({ capa, etiqueta, titulo, boton, ancho = 'w-44', contenido }) {
-  const [abierto, setAbierto] = useState(false)
+function Desplegable({ capa, etiqueta, titulo, boton, ancho = 'w-44', contenido, className = '' }) {
+  // null = cerrado; si no, dónde va el menú en la pantalla.
+  const [lugar, setLugar] = useState(null)
   const caja = useRef(null)
-  useCerrarAlTocarAfuera(abierto, caja, () => setAbierto(false))
+  const menu = useRef(null)
+  const abierto = !!lugar
+  useCerrarAlTocarAfuera(abierto, caja, () => setLugar(null))
+  // El menú va FIJO en la pantalla, colgado del botón: en la fila de arriba que
+  // se desliza (el celular, Nico 09/12/2026) un menú `absolute` quedaba cortado
+  // por la fila. Si se desliza la fila o la página, se cierra (si no, quedaría
+  // flotando lejos de su botón); deslizar adentro del menú, no.
+  useEffect(() => {
+    if (!abierto || typeof window === 'undefined') return undefined
+    const cerrar = (e) => { if (!menu.current?.contains?.(e?.target)) setLugar(null) }
+    window.addEventListener('scroll', cerrar, true)
+    window.addEventListener('resize', cerrar)
+    return () => { window.removeEventListener('scroll', cerrar, true); window.removeEventListener('resize', cerrar) }
+  }, [abierto])
+  // Ya dibujado, se mide: si a la izquierda se saldría de la pantalla, se corre
+  // lo justo; si abajo no entra, sube lo que haga falta. No mira el ancho de la
+  // ventana (eso decide cosas por tamaño de pantalla, y tiene un solo dueño:
+  // design-contract.test.js, «el breakpoint sigue teniendo un solo dueño»).
+  useLayoutEffect(() => {
+    if (!lugar || lugar.medido || !menu.current?.getBoundingClientRect || typeof window === 'undefined') return
+    const r = menu.current.getBoundingClientRect()
+    const vh = window.innerHeight || 0
+    const arreglo = { medido: true }
+    if (r.width > 0 && r.left < 8) arreglo.left = lugar.left + (8 - r.left)
+    if (r.height > 0 && vh > 0 && r.bottom > vh - 8) arreglo.top = Math.max(8, vh - r.height - 8)
+    setLugar(l => (l ? { ...l, ...arreglo } : l))
+  }, [lugar])
+  const alternar = (el) => {
+    if (lugar) { setLugar(null); return }
+    const r = el?.getBoundingClientRect?.() || { right: 0, bottom: 0 }
+    // Pegado a la derecha del botón (su borde derecho en `left`, y el menú
+    // corrido su propio ancho hacia la izquierda: `-translate-x-full`): suele
+    // ser el último del renglón y, a la derecha, en el celular se saldría.
+    setLugar({ top: r.bottom + 4, left: r.right })
+  }
   return (
-    <div ref={caja} className="relative">
-      <button type="button" data-capa={capa} aria-haspopup="menu" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}
+    <div ref={caja} className={`relative shrink-0 ${className}`}>
+      <button type="button" data-capa={capa} aria-haspopup="menu" aria-expanded={abierto} onClick={(e) => alternar(e.currentTarget)}
         title={titulo}
         className="inline-flex items-center gap-1 min-h-11 sm:min-h-8 px-3 rounded-lg border border-line bg-bg-2 text-xs font-medium text-ink-0 hover:border-ink-3 whitespace-nowrap">
         {boton}
         <ChevronDown size={13} aria-hidden="true" className={`text-ink-2 transition-transform ${abierto ? 'rotate-180' : ''}`} />
       </button>
       {abierto && (
-        // Pegado a la derecha del botón: es el último del renglón y, a la
-        // izquierda, en el celular se saldría de la pantalla.
-        <div role="menu" aria-label={etiqueta} className={`absolute right-0 top-full mt-1 z-[60] ${ancho} rounded-lg border border-line-2 bg-bg-raised p-1 shadow-lg`}>
-          {contenido(() => setAbierto(false))}
+        <div ref={menu} role="menu" aria-label={etiqueta}
+          style={{ top: lugar.top, left: lugar.left }}
+          className={`fixed z-[80] -translate-x-full ${ancho} max-h-[calc(100vh_-_16px)] overflow-y-auto rounded-lg border border-line-2 bg-bg-raised p-1 shadow-lg`}>
+          {contenido(() => setLugar(null))}
         </div>
       )}
     </div>
@@ -1873,10 +1960,10 @@ function Opcion({ elegida, onClick, nombre, detalle, ...resto }) {
 // (Nico, 30/10): sus velas se piden a Yahoo al elegirlas y la última se mueve
 // sola (utils/velasPorHora.js); la lectura de abajo sigue siendo la diaria.
 const INTERVALOS = [['1h', '1H', '1 hora'], ['4h', '4H', '4 horas'], ['dia', '1D', 'Diarias'], ['semana', '1S', 'Semanales']]
-function ElegirIntervalo({ valor, alElegir }) {
+function ElegirIntervalo({ valor, alElegir, className = '' }) {
   const actual = INTERVALOS.find(i => i[0] === valor) || INTERVALOS.find(i => i[0] === 'dia')
   return (
-    <Desplegable capa="intervalo" etiqueta="Cada vela es" titulo={`Cada vela es: ${actual[2].toLowerCase()}`}
+    <Desplegable capa="intervalo" className={className} etiqueta="Cada vela es" titulo={`Cada vela es: ${actual[2].toLowerCase()}`}
       boton={<><span className="sr-only">Cada vela es </span>{actual[1]}</>}
       contenido={(cerrar) => INTERVALOS.map(([id, corto, nombre]) => (
         <Opcion key={id} data-intervalo={id} elegida={valor === id} nombre={nombre} detalle={corto}
@@ -1905,12 +1992,12 @@ export function cuantoEsReciente(desde, hasta) {
   if (meses === 1 && dias >= 26) return '1 mes'
   return `${Math.max(1, Math.round(dias / 7))} semanas`
 }
-function ElegirVista({ moneda, setMoneda, conPesos, rango, setRango, recientes, textoReciente = null, conTuyo }) {
+function ElegirVista({ moneda, setMoneda, conPesos, rango, setRango, recientes, textoReciente = null, conTuyo, className = '' }) {
   const m = MONEDAS.find(x => x[0] === moneda) || MONEDAS[0]
   const rangos = [...(recientes || rango === 'reciente' ? ['reciente'] : []), 'todo', ...(conTuyo ? ['tuyo'] : [])]
   const titulo = (t) => <div className="px-2.5 pt-1.5 pb-0.5 text-[11px] font-semibold text-ink-2">{t}</div>
   return (
-    <Desplegable capa="vista" etiqueta="Moneda y período" ancho="w-56"
+    <Desplegable capa="vista" className={className} etiqueta="Moneda y período" ancho="w-56"
       titulo={`En ${m[1].toLowerCase()}${rango ? `; ${RANGOS[rango].toLowerCase()}` : ''}`}
       boton={<><span className="sr-only">Moneda y período: </span>{m[2]}{rango && <span className="text-ink-1 font-normal">{` · ${RANGOS_CORTOS[rango]}`}</span>}</>}
       contenido={(cerrar) => (
@@ -2425,10 +2512,13 @@ function CuentaRegresiva({ mercado, cada }) {
   )
 }
 
-// Lo que el área de dibujo deja a la derecha para la columna de precios (su
-// `mr-[72px]`): `ancho` mide sólo el área de dibujo, y el panel «Indicadores»
-// necesita el ancho del gráfico entero. Si cambia el margen, cambia esto.
-const LUGAR_DE_PRECIOS = 72
+// Lo que el área de dibujo deja a la derecha para la columna de precios: ya no
+// es fijo (eran 72 px), lo calcula `lugarDePrecios` con el precio más largo que
+// puede aparecer, y va a la variable `--precios` del gráfico: el área y los
+// paneles de abajo la dejan libre (`mr-[var(--precios)]`) y la columna mide 4
+// menos. `ancho` mide sólo el área de dibujo, y el panel «Indicadores» necesita
+// el ancho del gráfico entero (`ancho + lugar`).
+
 // Lo que ocupa, arriba a la izquierda, el botón «Indicadores · 3 de 9» antes de
 // la fila de precios (FilaDeLaVela): 136 px medidos en el navegador (09/12), 12
 // de separación (gap-x-3) y 8 del borde de la leyenda (BarraGrafico
@@ -2967,6 +3057,17 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
   // o con la de tu precio (que pesan más).
   const promVisible = promedio != null && !promFuera
   const promCerca = promVisible && ultimo && Math.abs(pctY(promedio) - pctY(ultimo.c)) < 9
+  // El ancho de la columna de precios (ver `lugarDePrecios`): lo más largo que
+  // puede escribirse en ella con lo que se ve — los extremos de la escala (el
+  // precio del mouse queda adentro), el último precio, los rótulos y tus líneas
+  // (con la campanita, 12 px más).
+  const sinMoneda = (x) => fmtPrecio(x, moneda).replace(/^US\$ /, '')
+  const conCampana = vistos.some(d => conAviso.includes(d.id))
+  const lugar = lugarDePrecios(
+    [sinMoneda(max), sinMoneda(min), ultimo && sinMoneda(ultimo.c), ...ticks.map(rotuloDePrecio)],
+    [promVisible && LUGAR_TU_PRECIO, promFuera && LUGAR_TU_PRECIO_FUERA,
+      conCampana && lugarDePrecios([sinMoneda(max), sinMoneda(min)]) + 12],
+  )
   const cerca = (val) => (ultimo && Math.abs(pctY(val) - pctY(ultimo.c)) < 7)
     || (promVisible && !promCerca && Math.abs(pctY(val) - pctY(promedio)) < 7)
   // RSI, ADX y Squeeze: los del último día guardado. Una vela viva no los trae
@@ -2978,7 +3079,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
   const verAdx = !!fuerza && ver.fuerza !== false
 
   return (
-    <div>
+    <div data-lugar-precios={lugar} style={{ '--precios': `${lugar}px` }}>
       <div className="relative">
         {/* Área del gráfico: deja libre la columna de la derecha para los precios. */}
         {/* Con la escala vertical a mano, lo que queda fuera se recorta (como en
@@ -2986,7 +3087,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             precio puede asomar sobre el borde. */}
         {/* Siempre ampliado (Nico, 24/10). En el celular, un alto que deja ver
             la barra y el RSI sin comerse la pantalla; en compu, el de antes con «Agrandar». */}
-        <div ref={ref} data-area-grafico="grafico" style={altoDelArea(grande, altoFijo).style} className={`relative mr-[72px] ${altoDelArea(grande, altoFijo).className} select-none touch-pan-y ${agarrado ? 'cursor-grabbing' : sobreDibujo ? 'cursor-pointer' : CLASE_PUNTERO[cruzVisible ? 'cruz' : puntero] || 'cursor-default'} ${precioMano ? 'overflow-hidden' : ''}`}
+        <div ref={ref} data-area-grafico="grafico" style={altoDelArea(grande, altoFijo).style} className={`relative mr-[var(--precios)] ${altoDelArea(grande, altoFijo).className} select-none touch-pan-y ${agarrado ? 'cursor-grabbing' : sobreDibujo ? 'cursor-pointer' : CLASE_PUNTERO[cruzVisible ? 'cruz' : puntero] || 'cursor-default'} ${precioMano ? 'overflow-hidden' : ''}`}
           onMouseDown={e => {
             if (e.button != null && e.button !== 0) return
             if (onPincel) { arrastre.current = { pincel: true }; empezarPincel(e.clientX, e.clientY); return }
@@ -3321,23 +3422,23 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
         {/* Al lado, la fila de precios de la vela (FilaDeLaVela, como TradingView). */}
         {(() => {
           const i = hover ?? puntos.length - 1
-          // Su lugar: esta caja (left-1, right-[76px]: el gráfico y su columna de
-          // precios, menos 4 y 76 px) y, si hay leyenda, menos su botón.
-          const lugar = ancho + LUGAR_DE_PRECIOS - 4 - 76 - (leyenda ? LUGAR_DEL_BOTON : 0)
+          // Su lugar: esta caja (left-1 y, a la derecha, la columna de precios
+          // más 4: el ancho del área menos 8) y, si hay leyenda, menos su botón.
+          const lugarDeLaFila = ancho - 8 - (leyenda ? LUGAR_DEL_BOTON : 0)
           const fila = <FilaDeLaVela p={puntos[i]} antes={i > 0 ? puntos[i - 1].c : null} conVelas={conVelas} moneda={moneda} ver={ver} mirando={hover != null}
-            angosto={ancho > 0 && ancho < ANCHO_ANGOSTO} lugar={lugar} />
+            angosto={ancho > 0 && ancho < ANCHO_ANGOSTO} lugar={lugarDeLaFila} />
           return (
-            <div className="absolute left-1 top-1 right-[76px] z-20 pointer-events-none">
-              {leyenda ? cloneElement(leyenda, { anchoDisponible: ancho + LUGAR_DE_PRECIOS, altoDisponible: alto, plegada: !!onToque, junto: fila }) : fila}
+            <div className="absolute left-1 top-1 right-[calc(var(--precios)_+_4px)] z-20 pointer-events-none">
+              {leyenda ? cloneElement(leyenda, { anchoDisponible: ancho + lugar, altoDisponible: alto, plegada: !!onToque, junto: fila }) : fila}
             </div>
           )
         })()}
         {/* La barrita de tus herramientas favoritas (BarraFavoritas), abajo en el
             medio del gráfico de precio: arriba están los indicadores. */}
-        {flotante && <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-84px)] overflow-x-auto">{flotante}</div>}
+        {flotante && <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%_-_var(--precios)_-_12px)] overflow-x-auto">{flotante}</div>}
         {/* Columna de precios: la grilla, tu precio y el último precio. Se
             arrastra para estirar el gráfico en vertical (ver ejesGrafico.js). */}
-        <div className="absolute inset-y-0 right-0 w-[68px] cursor-ns-resize touch-none select-none"
+        <div data-columna-precios="" className="absolute inset-y-0 right-0 w-[calc(var(--precios)_-_4px)] cursor-ns-resize touch-none select-none"
           title="Arrastrá hacia arriba o hacia abajo para estirar o achicar el gráfico. Doble click: vuelve a la escala automática."
           onPointerDown={e => { e.currentTarget.setPointerCapture?.(e.pointerId); ejeY.current = { y: e.clientY, ...(precioMano || empezarAMano([min, max], compartible)) } }}
           onPointerMove={e => {
@@ -3417,8 +3518,10 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
               {(precioMano || fechasAMano) && (
                 <button type="button" data-capa="automatico" onClick={() => { setPrecioMano(null); onFechasAuto?.() }}
                   aria-label="Automático" title="Vuelve el precio y las fechas a automático"
-                  className="rounded border border-line-2 bg-bg-1 px-1.5 py-0.5 text-[10.5px] text-ink-1 hover:text-ink-0 whitespace-nowrap">
-                  Auto
+                  className="inline-flex items-center rounded border border-line-2 bg-bg-1 px-1 py-0.5 text-[10.5px] text-ink-1 hover:text-ink-0 whitespace-nowrap">
+                  {/* Sólo el ícono (Nico, 09/12/2026: la columna más angosta): con
+                      la palabra, «Auto» y «Log» pedían 70 px y se metían sobre las fechas. */}
+                  <RotateCcw size={11} strokeWidth={2.25} aria-hidden="true" className="my-px" />
                 </button>
               )}
               {onEscala && (
@@ -3426,7 +3529,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
                   title={enLog ? 'Escala logarítmica: una suba del mismo porcentaje mide lo mismo en todo el gráfico. Tocá para volver a la de siempre.'
                     : 'Pasar a escala logarítmica: una suba del mismo porcentaje mide lo mismo en todo el gráfico (sirve para mirar varios años).'}
                   onClick={() => onEscala(enLog ? 'lineal' : 'log')}
-                  className={`rounded border px-1.5 py-0.5 text-[10.5px] whitespace-nowrap ${enLog ? 'border-data-violet bg-data-violet/15 text-ink-0 font-medium' : 'border-line-2 bg-bg-1 text-ink-1 hover:text-ink-0'}`}>
+                  className={`rounded border px-1 py-0.5 text-[10.5px] whitespace-nowrap ${enLog ? 'border-data-violet bg-data-violet/15 text-ink-0 font-medium' : 'border-line-2 bg-bg-1 text-ink-1 hover:text-ink-0'}`}>
                   Log
                 </button>
               )}
@@ -3439,7 +3542,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
           un botón: con el mouse encima, con el foco o con un toque, el globo
           dice qué fue y cuánto se movió el precio. */}
       {grupos.length > 0 && (
-        <div className="relative mr-[72px] mt-1 h-4" role="group" aria-label="Balances y dividendos">
+        <div className="relative mr-[var(--precios)] mt-1 h-4" role="group" aria-label="Balances y dividendos">
           {grupos.map(g => {
             const t = textoGrupo(g.items)
             return (
@@ -3476,7 +3579,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
 
       {/* Meses. Se arrastran para acercar o alejar en el tiempo, con el último
           día quieto (ver ejesGrafico.js). */}
-      <div className="relative mr-[72px] h-6 mt-1 pt-0.5 text-[11px] text-ink-2 cursor-ew-resize touch-none select-none"
+      <div className="relative mr-[var(--precios)] h-6 mt-1 pt-0.5 text-[11px] text-ink-2 cursor-ew-resize touch-none select-none"
         title="Arrastrá hacia los costados para acercar o alejar el gráfico. Doble click: vuelve a la escala automática."
         onPointerDown={e => { e.currentTarget.setPointerCapture?.(e.pointerId); ejeX.current = { x: e.clientX } }}
         onPointerMove={e => {
@@ -3505,7 +3608,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
         })()}
       </div>
       {sinDividendos && (
-        <p data-dividendos-ocultos="" className="mr-[72px] text-[11px] text-ink-2">Acercá el gráfico para ver los dividendos.</p>
+        <p data-dividendos-ocultos="" className="mr-[var(--precios)] text-[11px] text-ink-2">Acercá el gráfico para ver los dividendos.</p>
       )}
       {pie}
 
@@ -3513,11 +3616,11 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
       {ver.rsi !== false && (
       <div>
         <ManijaDeAlto panel="rsi" nombre="Impulso (RSI)" area={areaRsi} alto={altosPaneles.rsi ?? null} onAlto={px => onAltoPanel?.('rsi', px)} />
-        <div className="flex justify-between items-baseline text-[12px] text-ink-2 mr-[72px]">
+        <div className="flex justify-between items-baseline text-[12px] text-ink-2 mr-[var(--precios)]">
           <span>Impulso (RSI)</span>
         </div>
         <div className="relative mt-1.5">
-          <div ref={areaRsi} data-panel="rsi" className={`relative mr-[72px] ${altoDelPanel(altosPaneles.rsi, 'h-14 sm:h-24').className}`} style={altoDelPanel(altosPaneles.rsi).style}>
+          <div ref={areaRsi} data-panel="rsi" className={`relative mr-[var(--precios)] ${altoDelPanel(altosPaneles.rsi, 'h-14 sm:h-24').className}`} style={altoDelPanel(altosPaneles.rsi).style}>
             <svg viewBox={`0 0 ${W} ${H_RSI}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full" aria-hidden="true">
               <rect x="0" y="0" width={W} height={H_RSI * (1 - RSI_ESTIRADO / 100)} fill={v('rendi-pos-fill')} fillOpacity="0.09" />
               <rect x="0" y={H_RSI * (1 - RSI_CASTIGADO / 100)} width={W} height={H_RSI * (RSI_CASTIGADO / 100)} fill={v('rendi-neg-fill')} fillOpacity="0.09" />
@@ -3528,7 +3631,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
               <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-ink-2/50" style={{ left: `${pctX(hover)}%` }} />
             )}
           </div>
-          <div className="absolute inset-y-0 right-0 w-[68px] text-[11px] text-ink-2 tabular pointer-events-none">
+          <div className="absolute inset-y-0 right-0 w-[calc(var(--precios)_-_4px)] text-[11px] text-ink-2 tabular pointer-events-none">
             {!rsiCerca(RSI_ESTIRADO) && <span className="absolute left-1.5 -translate-y-1/2" style={{ top: `${100 - RSI_ESTIRADO}%` }}>{RSI_ESTIRADO}</span>}
             {!rsiCerca(RSI_CASTIGADO) && <span className="absolute left-1.5 -translate-y-1/2" style={{ top: `${100 - RSI_CASTIGADO}%` }}>{RSI_CASTIGADO}</span>}
             {ultimoInd?.rsi != null && (
@@ -3545,7 +3648,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
       {fuerza && ver.fuerza !== false && (
         <div>
           <ManijaDeAlto panel="adx" nombre="Fuerza de la tendencia (ADX)" area={areaAdx} alto={altosPaneles.adx ?? null} onAlto={px => onAltoPanel?.('adx', px)} />
-          <div className="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink-2 mr-[72px]">
+          <div className="flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink-2 mr-[var(--precios)]">
             <span>Fuerza de la tendencia (ADX)</span>
             <span className="inline-flex items-center gap-1 text-[11px]">
               <svg width="14" height="4" aria-hidden="true"><line x1="0" y1="2" x2="14" y2="2" stroke={v('rendi-accent')} strokeWidth="1.5" strokeDasharray="3 2" /></svg>
@@ -3553,7 +3656,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             </span>
           </div>
           <div className="relative mt-1.5">
-            <div ref={areaAdx} data-panel="adx" className={`relative mr-[72px] ${altoDelPanel(altosPaneles.adx, 'h-14 sm:h-24').className}`} style={altoDelPanel(altosPaneles.adx).style} role="img"
+            <div ref={areaAdx} data-panel="adx" className={`relative mr-[var(--precios)] ${altoDelPanel(altosPaneles.adx, 'h-14 sm:h-24').className}`} style={altoDelPanel(altosPaneles.adx).style} role="img"
               aria-label={`Fuerza de la tendencia (ADX)${ultimoInd?.adx != null ? `: ${fmtAdx(ultimoInd.adx)}` : ''}, con la línea de ${ADX_CLAVE}.`}>
               <svg viewBox={`0 0 ${W} ${H_ADX}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full" aria-hidden="true">
                 <rect x="0" y="0" width={W} height={fuerza.yClave} fill={v('rendi-accent')} fillOpacity="0.07" />
@@ -3569,7 +3672,7 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
                 <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-ink-2/50" style={{ left: `${pctX(hover)}%` }} />
               )}
             </div>
-            <div className="absolute inset-y-0 right-0 w-[68px] text-[11px] tabular pointer-events-none">
+            <div className="absolute inset-y-0 right-0 w-[calc(var(--precios)_-_4px)] text-[11px] tabular pointer-events-none">
               {ultimoInd?.adx != null && (
                 <span aria-hidden="true" className="absolute left-0 -translate-y-1/2 rounded px-1.5 py-0.5 font-semibold"
                   style={{ top: `${Math.min(85, Math.max(15, fuerza.pctAdx(ultimoInd.adx)))}%`, background: v('ink-1'), color: v('bg-0') }}>{fmtAdx(ultimoInd.adx)}</span>
@@ -3577,14 +3680,14 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
             </div>
           </div>
           <ManijaDeAlto panel="squeeze" nombre="Squeeze" area={areaSqueeze} alto={altosPaneles.squeeze ?? null} onAlto={px => onAltoPanel?.('squeeze', px)} />
-          <div className="flex flex-wrap items-center gap-x-2 text-[12px] text-ink-2 mr-[72px]">
+          <div className="flex flex-wrap items-center gap-x-2 text-[12px] text-ink-2 mr-[var(--precios)]">
             <span>Squeeze · si el precio empuja al alza o a la baja</span>
             <span className="inline-flex items-center gap-1 text-[11px]">
               <span className="w-1.5 h-2.5 rounded-xs bg-rendi-pos-fill" aria-hidden="true" />al alza
               <span className="w-1.5 h-2.5 rounded-xs bg-rendi-neg-fill ml-1.5" aria-hidden="true" />a la baja
             </span>
           </div>
-          <div ref={areaSqueeze} data-panel="squeeze" className={`relative mr-[72px] mt-1 ${altoDelPanel(altosPaneles.squeeze, 'h-10 sm:h-16').className}`} style={altoDelPanel(altosPaneles.squeeze).style} role="img"
+          <div ref={areaSqueeze} data-panel="squeeze" className={`relative mr-[var(--precios)] mt-1 ${altoDelPanel(altosPaneles.squeeze, 'h-10 sm:h-16').className}`} style={altoDelPanel(altosPaneles.squeeze).style} role="img"
             aria-label={`Barras del Squeeze (si el precio empuja al alza o a la baja): verdes al alza, rojas a la baja.${ultimoInd?.squeeze ? ` ${ultimoInd === ultimo ? 'Hoy' : 'Al último cierre'}, ${ultimoInd.squeeze > 0 ? 'verde' : 'roja'}.` : ''}`}>
             <svg viewBox={`0 0 ${W} ${H_SQUEEZE}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full" aria-hidden="true">
               <line x1="0" x2={W} y1={H_SQUEEZE / 2} y2={H_SQUEEZE / 2} stroke={v('chart-grid')} strokeWidth="1" vectorEffect="non-scaling-stroke" />
@@ -3707,6 +3810,37 @@ export function FilaDeLaVela({ p, antes, conVelas, moneda, ver = {}, mirando = f
 const SEPARACION_PRECIOS = 8    // gap-x-2 del renglón de los precios
 const SEPARACION_LINEAS = 10    // gap-x-2.5 del renglón de las líneas
 const RAYITA = 12               // la rayita del color de cada línea y su aire (Fila)
+// La columna de precios mide lo que pide su texto más largo, como TradingView
+// (Nico, 09/12/2026: «achicá los precios»). Medido ese día: la de TradingView
+// mide 60 px (letra de 12) y la de Rendi medía 72 FIJOS (letra de 11) aunque el
+// precio fuera «2,94», que ocupa 26. Cuenta, a ojo y de más (letra de 11, semi
+// negrita): cada cifra 6,7 px y lo demás 5,2. Al texto se le suman los costados
+// del cartel del último precio (12), su separación del borde (4) y la del área
+// del gráfico (4). Con un mínimo: lo que miden «Log» y «Auto» debajo de la
+// columna (50 px; con menos se metían sobre las fechas). De a 4 px, para que no
+// cambie de ancho con cada movimiento del gráfico. `extra`: otros anchos ya
+// sabidos (el cartel de «Tu precio»).
+export const PRECIOS_MINIMO = 52
+const PRECIOS_PASO = 4
+export function lugarDePrecios(textos, extra = []) {
+  let largo = 0
+  for (const t of textos) {
+    if (!t) continue
+    let px = 0
+    for (const ch of String(t)) px += /\d/.test(ch) ? 6.7 : 5.2
+    largo = Math.max(largo, px)
+  }
+  const pedido = Math.max(PRECIOS_MINIMO, largo + 12 + 4 + 4, ...extra.filter(Number.isFinite))
+  return Math.ceil(pedido / PRECIOS_PASO) * PRECIOS_PASO
+}
+// El cartel de «Tu precio» en la columna (letra de 10,5, con su borde punteado),
+// medido en el navegador el 10/12/2026: 52,6 px, y con la flechita de «fuera
+// del gráfico» 62,5. La columna mide 4 menos que su lugar. Con la misma
+// medición, el último precio «20.086,31» ocupa 64,3 y la cuenta de arriba le
+// da 72 (80 de lugar); «2,94», 34,8 de 44.
+const LUGAR_TU_PRECIO = 60
+const LUGAR_TU_PRECIO_FUERA = 68
+
 export function anchoDeLaFila(textos, separacion = SEPARACION_PRECIOS) {
   let px = separacion * Math.max(0, textos.length - 1)
   for (const t of textos) for (const ch of t) px += /\d/.test(ch) ? 6.9 : 5.4
