@@ -3251,12 +3251,18 @@ function Grafico({ leyenda = null, grande = false, altoFijo = null, puntos, huec
               // el primer movimiento y no cambia hasta levantar el dedo.
               // Sin página atrás (`sinPagina`) no hay página que mover: el dedo
               // arrastra el gráfico para cualquier lado, como el mouse. Si el
-              // primer movimiento es claramente de costado, sólo el tiempo (la
-              // escala de precios sigue en automático); si no, también el precio.
+              // primer movimiento es más de costado que vertical, sólo el
+              // tiempo y la escala de precios sigue en automático; si es más
+              // vertical, también el precio (queda «a mano» hasta «Auto»).
+              // El corte va en 45°, no antes: el pulgar desliza inclinado (30°
+              // o 40° es lo normal) y con el corte en 27° eso congelaba la
+              // escala; al acercar después a lo reciente, las velas quedaban
+              // apretadas en un tercio del gráfico (la captura de Nico, 10/12:
+              // NFLX de 2025 a 2026 con la escala de «Todo», de 0 a 160).
               if (!d.modo && !d.quieto) {
                 d.modo = Date.now() - d.t0 >= MANTENER_MS ? 'mira' : (sinPagina || Math.abs(dx) > Math.abs(dy)) ? 'arrastre' : 'pagina'
                 if (d.modo === 'mira') setMiraDedo(true)
-                d.conPrecio = d.modo === 'arrastre' && sinPagina && (!!precioMano || Math.abs(dy) * 2 >= Math.abs(dx))
+                d.conPrecio = d.modo === 'arrastre' && sinPagina && (!!precioMano || Math.abs(dy) > Math.abs(dx))
               }
               if (d.modo === 'arrastre') {
                 setHover(null)

@@ -17,7 +17,7 @@ const puntos = Array.from({ length: 700 }, (_, i) => {
   const c = 100 + 20 * Math.sin(i / 40) + i * 0.05
   return { d, o: c, h: c * 1.01, l: c * 0.99, c, s50: null, s200: null, rsi: 50 }
 })
-const DATOS = {
+let DATOS = {
   disponible: true, moneda: 'usd', ticker: 'ZZGE', convertida: null, puntos, fibonacci: undefined,
   lectura: { ruedas: 700, fecha: puntos[699].d, precio: puntos[699].c, rsi: 50 },
 }
@@ -94,6 +94,23 @@ async function deslizar({ dx = 0, dy = 0, pasos = 8, quietoAlFinal = true }) {
   for (let i = 0; i < 2; i++) await montado.redibujar(el())
 }
 const esperar = (ms) => enActo(() => new Promise(r => setTimeout(r, ms)))
+// Los precios rotulados en la columna de la derecha (los números, en criollo).
+const preciosDeLaEscala = () => todos(n => n.nodeName === 'SPAN' && n.parentNode?.getAttribute?.('data-columna-precios') != null)
+  .map(n => parseFloat(texto(n).replace(/\./g, '').replace(',', '.'))).filter(Number.isFinite)
+// Pellizcar para acercar: dos dedos que se separan, `veces` movimientos.
+async function pellizcar(veces) {
+  const dos = (a, b) => [{ clientX: a, clientY: 120 }, { clientX: b, clientY: 120 }]
+  const enviar = (tipo, touches) => enActo(async () => {
+    reloj += 16
+    const ev = { type: tipo, target: area(), bubbles: true, cancelable: true, timeStamp: reloj,
+      touches, changedTouches: touches, preventDefault() {}, stopPropagation() {} }
+    for (const fn of montado.contenedor.escuchas[tipo] || []) fn(ev)
+  })
+  await enviar('touchstart', dos(450, 550))
+  for (let k = 1; k <= veces; k++) await enviar('touchmove', dos(450 - 60 * k, 550 + 60 * k))
+  await enviar('touchend', [])
+  for (let i = 0; i < 2; i++) await montado.redibujar(el())
+}
 
 describe('el dedo sobre el gráfico', () => {
   it('en la sección «Gráfico», deslizar en diagonal mueve el tiempo y el precio (antes no movía nada)', async () => {
@@ -104,6 +121,29 @@ describe('el dedo sobre el gráfico', () => {
     await deslizar({ dx: -60, dy: 90 })
     expect(vistaFechas()).not.toBe(antes)
     expect(precioAMano()).toBe(true)
+  })
+
+  it('el pulgar inclinado (35°) mueve sólo el tiempo: al acercar, la escala se acomoda a lo que se ve', async () => {
+    // Como NFLX en la captura de Nico (10/12): la historia arranca muy abajo
+    // (16 en 2022) y lo reciente está arriba (56 a 134). En «Todo» la escala
+    // va de 0 a 140, y está bien; pero si el deslizamiento la dejaba fija, al
+    // acercar a lo reciente las velas quedaban apretadas arriba y abajo,
+    // de 0 a 50, no había nada.
+    const original = DATOS
+    const historia = Array.from({ length: 700 }, (_, i) => {
+      const d = new Date(Date.UTC(2024, 9, 1) + i * 86400000).toISOString().slice(0, 10)
+      const c = i < 350 ? 16 + i * 0.1 : 100 + 20 * Math.sin(i / 30)
+      return { d, o: c, h: c * 1.01, l: c * 0.99, c, s50: null, s200: null, rsi: 50 }
+    })
+    DATOS = { ...original, puntos: historia, lectura: { ...original.lectura, fecha: historia[699].d, precio: historia[699].c } }
+    try {
+      await dibujar({ pantallaEntera: true }, { todo: true })
+      expect(Math.min(...preciosDeLaEscala())).toBeLessThan(40)       // «Todo»: hasta abajo, bien
+      await deslizar({ dx: -150, dy: 105 })                            // 35°: como desliza el pulgar
+      expect(precioAMano()).toBe(false)
+      await pellizcar(4)                                               // acercar a lo reciente
+      expect(Math.min(...preciosDeLaEscala())).toBeGreaterThan(60)     // la escala siguió a lo que se ve
+    } finally { DATOS = original }
   })
 
   it('en la sección, de costado mueve sólo el tiempo: la escala de precios sigue automática', async () => {
