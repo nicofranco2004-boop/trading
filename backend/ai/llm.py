@@ -5,6 +5,7 @@ Encapsula las llamadas al modelo. Convenciones:
   • Modelo por superficie (NO por tier):
       Chat (/api/ai/chat, todos los tiers) → MODEL_SONNET, lo elige main.ai_chat
       analyze() (análisis ✦ de pantalla, resumen de fundamentals) → Haiku
+        (MODEL_HAIKU = Haiku 5.5 desde 2026-12-10, effort "low": ver abajo)
       analyze() del resumen del mercado por mail → MODEL_SONNET, effort
         "low" (lo elige market_brief.narrate; ahí está el porqué medido)
     Los precios de cada uno están en _PRICING_USD_PER_M, más abajo.
@@ -40,7 +41,21 @@ from typing import Optional
 log = logging.getLogger("ai.llm")
 
 # Modelo IDs canónicos del catálogo (no inventar — son los exactos)
-MODEL_HAIKU = "claude-haiku-4-5"
+#
+# HAIKU 5.5 (2026-12-10): cuesta 10 veces menos por token que Haiku 4.5
+# (US$0,10/$0,50 contra US$1/$5), pero trae tres diferencias que importan acá:
+#   1. Razona antes de escribir, siempre, y su nivel de fábrica ("medium") es
+#      caro para un análisis corto: por eso _EFFORT_DE_FABRICA lo baja a "low".
+#   2. Cuenta el mismo texto en ~30% más tokens, y lo que razona sale del mismo
+#      techo de salida: por eso el max_tokens por defecto de analyze() subió.
+#   3. Puede negarse a contestar (stop_reason="refusal"); 4.5 no. analyze() no
+#      reintenta una negativa (ModeloSeNego).
+# VOLVER ATRÁS es UNA línea: MODEL_HAIKU = MODEL_HAIKU_45. El precio y el
+# razonamiento van por el modelo concreto, así que nada más se desacomoda (4.5
+# no acepta `effort`: con él daría error, y la tabla de abajo no se lo manda).
+MODEL_HAIKU_55 = "claude-haiku-5-5"
+MODEL_HAIKU_45 = "claude-haiku-4-5"
+MODEL_HAIKU = MODEL_HAIKU_55
 # Sonnet 5.5: mismo precio que Sonnet 5 (US$2/$10) y cuenta el texto igual, así
 # que la consulta cuesta lo mismo; es la versión nueva. Los anteriores quedan
 # como referencia de precio para cualquier código viejo que todavía los nombre.
@@ -51,14 +66,34 @@ MODEL_SONNET = "claude-sonnet-5-5"
 MODEL_SONNET_5 = "claude-sonnet-5"
 MODEL_SONNET_46 = "claude-sonnet-4-6"
 
-# Tarifas por modelo en USD por 1M tokens (catálogo al 2026-09-25).
+# Tarifas por modelo en USD por 1M tokens (catálogo al 2026-11-03).
 # Cache reads ≈ 10% del input price. Cache writes ≈ 125% del input price.
+# Van por modelo CONCRETO (no por MODEL_HAIKU): las filas viejas de
+# ai_usage_daily dicen "claude-haiku-4-5" y tienen que seguir costeándose a 4.5.
+# Haiku 5.5 tiene una segunda tarifa (US$0,50/$2,50) para pedidos de más de
+# 100.000 tokens; los análisis de Rendi andan por los 5.000, así que no aplica.
 _PRICING_USD_PER_M = {
-    MODEL_HAIKU:     {"input": 1.00,  "output": 5.00},
+    MODEL_HAIKU_55:  {"input": 0.10,  "output": 0.50},
+    MODEL_HAIKU_45:  {"input": 1.00,  "output": 5.00},
     MODEL_SONNET:    {"input": 2.00,  "output": 10.00},
     MODEL_SONNET_5:  {"input": 2.00,  "output": 10.00},
     MODEL_SONNET_46: {"input": 3.00,  "output": 15.00},
 }
+
+# Cuánto razona cada modelo cuando el que llama a analyze() no lo dice.
+# Haiku 5.5 razona siempre y su nivel de fábrica es "medium"; un análisis de
+# pantalla son números ya calculados que hay que contar en ~3 bloques, y el
+# razonamiento se cobra como salida. "low" es lo más parecido a Haiku 4.5, que
+# no razonaba nada. Un modelo que NO está acá no recibe `effort` (Haiku 4.5 lo
+# rechaza con error).
+_EFFORT_DE_FABRICA = {
+    MODEL_HAIKU_55: "low",
+}
+
+
+class ModeloSeNego(RuntimeError):
+    """El modelo se negó a contestar (stop_reason="refusal"). Pedirlo de nuevo
+    con el mismo texto da la misma negativa: no se reintenta."""
 
 
 @dataclass
@@ -142,12 +177,14 @@ def analyze(
     packet: dict,
     output_model,                # tipo Pydantic (ej. AnalysisResult)
     model: str = MODEL_HAIKU,
-    # 2500 es el sweet spot: suficiente headroom para JSON estructurado
-    # con 3 sections densas (~500 chars cada una) + tldr + follow_ups +
-    # overhead del schema. Bajarlo más causa truncamiento del JSON y
-    # ValidationError ("AI procesamiento fallo"). El prompt sigue
-    # pidiendo concisión vía reglas explícitas, no vía max_tokens.
-    max_tokens: int = 2500,
+    # Con Haiku 4.5, 2500 era el justo: suficiente para el JSON de 3 sections
+    # densas + tldr + follow_ups; menos cortaba el JSON y salía
+    # ValidationError ("AI procesamiento fallo"). Haiku 5.5 cuenta ese MISMO
+    # texto en ~30% más tokens (~3.300) y lo que razona sale de este mismo
+    # techo: con 2500 el análisis se cortaría. El techo no se cobra — se cobra
+    # lo que de verdad escribe —, así que sobrar no cuesta y faltar es un error
+    # en la pantalla. El prompt sigue pidiendo concisión con reglas, no con esto.
+    max_tokens: int = 6000,
     max_retries: int = 1,
     followup_question: Optional[str] = None,
     descriptive: bool = False,
@@ -172,8 +209,9 @@ def analyze(
             (interpretar, insight memorable, "sugiere") — ver abajo por qué
             eso no le sirve a nadie más.
         effort: cuánto razona el modelo antes de escribir ("low", "medium",
-            "high"). Sólo para los modelos que lo aceptan (Sonnet 5.x); si no
-            viene, el del modelo. En un resumen el razonamiento es casi todo el
+            "high"). Sólo para los modelos que lo aceptan (Sonnet 5.x, Haiku
+            5.5); si no viene, el de _EFFORT_DE_FABRICA, y si el modelo no está
+            ahí, ninguno. En un resumen el razonamiento es casi todo el
             costo: Sonnet 5.5 en su nivel de fábrica gastaba ~2.500 tokens de
             salida por mail, de los que el texto eran ~500.
 
@@ -182,10 +220,13 @@ def analyze(
 
     Raises:
         pydantic.ValidationError: si tras retries el output sigue inválido.
+        ModeloSeNego: si el modelo se negó a contestar (sin reintento).
     """
     client = _get_anthropic_client()
     if client is None:
         return None
+    if effort is None:
+        effort = _EFFORT_DE_FABRICA.get(model)
 
     # Mensaje del user — si hay followup_question, el LLM responde la
     # pregunta puntual en lugar de generar análisis general.
@@ -298,6 +339,12 @@ def analyze(
             except Exception:
                 last_raw_output = "<failed to extract>"
 
+            if getattr(response, "stop_reason", None) == "refusal":
+                categoria = getattr(getattr(response, "stop_details", None), "category", None)
+                log.warning("AI se negó a contestar (model=%s, categoría=%s) — no se reintenta",
+                            model, categoria)
+                raise ModeloSeNego(f"el modelo se negó a contestar (categoría={categoria})")
+
             output = response.parsed_output
             if output is None:
                 raise ValueError(
@@ -322,6 +369,8 @@ def analyze(
                     getattr(u, "cache_read_input_tokens", 0) or 0,
                 ),
             )
+        except ModeloSeNego:
+            raise
         except Exception as ex:
             last_error = ex
             # Log con detalle del error — ValidationError genérico no nos dice
