@@ -10,17 +10,22 @@
 //
 // Cómo se ve, sin un archivo por tamaño de pantalla (frontend/CLAUDE.md, R6):
 //   · celular: arriba del formulario y compacto (el logo, la oferta, el título,
-//     la bajada y las cuatro ventajas como etiquetas) para que el formulario
-//     empiece sin bajar;
-//   · compu (lg): columna a la izquierda del formulario, con cada ventaja y su
-//     detalle, y la prueba en una línea.
+//     la bajada y una franja con una pantalla real de la app) para que el
+//     formulario empiece casi sin bajar;
+//   · compu (lg): columna a la izquierda del formulario, con la pantalla de la
+//     app, cada ventaja con su detalle, y la prueba en una línea.
 // Generación nueva del sistema visual: Geist, rótulos en sans sentence-case,
 // radios de la escala (`rounded-xl`, `rounded-full`), colores del tema.
 //
-// Los textos no se escriben acá: salen de data/propuesta.js (lo que es Rendi)
-// y de data/prueba.js (la oferta y la prueba). El título y la bajada cambian
-// según el anuncio que trajo a la persona (textoDelRegistro). No toca el formulario ni lo que
-// se mide al registrarse (eso es de Login.jsx y AuthContext.jsx).
+// Por qué la pantalla de la app (11/12/2026): los anuncios muestran la app y
+// la página era sólo texto y formulario; de 146 visitas de anuncios no salió
+// ningún registro. La imagen es de la cuenta de ejemplo y el pie lo dice.
+//
+// Los textos y la imagen no se escriben acá: salen de data/propuesta.js (lo que
+// es Rendi) y de data/prueba.js (la oferta y la prueba). Título, bajada e
+// imagen cambian según el anuncio que trajo a la persona (textoDelRegistro). No
+// toca el formulario ni lo que se mide al registrarse (eso es de Login.jsx y
+// AuthContext.jsx).
 
 import { BellRing, CandlestickChart, Check, CircleDollarSign, Sparkles } from 'lucide-react'
 import RendiLogo from './RendiLogo'
@@ -39,8 +44,8 @@ function anuncioDeLaVisita() {
 const ICONOS = { dolar: CircleDollarSign, velas: CandlestickChart, alerta: BellRing, ia: Sparkles }
 
 export default function PanelDelRegistro() {
-  // El título contesta lo que dijo el anuncio (ver REGISTRO_SP500).
-  const { titulo, bajada } = textoDelRegistro(anuncioDeLaVisita())
+  // El título y la imagen contestan lo que dijo el anuncio (ver REGISTRO_SP500).
+  const { titulo, bajada, imagen } = textoDelRegistro(anuncioDeLaVisita())
   return (
     <section aria-labelledby="registro-titulo" className="mb-3 lg:mb-0 text-center lg:text-left">
       <div className="flex items-center justify-center lg:justify-start gap-2 lg:gap-3 mb-2.5 lg:mb-10">
@@ -59,24 +64,30 @@ export default function PanelDelRegistro() {
       <h1 id="registro-titulo" className="text-[22px] lg:text-[40px] leading-tight lg:leading-[1.08] font-semibold tracking-tight text-ink-0 text-balance mb-1 lg:mb-4">
         {titulo}
       </h1>
-      <p className="text-[13.5px] lg:text-[16.5px] leading-snug lg:leading-relaxed text-ink-1 max-w-[34em] mx-auto lg:mx-0 mb-2 lg:mb-8">
+      <p className="text-[13.5px] lg:text-[16.5px] leading-snug lg:leading-relaxed text-ink-1 max-w-[34em] mx-auto lg:mx-0 mb-2.5 lg:mb-6">
         {bajada}
       </p>
 
-      {/* Celular: las ventajas en una línea de tildes (dos renglones como
-          mucho), sin recuadro: cada renglón que se ahorra acá es formulario que
-          se ve sin bajar. */}
-      <ul className="lg:hidden flex flex-wrap justify-center gap-x-3 gap-y-0.5" aria-label="Lo que te da Rendi">
-        {REGISTRO_VENTAJAS.map(v => (
-          <li key={v.icono} className="inline-flex items-center gap-1 text-[12.5px] leading-[18px] text-ink-1">
-            <Check size={12} strokeWidth={2.4} className="shrink-0 text-rendi-pos" aria-hidden="true" />
-            {v.corto}
-          </li>
-        ))}
-      </ul>
+      {/* La app de verdad, como en el anuncio. En el celular la franja tiene
+          un alto máximo (se recorta por el lado que dice `encuadre`, el que no
+          tiene el número importante) para que el formulario siga cerca; en la
+          compu se ve entera. Es una foto de la pantalla: va oscura en los dos
+          temas, como el anuncio. */}
+      <figure className="mb-1 lg:mb-8">
+        <img
+          src={imagen.src}
+          width={imagen.ancho}
+          height={imagen.alto}
+          alt={imagen.alt}
+          decoding="async"
+          className={`w-full h-auto max-h-[112px] lg:max-h-none object-cover ${imagen.encuadre} rounded-xl border border-line`}
+        />
+        <figcaption className="mt-1 lg:mt-2 text-[11.5px] lg:text-[12.5px] text-ink-3">{imagen.pie}</figcaption>
+      </figure>
 
-      {/* Compu: cada ventaja con su detalle. */}
-      <ul className="hidden lg:grid gap-5" aria-label="Lo que te da Rendi">
+      {/* Compu: cada ventaja con su detalle. En el celular no entran sin
+          empujar el formulario fuera de la pantalla: ahí habla la imagen. */}
+      <ul className="hidden lg:grid gap-4" aria-label="Lo que te da Rendi">
         {REGISTRO_VENTAJAS.map(v => {
           const Icono = ICONOS[v.icono]
           return (

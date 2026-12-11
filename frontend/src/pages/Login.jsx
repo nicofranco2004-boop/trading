@@ -12,7 +12,7 @@ import PageMeta from '../components/PageMeta'
 import { pedirAlServidor } from '../utils/api'
 import AceptarLegales, { LEGALES_SIN_ACEPTAR } from '../components/AceptarLegales'
 import PanelDelRegistro from '../components/PanelDelRegistro'
-import { GARANTIAS } from '../data/propuesta'
+import { DESPUES_DE_LA_PRUEBA, GARANTIAS, REGISTRADOS } from '../data/propuesta'
 import { OFERTA } from '../data/prueba'
 
 export default function Login() {
@@ -338,6 +338,11 @@ export default function Login() {
         )}
 
         <div className="bg-bg-2/60 border border-line/50 rounded-2xl p-6">
+          {/* Las pestañas sólo en «Iniciar sesión». En «Registrarse» (adonde
+              mandan los anuncios) arriba del formulario un «Iniciar sesión» le
+              daba cara de pantalla para entrar a una cuenta; quien ya tiene
+              cuenta tiene el link debajo del botón. */}
+          {!registro && (
           <div className="flex mb-6 bg-bg-2 dark:bg-bg-1/60 rounded-lg p-1">
             <button
               onClick={() => { setMode('login'); setEmailExists(false); setError(''); }}
@@ -356,6 +361,7 @@ export default function Login() {
               Registrarse
             </button>
           </div>
+          )}
 
           <form onSubmit={handleSubmit} onFocus={alTocarElFormulario} className="space-y-4" noValidate>
             {mode === 'register' && (
@@ -532,6 +538,15 @@ export default function Login() {
               {loading ? 'Cargando…' : mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}
             </button>
           </form>
+          {registro && (
+            <p className="mt-4 text-center text-[13px] text-ink-2">
+              ¿Ya tenés cuenta?{' '}
+              <button type="button" onClick={() => { setMode('login'); setEmailExists(false); setError(''); }}
+                      className="text-data-violet hover:text-data-violet/80 font-medium transition-colors">
+                Iniciá sesión
+              </button>
+            </p>
+          )}
         </div>
 
         {registro && (
@@ -544,6 +559,11 @@ export default function Login() {
                 </li>
               ))}
             </ul>
+            {/* Para quien no conoce a nadie que use Rendi, y quien vino de un
+                anuncio con precio: cuántos ya entraron y cuánto cuesta después. */}
+            <p className="mt-3 text-center text-[12.5px] text-ink-2 text-balance">
+              {REGISTRADOS}. {DESPUES_DE_LA_PRUEBA}
+            </p>
             <p className="mt-4 text-center text-[13px] text-ink-2">
               ¿Preferís mirar primero?{' '}
               <button type="button" onClick={abrirDemo}

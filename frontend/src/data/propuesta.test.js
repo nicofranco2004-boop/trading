@@ -1,11 +1,18 @@
-// El título del registro contesta lo que dijo el anuncio (ver REGISTRO_SP500).
+// El registro contesta lo que dijo el anuncio (ver REGISTRO_SP500 y
+// REGISTRO_TRADINGVIEW): el título, la bajada y la pantalla de la app.
 import { describe, it, expect } from 'vitest'
-import { textoDelRegistro, REGISTRO_SP500, REGISTRO_TITULO, REGISTRO_BAJADA } from './propuesta'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import {
+  textoDelRegistro, REGISTRO_SP500, REGISTRO_TRADINGVIEW, REGISTRO_DE_SIEMPRE,
+  REGISTRO_TITULO, REGISTRO_BAJADA, DESPUES_DE_LA_PRUEBA,
+} from './propuesta'
+import { fmtArs, PLUS_PRICE_ARS_MONTHLY } from './pricing'
 import { anuncioDeLaDireccion } from '../utils/origen'
 
-const DE_SIEMPRE = { titulo: REGISTRO_TITULO, bajada: REGISTRO_BAJADA }
 const link = contenido =>
   `?utm_source=meta-anuncios&utm_medium=paid&utm_campaign=Conversion_2026-12&utm_content=${contenido}`
+const VERSIONES = { REGISTRO_DE_SIEMPRE, REGISTRO_SP500, REGISTRO_TRADINGVIEW }
 
 describe('textoDelRegistro', () => {
   it('quien viene del anuncio del S&P 500 ve la misma pregunta que el anuncio', () => {
@@ -15,10 +22,35 @@ describe('textoDelRegistro', () => {
     expect(REGISTRO_SP500.titulo).toBe('¿Le ganás al S&P 500?')
   })
 
-  it('cualquier otro anuncio, o ninguno, ve el título de siempre', () => {
-    expect(textoDelRegistro(anuncioDeLaDireccion(link('C2_TradingView')))).toEqual(DE_SIEMPRE)
-    expect(textoDelRegistro('c40_otro')).toEqual(DE_SIEMPRE)
-    expect(textoDelRegistro(null)).toEqual(DE_SIEMPRE)
-    expect(textoDelRegistro(undefined)).toEqual(DE_SIEMPRE)
+  it('quien viene del carrusel de TradingView ve la misma pregunta y el precio de Plus', () => {
+    expect(textoDelRegistro(anuncioDeLaDireccion(link('C2_TradingView')))).toBe(REGISTRO_TRADINGVIEW)
+    expect(REGISTRO_TRADINGVIEW.titulo).toBe('¿Te parece caro TradingView?')
+    // El precio sale de pricing.js: si cambia el plan, cambia la página sola.
+    expect(REGISTRO_TRADINGVIEW.bajada).toContain(`$${fmtArs(PLUS_PRICE_ARS_MONTHLY)} por mes`)
+  })
+
+  it('cualquier otro anuncio, o ninguno, ve la versión de siempre', () => {
+    expect(textoDelRegistro('c40_otro')).toBe(REGISTRO_DE_SIEMPRE)
+    expect(textoDelRegistro('c3_mas_tranquilo')).toBe(REGISTRO_DE_SIEMPRE)
+    expect(textoDelRegistro(null)).toBe(REGISTRO_DE_SIEMPRE)
+    expect(textoDelRegistro(undefined)).toBe(REGISTRO_DE_SIEMPRE)
+    expect(REGISTRO_DE_SIEMPRE).toMatchObject({ titulo: REGISTRO_TITULO, bajada: REGISTRO_BAJADA })
+  })
+
+  it.each(Object.entries(VERSIONES))('%s trae una pantalla de la app que existe y dice que es de ejemplo', (_, v) => {
+    const { src, ancho, alto, alt, pie, encuadre } = v.imagen
+    const archivo = fileURLToPath(new URL(`../../public${src}`, import.meta.url))
+    expect(existsSync(archivo)).toBe(true)
+    expect(ancho).toBeGreaterThan(0)
+    expect(alto).toBeGreaterThan(0)
+    expect(alt.length).toBeGreaterThan(10)
+    expect(pie).toMatch(/cuenta de ejemplo$/)
+    expect(encuadre).toMatch(/^object-(left|right|center)$/)
+  })
+})
+
+describe('DESPUES_DE_LA_PRUEBA', () => {
+  it('dice el precio de Plus que cobra la página de planes', () => {
+    expect(DESPUES_DE_LA_PRUEBA).toBe(`Después de la prueba, Plus cuesta $${fmtArs(PLUS_PRICE_ARS_MONTHLY)} por mes.`)
   })
 })
