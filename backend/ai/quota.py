@@ -170,6 +170,24 @@ def _paid_override_expired(conn, user_id: int, credit_active_until) -> bool:
     corta el acceso apenas vence — sin esperar a que corra el cron, y aunque el
     cron falle. Fail-open si no hay fecha (no podemos saber si expiró → no
     cortamos) o ante cualquier error (no bloqueamos acceso por un bug acá)."""
+    return _override_vencido(credit_active_until,
+                             lambda: _tiene_sub_autorizada(conn, user_id))
+
+
+def _tiene_sub_autorizada(conn, user_id: int) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM subscriptions WHERE user_id = ? AND status = 'authorized' LIMIT 1",
+        (user_id,),
+    ).fetchone() is not None
+
+
+def _override_vencido(credit_active_until, tiene_sub_autorizada) -> bool:
+    """La regla de `_paid_override_expired` sin la consulta adentro.
+
+    `tiene_sub_autorizada` es una función sin argumentos: se llama SÓLO si el
+    crédito ya venció, así que el caso de un usuario no consulta la tabla de
+    suscripciones cuando no hace falta, y el de muchos (`tiers_de`) la consulta
+    una sola vez para todos."""
     if not credit_active_until:
         return False  # sin vencimiento conocido → no cortamos (fail-open)
     try:
@@ -177,11 +195,7 @@ def _paid_override_expired(conn, user_id: int, credit_active_until) -> bool:
             return False  # crédito todavía vigente
         # Crédito vencido: solo cortamos si NO hay sub paga que renueve (las
         # pagas se refillan solas; no las cortamos por un lapso entre cobros).
-        sub = conn.execute(
-            "SELECT 1 FROM subscriptions WHERE user_id = ? AND status = 'authorized' LIMIT 1",
-            (user_id,),
-        ).fetchone()
-        return sub is None
+        return not tiene_sub_autorizada()
     except Exception:
         return False  # ante la duda, no cortar acceso
 
@@ -230,68 +244,156 @@ def get_tier(conn, user_id: int) -> Tier:
       3. fallback → 'free'
 
     Cuando exista checkout real, la tabla subscriptions setea users.tier='pro'
-    y este helper sigue funcionando sin cambios."""
+    y este helper sigue funcionando sin cambios.
+
+    Para muchos usuarios a la vez, `tiers_de`: la misma regla (`_tier_de_fila`)
+    con dos consultas en total en vez de una o dos por usuario."""
     try:
         row = conn.execute(
             "SELECT * FROM users WHERE id = ?", (user_id,)
         ).fetchone()
         if row:
-            keys = row.keys()
-            # Plan Asesor: una cuenta ADMINISTRADA (shadow, managed_by seteado)
-            # se comporta como Pro para todos los gates — el asesor la opera y
-            # su plan lo paga. PERO esto aplica SOLO mientras sea shadow SIN
-            # RECLAMAR (approved=0, no puede loguear ella misma): en ese caso
-            # el único que la ve es el asesor, vía contexto, con su propio plan.
-            #
-            # Una vez que el cliente RECLAMA la cuenta (F4a: /api/auth/claim),
-            # el endpoint pone approved=1 Y managed_by=NULL (la cuenta pasa a
-            # ser independiente de verdad — el vínculo con el asesor sigue
-            # vivo en advisor_clients, no acá). Esta rama queda inalcanzable
-            # para ella de las dos formas: managed_by ya es NULL, y aunque no
-            # lo fuera, approved=1 la saca del check. Cae a la resolución
-            # normal de abajo (override pago si existe, si no 'free'). Es la
-            # regla de negocio explícita: "el cliente entra a SU cuenta y ve
-            # visión Free — el plan del asesor no incluye a los clientes."
-            # (El asesor, viendo la MISMA cuenta vía X-Rendi-Client-Id, sigue
-            # viendo Pro: /api/plan/features fuerza tier_override='pro' en
-            # contexto, sin pasar por acá.)
-            approved = bool(row["approved"]) if "approved" in keys else True
-            if "managed_by" in keys and row["managed_by"] is not None and not approved:
-                return "pro"
-
-            # Prueba de Pro ENCIMA de un plan pago (el Plus que quiere ver qué
-            # se está perdiendo). Va por arriba del override pago y no lo toca:
-            # su suscripción, su credit_active_until y su anchor quedan intactos,
-            # así que cuando esta fecha pasa vuelve solo a su plan de siempre sin
-            # que corra ningún cron ni haya nada que reparar.
-            #
-            # A propósito NO se implementó pisando users.tier: hacerlo le
-            # sobreescribía la ventana paga y le borraba el anchor, que es el
-            # estado roto que costó media semana cerrar.
-            if "pro_trial_until" in keys and row["pro_trial_until"]:
-                try:
-                    if str(row["pro_trial_until"]) > datetime.utcnow().isoformat():
-                        return "pro"
-                except Exception:
-                    pass
-
-            override = ((row["tier"] if "tier" in keys else None) or "").strip().lower()
-            is_admin = bool(row["is_admin"]) if "is_admin" in keys else False
-            if override in ("pro", "plus", "advisor"):
-                # credit_active_until puede no existir en esquemas mínimos (tests
-                # viejos): en ese caso no aplicamos la red de seguridad y el tier
-                # se resuelve como antes. 'advisor' entra por la misma rama: el
-                # grant-comp le pone vencimiento y esta red lo corta igual.
-                cau = row["credit_active_until"] if "credit_active_until" in keys else None
-                if _paid_override_expired(conn, user_id, cau):
-                    return "admin" if is_admin else "free"
-                return override  # type: ignore[return-value]
-            if override == "free":
-                return "free"
-            if is_admin:
-                return "admin"
+            return _tier_de_fila(row, lambda: _tiene_sub_autorizada(conn, user_id))
     except Exception:
         pass
+    return "free"
+
+
+# Cuántos ids van en un mismo `IN (...)`. SQLite viejo acepta hasta 999
+# parámetros por sentencia; con 500 sobra margen y 1.200 usuarios son 3 tandas.
+TANDA_DE_IDS = 500
+
+
+def _en_tandas(ids):
+    ids = list(dict.fromkeys(int(i) for i in ids))   # sin repetidos, en orden
+    for i in range(0, len(ids), TANDA_DE_IDS):
+        yield ids[i:i + TANDA_DE_IDS]
+
+
+def filas_de_usuarios(conn, ids) -> dict:
+    """{id: fila completa de `users`} para muchos ids, de a TANDA_DE_IDS por
+    consulta. `SELECT *` a propósito, como `get_tier`: una base Postgres creada
+    antes de alguna columna no hace fallar la consulta, y las reglas preguntan
+    `in row.keys()` antes de leer una columna opcional."""
+    out = {}
+    for tanda in _en_tandas(ids):
+        marcas = ",".join("?" for _ in tanda)
+        for r in conn.execute(f"SELECT * FROM users WHERE id IN ({marcas})",
+                              tuple(tanda)).fetchall():
+            out[int(r["id"])] = r
+    return out
+
+
+def _subs_autorizadas(conn, ids) -> set:
+    out = set()
+    for tanda in _en_tandas(ids):
+        marcas = ",".join("?" for _ in tanda)
+        out.update(int(r["user_id"]) for r in conn.execute(
+            f"SELECT DISTINCT user_id FROM subscriptions "
+            f"WHERE status = 'authorized' AND user_id IN ({marcas})",
+            tuple(tanda)).fetchall())
+    return out
+
+
+def tiers_de_filas(conn, filas: dict) -> dict:
+    """{id: tier} con la regla de `get_tier`, para filas de `users` ya leídas
+    (las de `filas_de_usuarios`).
+
+    La tabla de suscripciones se consulta UNA vez, y sólo si a alguno se le
+    venció el crédito (lo mismo que hace `get_tier` con uno). Si esa consulta
+    falla, se hace lo que hace `get_tier`: no cortar el plan."""
+    subs = {}   # perezoso: se llena la primera vez que alguien lo necesita
+
+    def tiene_sub(uid):
+        if "ids" not in subs:
+            subs["ids"] = None
+            subs["ids"] = _subs_autorizadas(conn, filas.keys())
+        if subs["ids"] is None:     # la consulta falló: ante la duda, no cortar
+            raise RuntimeError("no se pudo leer subscriptions")
+        return uid in subs["ids"]
+
+    out = {}
+    for uid, row in filas.items():
+        try:
+            out[uid] = _tier_de_fila(row, lambda uid=uid: tiene_sub(uid))
+        except Exception:
+            out[uid] = "free"
+    return out
+
+
+def tiers_de(conn, ids) -> dict:
+    """{id: tier} para muchos usuarios: lo mismo que llamar `get_tier` con cada
+    uno, en 2 consultas por cada TANDA_DE_IDS usuarios en vez de 1-2 por
+    usuario. Un id que no existe da 'free', como en `get_tier`."""
+    ids = list(ids)
+    try:
+        filas = filas_de_usuarios(conn, ids)
+    except Exception:
+        filas = {}
+    tiers = tiers_de_filas(conn, filas)
+    return {int(i): tiers.get(int(i), "free") for i in ids}
+
+
+def _tier_de_fila(row, tiene_sub_autorizada) -> Tier:
+    """La regla de `get_tier` sobre una fila de `users` ya leída.
+
+    `tiene_sub_autorizada`: función sin argumentos, ver `_override_vencido`.
+    Un error acá adentro lo ataja quien llama (y da 'free')."""
+    if row:
+        keys = row.keys()
+        # Plan Asesor: una cuenta ADMINISTRADA (shadow, managed_by seteado)
+        # se comporta como Pro para todos los gates — el asesor la opera y
+        # su plan lo paga. PERO esto aplica SOLO mientras sea shadow SIN
+        # RECLAMAR (approved=0, no puede loguear ella misma): en ese caso
+        # el único que la ve es el asesor, vía contexto, con su propio plan.
+        #
+        # Una vez que el cliente RECLAMA la cuenta (F4a: /api/auth/claim),
+        # el endpoint pone approved=1 Y managed_by=NULL (la cuenta pasa a
+        # ser independiente de verdad — el vínculo con el asesor sigue
+        # vivo en advisor_clients, no acá). Esta rama queda inalcanzable
+        # para ella de las dos formas: managed_by ya es NULL, y aunque no
+        # lo fuera, approved=1 la saca del check. Cae a la resolución
+        # normal de abajo (override pago si existe, si no 'free'). Es la
+        # regla de negocio explícita: "el cliente entra a SU cuenta y ve
+        # visión Free — el plan del asesor no incluye a los clientes."
+        # (El asesor, viendo la MISMA cuenta vía X-Rendi-Client-Id, sigue
+        # viendo Pro: /api/plan/features fuerza tier_override='pro' en
+        # contexto, sin pasar por acá.)
+        approved = bool(row["approved"]) if "approved" in keys else True
+        if "managed_by" in keys and row["managed_by"] is not None and not approved:
+            return "pro"
+
+        # Prueba de Pro ENCIMA de un plan pago (el Plus que quiere ver qué
+        # se está perdiendo). Va por arriba del override pago y no lo toca:
+        # su suscripción, su credit_active_until y su anchor quedan intactos,
+        # así que cuando esta fecha pasa vuelve solo a su plan de siempre sin
+        # que corra ningún cron ni haya nada que reparar.
+        #
+        # A propósito NO se implementó pisando users.tier: hacerlo le
+        # sobreescribía la ventana paga y le borraba el anchor, que es el
+        # estado roto que costó media semana cerrar.
+        if "pro_trial_until" in keys and row["pro_trial_until"]:
+            try:
+                if str(row["pro_trial_until"]) > datetime.utcnow().isoformat():
+                    return "pro"
+            except Exception:
+                pass
+
+        override = ((row["tier"] if "tier" in keys else None) or "").strip().lower()
+        is_admin = bool(row["is_admin"]) if "is_admin" in keys else False
+        if override in ("pro", "plus", "advisor"):
+            # credit_active_until puede no existir en esquemas mínimos (tests
+            # viejos): en ese caso no aplicamos la red de seguridad y el tier
+            # se resuelve como antes. 'advisor' entra por la misma rama: el
+            # grant-comp le pone vencimiento y esta red lo corta igual.
+            cau = row["credit_active_until"] if "credit_active_until" in keys else None
+            if _override_vencido(cau, tiene_sub_autorizada):
+                return "admin" if is_admin else "free"
+            return override  # type: ignore[return-value]
+        if override == "free":
+            return "free"
+        if is_admin:
+            return "admin"
     return "free"
 
 

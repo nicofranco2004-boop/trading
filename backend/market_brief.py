@@ -118,7 +118,9 @@ def subscriber_uids(conn) -> list:
                WHERE p.enabled = 1 AND u.email IS NOT NULL AND u.email <> ''"""
         ).fetchall()
         import main as _main
-        return [r["user_id"] for r in rows if not _main.cuenta_en_pausa(conn, r["user_id"])]
+        # Todas de una vez: una pregunta por persona eran 2-3 consultas cada una.
+        en_pausa = _main.pausas_de(conn, [r["user_id"] for r in rows])
+        return [r["user_id"] for r in rows if int(r["user_id"]) not in en_pausa]
     except Exception as ex:
         log.warning("market_brief: no se pudo leer la lista de suscriptos: %s", ex)
         return []

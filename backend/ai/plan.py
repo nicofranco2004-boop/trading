@@ -194,11 +194,14 @@ def detectores_visibles(conn, user_id: int, tier_override: str | None = None):
 # SQL y en UN solo lugar: lo usa el conteo de abajo y lo usa el INSERT que hace
 # cumplir el tope. Si se separaran, el tope contaría una cosa y el aviso otra.
 # Lleva UN parámetro: el user_id.
-SQL_BROKERS_QUE_CUENTAN = """b.user_id = ?
-              AND (b.parent_broker_id IS NULL
+# Qué fila de `brokers` es una CUENTA (ver `count_broker_accounts`), sin decir
+# de qué usuario: así la usan también los conteos de muchos usuarios a la vez
+# (`contar_cuentas_de`), con la misma definición.
+SQL_BROKER_QUE_CUENTA = """(b.parent_broker_id IS NULL
                    OR NOT EXISTS (SELECT 1 FROM brokers p
                                    WHERE p.id = b.parent_broker_id
                                      AND p.user_id = b.user_id))"""
+SQL_BROKERS_QUE_CUENTAN = "b.user_id = ?\n              AND " + SQL_BROKER_QUE_CUENTA
 
 
 def count_broker_accounts(conn, user_id: int) -> int:
@@ -225,6 +228,22 @@ def count_broker_accounts(conn, user_id: int) -> int:
         (user_id,),
     ).fetchone()
     return int(row["c"] or 0) if row else 0
+
+
+def contar_cuentas_de(conn, ids) -> dict:
+    """{id: cuántas cuentas} para muchos usuarios: `count_broker_accounts` en
+    una consulta por cada `quota.TANDA_DE_IDS` usuarios. El que no tiene
+    ninguna no aparece."""
+    from ai.quota import _en_tandas
+    out = {}
+    for tanda in _en_tandas(ids):
+        marcas = ",".join("?" for _ in tanda)
+        for r in conn.execute(
+                f"SELECT b.user_id AS u, COUNT(*) AS c FROM brokers b "
+                f"WHERE b.user_id IN ({marcas}) AND {SQL_BROKER_QUE_CUENTA} "
+                f"GROUP BY b.user_id", tuple(tanda)).fetchall():
+            out[int(r["u"])] = int(r["c"] or 0)
+    return out
 
 
 # ─── Los topes del plan: contar acá, insertar en el endpoint ─────────────────

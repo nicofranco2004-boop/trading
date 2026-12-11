@@ -5256,27 +5256,62 @@ def cuenta_en_pausa(conn, uid: int) -> bool:
     cron diario todavía no haya corrido. Gracias a eso el muro aparece el
     instante en que se termina la prueba y se levanta el instante en que la
     persona paga, sin esperar a ningún cron ni depender de que haya corrido.
+
+    Es `pausas_de` con una lista de uno: el muro, el panel y los mails deciden
+    con la misma regla, sea una cuenta o mil.
     """
+    return uid in pausas_de(conn, [uid])
+
+
+def pausas_de(conn, ids) -> dict:
+    """{id: motivo} de las cuentas EN PAUSA entre `ids` (las que no lo están no
+    aparecen). El motivo es el de `motivo_de_pausa`.
+
+    🔴 POR QUÉ EXISTE (11/12/2026). Las listas del panel de admin preguntaban
+    `cuenta_en_pausa` + `motivo_de_pausa` cuenta por cuenta, y cada pregunta
+    releía la fila de `users`: 2-3 consultas por persona. Desde el fin del beta
+    casi todas tienen la marca, y con la base en Supabase cada consulta es una
+    ida y vuelta por la red (~2,7 ms): con 1.150 usuarios, 2.720 consultas y
+    ~7 s para dibujar la lista de /admin. Acá son 2 consultas por cada
+    `quota.TANDA_DE_IDS` cuentas (la fila entera y, si a alguna se le venció el
+    crédito, las suscripciones), con la MISMA regla de siempre.
+
+    Un error NO deja a nadie afuera de su cuenta: ante la duda se deja pasar.
+    El muro es una decisión de cobranza, no de seguridad — nada de lo que
+    protege es secreto, son los datos del propio usuario."""
+    from ai import quota as _q
     try:
-        row = conn.execute(
-            "SELECT requires_plan, is_admin, managed_by FROM users WHERE id=?",
-            (uid,)).fetchone()
-        if not row or not row["requires_plan"]:
-            return False
-        if row["is_admin"]:
-            return False
-        # Cuenta administrada por un asesor: el plan lo paga el asesor, y el
-        # cliente no tiene que elegir nada.
-        if row["managed_by"] is not None:
-            return False
-        from ai import quota as _q
-        return _q.get_tier(conn, uid) in (None, "free")
+        filas = _q.filas_de_usuarios(conn, ids)
     except Exception as ex:
-        # Un error acá NO puede dejar a nadie afuera de su cuenta: ante la duda
-        # se deja pasar. El muro es una decisión de cobranza, no de seguridad —
-        # nada de lo que protege es secreto, son los datos del propio usuario.
-        log.warning("cuenta_en_pausa falló uid=%s: %s", uid, ex)
-        return False
+        log.warning("cuenta_en_pausa falló ids=%s: %s", list(ids)[:5], ex)
+        return {}
+    marcadas = {}
+    for uid, row in filas.items():
+        try:
+            if not row["requires_plan"] or row["is_admin"]:
+                continue
+            # Cuenta administrada por un asesor: el plan lo paga el asesor, y
+            # el cliente no tiene que elegir nada.
+            if row["managed_by"] is not None:
+                continue
+        except Exception as ex:
+            log.warning("cuenta_en_pausa falló uid=%s: %s", uid, ex)
+            continue
+        marcadas[uid] = row
+    tiers = _q.tiers_de_filas(conn, marcadas)
+    return {uid: _motivo_de_fila(row) for uid, row in marcadas.items()
+            if tiers.get(uid, "free") in (None, "free")}
+
+
+def _motivo_de_fila(row) -> Optional[str]:
+    """La regla de `motivo_de_pausa` sobre una fila de `users` ya leída."""
+    try:
+        if row["credit_anchor_plan"]:
+            return "plan_terminado"
+        return "prueba_terminada" if row["trial_started_at"] else "prueba_usada"
+    except Exception as ex:
+        log.warning("pausa_motivo falló uid=%s: %s", row["id"] if row else None, ex)
+        return None
 
 
 def motivo_de_pausa(conn, uid: int) -> Optional[str]:
@@ -5303,18 +5338,18 @@ def motivo_de_pausa(conn, uid: int) -> Optional[str]:
     arrancó, es NULL.
 
     Lo usan el muro (`/api/auth/me`), el panel de admin y el mail a las
-    cuentas en pausa, para que los tres digan lo mismo. None si no se pudo leer.
+    cuentas en pausa, para que los tres digan lo mismo: la regla vive en
+    `_motivo_de_fila`, y el panel y el mail la reciben de `pausas_de`, que la
+    aplica a muchas cuentas de una vez. None si no se pudo leer.
     """
     try:
         row = conn.execute(
-            "SELECT trial_started_at, credit_anchor_plan FROM users WHERE id=?",
+            "SELECT id, trial_started_at, credit_anchor_plan FROM users WHERE id=?",
             (uid,)).fetchone()
-        if row["credit_anchor_plan"]:
-            return "plan_terminado"
-        return "prueba_terminada" if row["trial_started_at"] else "prueba_usada"
     except Exception as ex:
         log.warning("pausa_motivo falló uid=%s: %s", uid, ex)
         return None
+    return _motivo_de_fila(row) if row else None
 
 
 def resumen_de_lo_guardado(conn, uid: int) -> Optional[str]:
@@ -5328,25 +5363,43 @@ def resumen_de_lo_guardado(conn, uid: int) -> Optional[str]:
     algo o no), para que "cargó algo" sea la misma regla en los dos: el mail
     NO repite la frase, porque es promoción y la Política de Privacidad
     reserva los datos de cartera para prestar el servicio."""
+    return resumenes_de_lo_guardado(conn, [uid]).get(uid)
+
+
+def resumenes_de_lo_guardado(conn, ids) -> dict:
+    """{id: frase de `resumen_de_lo_guardado`} para muchas cuentas, con dos
+    consultas por cada `quota.TANDA_DE_IDS` (antes, el mail a las cuentas en
+    pausa hacía dos por persona). La que no cargó nada no aparece. Si no se
+    pudo contar, vacío: se omite la frase antes que decir algo mal."""
+    from ai import quota as _q
     try:
         # El contador OFICIAL, el mismo que usa la cuota del plan y el
         # mail de cierre. Un COUNT(*) crudo sobre `brokers` cuenta
         # distinto en las cuentas con sub-brokers, y el muro terminaba
         # diciendo "6 brokers" donde el mail del mismo día decía 4.
         from ai import plan as _plan
-        nb = _plan.count_broker_accounts(conn, uid) or 0
-        nm = conn.execute(
-            "SELECT COUNT(*) c FROM operations WHERE user_id=?", (uid,)
-        ).fetchone()["c"] or 0
+        brokers = _plan.contar_cuentas_de(conn, ids)
+        movimientos = {}
+        for tanda in _q._en_tandas(ids):
+            marcas = ",".join("?" for _ in tanda)
+            for r in conn.execute(
+                    f"SELECT user_id AS u, COUNT(*) AS c FROM operations "
+                    f"WHERE user_id IN ({marcas}) GROUP BY user_id", tuple(tanda)).fetchall():
+                movimientos[int(r["u"])] = int(r["c"] or 0)
     except Exception as ex:
-        log.warning("pausa_resumen falló uid=%s: %s", uid, ex)
-        return None
-    partes = []
-    if nb:
-        partes.append(f"{nb} broker" + ("s" if nb != 1 else ""))
-    if nm:
-        partes.append(f"{nm} movimiento" + ("s" if nm != 1 else ""))
-    return " y ".join(partes) or None
+        log.warning("pausa_resumen falló ids=%s: %s", list(ids)[:5], ex)
+        return {}
+    out = {}
+    for uid in set(brokers) | set(movimientos):
+        nb, nm = brokers.get(uid, 0), movimientos.get(uid, 0)
+        partes = []
+        if nb:
+            partes.append(f"{nb} broker" + ("s" if nb != 1 else ""))
+        if nm:
+            partes.append(f"{nm} movimiento" + ("s" if nm != 1 else ""))
+        if partes:
+            out[uid] = " y ".join(partes)
+    return out
 
 
 def get_effective_user(
@@ -33490,6 +33543,11 @@ def _completar_estado_admin(conn, filas: list) -> list:
     except Exception as ex:
         log.warning("panel admin: no se pudo leer requires_plan: %s", ex)
         con_marca = set()
+    # Todas las pausas de una vez (`pausas_de`), no una pregunta por fila: así
+    # eran 2-3 consultas por cuenta y /admin tardaba ~7 s en abrir (11/12/2026).
+    en_pausa = pausas_de(conn, [d["id"] for d in filas
+                                if d["id"] in con_marca and d["email_verified"]
+                                and not d["is_admin"] and not d.get("cliente_de_asesor")])
     for d in filas:
         d["requires_plan"] = d["id"] in con_marca
         d["estado"] = None
@@ -33503,9 +33561,9 @@ def _completar_estado_admin(conn, filas: list) -> list:
             continue
         if not d["email_verified"] and d["plan"] == "free":
             d["estado"] = "sin_confirmar"
-        elif d["requires_plan"] and d["email_verified"] and cuenta_en_pausa(conn, d["id"]):
+        elif d["requires_plan"] and d["email_verified"] and d["id"] in en_pausa:
             d["estado"] = "en_pausa"
-            d["pausa_motivo"] = motivo_de_pausa(conn, d["id"])
+            d["pausa_motivo"] = en_pausa[d["id"]]
     return filas
 
 
@@ -34881,8 +34939,7 @@ def _reactivar_pausa_filas(conn, ahora: datetime, ids=None) -> list:
     from fechas import dia_art
 
     filtro, params = _filtro_ids("id", ids)
-    filas = []
-    for r in conn.execute(
+    candidatas = [dict(r) for r in conn.execute(
         f"""SELECT id, email, name, created_at, trial_started_at, trial_ends_at,
                    credit_active_until, pro_trial_until,
                    pausa_email_sent_at AS enviado
@@ -34893,10 +34950,11 @@ def _reactivar_pausa_filas(conn, ahora: datetime, ids=None) -> list:
                AND COALESCE(email_verified,0) = 1
                AND TRIM(COALESCE(email,'')) <> ''
                {filtro}
-             ORDER BY id""", params).fetchall():
-        d = dict(r)
-        if cuenta_en_pausa(conn, d["id"]):
-            filas.append(d)
+             ORDER BY id""", params).fetchall()]
+    # Todas de una vez: una pregunta por fila eran 2-3 consultas por persona.
+    en_pausa = pausas_de(conn, [d["id"] for d in candidatas])
+    filas = [d for d in candidatas if d["id"] in en_pausa]
+    guardado = resumenes_de_lo_guardado(conn, [d["id"] for d in filas])
 
     otros_mails, avisos_enviados = _otros_mails_de_rendi(
         conn, {d["id"]: d["email"] for d in filas}, propia="pausa_email_sent_at")
@@ -34911,7 +34969,7 @@ def _reactivar_pausa_filas(conn, ahora: datetime, ids=None) -> list:
         desde = _pausa_desde(d, ahora)
         dias = int((_horas_desde(desde) or 0) // 24)
         # La misma definición de "cargó algo" que la frase del muro.
-        con_cartera = resumen_de_lo_guardado(conn, uid_) is not None
+        con_cartera = guardado.get(uid_) is not None
         otro = _horas_desde(max(otros_mails[uid_])) if otros_mails[uid_] else None
         propio = _horas_desde(_fecha_utc(d["enviado"]))
         # El aviso automático "Terminó tu prueba" todavía no salió y su
@@ -34941,7 +34999,7 @@ def _reactivar_pausa_filas(conn, ahora: datetime, ids=None) -> list:
         out.append({
             "id": uid_, "email": d["email"], "name": d.get("name"),
             "saludo": emails.nombre_de_pila(d.get("name")),
-            "motivo": motivo_de_pausa(conn, uid_),
+            "motivo": en_pausa[uid_],
             "pausa_desde": pausa_dia.isoformat() if pausa_dia else None,
             "dias_en_pausa": dias,
             "con_cartera": con_cartera,
@@ -35181,6 +35239,12 @@ def _broadcast_destinatarios(conn, data, plan, ids=None):
         " AND marketing_baja_at IS NULL"   # pidió no recibir promocionales
         + filtro + " ORDER BY created_at ASC", params
     ).fetchall()
+    # Tier EFECTIVO (mismo resolver que el resto de la app): un user stampeado
+    # 'pro'/'plus' con el crédito ya vencido cuenta como 'free' hasta que el cron
+    # reescriba la columna. Leer users.tier crudo mal-targetearía esa ventana.
+    # Los admins ya están excluidos en el SQL → get_tier acá es plus/pro/free.
+    # Todos de una vez (`tiers_de`): uno por uno eran 1-2 consultas por persona.
+    tiers = quota.tiers_de(conn, [r["id"] for r in rows])
     targets = []
     for r in rows:
         d = dict(r)
@@ -35188,11 +35252,7 @@ def _broadcast_destinatarios(conn, data, plan, ids=None):
             continue
         if data.only_verified and not d.get("email_verified"):
             continue
-        # Tier EFECTIVO (mismo resolver que el resto de la app): un user stampeado
-        # 'pro'/'plus' con el crédito ya vencido cuenta como 'free' hasta que el cron
-        # reescriba la columna. Leer users.tier crudo mal-targetearía esa ventana.
-        # Los admins ya están excluidos en el SQL → get_tier acá es plus/pro/free.
-        eff = quota.get_tier(conn, d["id"])
+        eff = tiers.get(int(d["id"]), "free")
         # 'advisor' va en la lista aunque no sea un segmento elegible: si no
         # está, un ASESOR colapsa a "free" y entra en los envíos apuntados a
         # free — que son los de upsell. Le llegaría un "pasate a Plus" a
