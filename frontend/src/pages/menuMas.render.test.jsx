@@ -225,6 +225,20 @@ describe('la barra de abajo del celular', () => {
     expect(rutas(mas)).toContain('/analisis')
     expect(mas).toContain('Métricas')
   })
+  it('el asesor en su nivel también tiene «Gráfico» abajo, en el 4.º lugar como adentro de un cliente (Nico, 11/12)', () => {
+    // El 10/12 entró a la barra común y la del asesor quedó sin él: tenía que
+    // ir a «Más» → Análisis de mercado.
+    const sinQuery = (html) => rutas(html).map(r => r.split('?')[0])
+    const suNivel = dibujar(MobileTabBar, { tier: 'advisor' }, null)
+    expect(sinQuery(suNivel)).toEqual(['/dashboard', '/clientes', '/novedades', '/grafico', '/mas'])
+    // Cinco lugares: con la grilla de 4, «Más» bajaba a un segundo renglón.
+    expect(suNivel).toContain('grid-cols-5')
+    // Adentro de un cliente: Inicio · Cartera · [+] · Gráfico · Más — el «+»
+    // es un botón, no un link, y ocupa el 3.º lugar. Gráfico queda 4.º en las dos.
+    const conCliente = dibujar(MobileTabBar, { tier: 'advisor' }, CLIENTE)
+    expect(sinQuery(conCliente)).toEqual(['/', '/posiciones', '/grafico', '/mas'])
+    expect(conCliente).toContain('grid-cols-5')
+  })
   it('el "+" (cargar compras) sólo con una cartera a la vista', () => {
     const conMas = (u, c) => dibujar(MobileTabBar, u, c).includes('Abrir acciones rápidas')
     expect(conMas({ tier: 'pro' }, null)).toBe(true)

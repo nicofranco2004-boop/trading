@@ -1,6 +1,8 @@
 // MobileTabBar — bottom tabs + FAB central (Sprint M1 mobile).
 // ═══════════════════════════════════════════════════════════════════════════
 // 5 tabs: Inicio · Cartera · [+] · Gráfico · Más.
+// El asesor en su nivel (sin cliente abierto), 5 sin el "+":
+// Dashboard · Clientes · Novedades · Gráfico · Más (ver ADVISOR_TABS).
 // El "+" no es navegación — abre un sheet de quick actions (Nueva op, Nueva
 // posición, Watchlist, Buscar). El sheet vive como sibling acá para no tener
 // que duplicar lógica en cada página. Abajo, en una franja aparte, «Importar
@@ -50,10 +52,15 @@ const TABS = [
 // mostraba Home/Cartera/Insights — superficies que su nav oculta — y el FAB
 // registraba compras EN SU CUENTA DE TRABAJO). Sus tabs son las de su mundo,
 // sin FAB. Adentro de un cliente vuelven las TABS normales (es SU cartera).
+// «Gráfico» también va acá (Nico, 11/12): el 10/12 entró a la barra de TABS y
+// ésta quedó sin él — el asesor tenía que ir a «Más» → Análisis de mercado.
+// Va en el 4.º lugar, el mismo que en TABS, para que no cambie de sitio al
+// entrar o salir de un cliente.
 const ADVISOR_TABS = [
   { to: '/dashboard',  label: 'Dashboard', icon: LayoutDashboard },
   { to: '/clientes',   label: 'Clientes',  icon: Users },
   { to: '/novedades',  label: 'Novedades', icon: Newspaper },
+  { to: GRAFICO.to,    label: GRAFICO.label, icon: GRAFICO.icon },
   { to: '/mas',        label: 'Más',       icon: MoreHorizontal },
 ]
 
@@ -77,7 +84,7 @@ export default function MobileTabBar() {
           aria-label="Navegación principal"
           style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         >
-          <div className="grid grid-cols-4 h-14">
+          <div className="grid grid-cols-5 h-14">
             {ADVISOR_TABS.map((t) => <TabItem key={t.to} {...t} />)}
           </div>
         </nav>
