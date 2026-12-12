@@ -279,6 +279,37 @@ def canal_del_origen(codigo):
     return canal, fuente
 
 
+# Desde cuándo se anota el origen de cada registro: lo publicó 05e5c072 el
+# 18/10/2026 a las 22:00 de Argentina (19/10 01:00 en la hora del servidor, que
+# es la de `users.created_at`). Una cuenta de antes no tiene origen porque nadie
+# lo anotaba, no porque haya entrado sin código.
+ANOTA_DESDE = "2026-10-19"
+
+_POR_ID = {c: (nombre, explica) for c, nombre, explica in CANALES}
+
+
+def describir(codigo, anuncio=None, visto=None, creado=None):
+    """De dónde llegó UNA cuenta, para el botón de cada usuario en /admin: el
+    mismo canal y los mismos nombres que el panel que los cuenta
+    (`_registros_por_origen`), más el anuncio y la primera visita.
+
+    `antes_de_anotar` es True si la cuenta no tiene origen y se creó antes de
+    ANOTA_DESDE: ahí «Sin dato» no dice nada de cómo llegó."""
+    canal, fuente = canal_del_origen(codigo)
+    nombre, explica = _POR_ID[canal]
+    sin_codigo = not (isinstance(codigo, str) and codigo.strip())
+    return {
+        "codigo": None if sin_codigo else codigo,
+        "anuncio": anuncio or None,
+        "visto": visto or None,
+        "canal": canal,
+        "canal_nombre": nombre,
+        "explica": explica,
+        "fuente": fuente,
+        "antes_de_anotar": bool(sin_codigo and creado and str(creado)[:10] < ANOTA_DESDE),
+    }
+
+
 def para_guardar(codigo):
     """Lo que se guarda en `users.origen` de lo que mandó el navegador (ya
     limpio): lo mismo, salvo el nombre de un sitio o de una app que no está en

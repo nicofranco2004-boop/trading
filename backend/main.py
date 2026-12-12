@@ -33415,6 +33415,7 @@ _ADMIN_USERS_SELECT = """
         u.id, u.email, u.name, u.is_admin, u.approved, u.created_at, u.last_login_at,
         u.tier, u.credit_active_until, u.credit_anchor_plan, u.email_verified,
         u.marketing_baja_at, u.managed_by,
+        u.origen, u.origen_anuncio, u.origen_visto_at,
         (SELECT a.name FROM users a WHERE a.id = u.managed_by) AS asesor_nombre,
         (SELECT ac.label FROM advisor_clients ac
           WHERE ac.client_uid = u.id AND ac.advisor_uid = u.managed_by
@@ -33472,6 +33473,11 @@ def _shape_admin_user_row(r, now_iso: str) -> dict:
     d["email_verified"] = bool(d.get("email_verified"))
     d["cliente_de_asesor"] = _forma_cliente_de_asesor(
         d.pop("managed_by", None), d.pop("asesor_nombre", None), d.pop("asesor_etiqueta", None))
+    # De dónde llegó (el botón ⓘ de cada fila): canal, anuncio y primera visita,
+    # con el mismo criterio que el panel «Registros por origen».
+    from canal_de_origen import describir
+    d["origen"] = describir(d.pop("origen", None), d.pop("origen_anuncio", None),
+                            d.pop("origen_visto_at", None), d.get("created_at"))
     return d
 
 

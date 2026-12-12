@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Shield, ShieldCheck, Users, Activity, Database, Trash2, RefreshCw, Check, Clock, Sparkles, TrendingUp, RotateCcw, AlertTriangle, Mail, MailX, Send, Gift, Search, MessageSquare, Download } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Shield, ShieldCheck, Users, Activity, Database, Trash2, RefreshCw, Check, Clock, Sparkles, TrendingUp, RotateCcw, AlertTriangle, Mail, MailX, Send, Gift, Search, MessageSquare, Download, Info } from 'lucide-react'
 import { api } from '../utils/api'
 import { filtrarFilas, contarCaen, contarFrenadas } from '../utils/fxPanel'
 import {
@@ -9,6 +9,7 @@ import {
 import StatCard from '../components/StatCard'
 import UsoDeRendi from '../components/admin/UsoDeRendi'
 import RegistrosPorOrigen from '../components/admin/RegistrosPorOrigen'
+import OrigenDelUsuario from '../components/admin/OrigenDelUsuario'
 import VigiaDiasPanel from '../components/admin/VigiaDias'
 import InterruptorAdmin, { MoverEntreBrokersPanel, BotWhatsappPanel } from '../components/admin/InterruptorAdmin'
 import { PageSkeleton } from '../components/Skeleton'
@@ -113,6 +114,12 @@ export default function Admin() {
   }
 
   const [giftPickerFor, setGiftPickerFor] = useState(null)   // userId con el picker de plan abierto
+  const [origenAbierto, setOrigenAbierto] = useState(() => new Set())   // userIds con «De dónde llegó» abierto (botón ⓘ): varios a la vez, para comparar
+  const alternarOrigen = (id) => setOrigenAbierto(prev => {
+    const sig = new Set(prev)
+    if (sig.has(id)) sig.delete(id); else sig.add(id)
+    return sig
+  })
 
   const SEARCH_LIMIT = 100   // tope del backend; si vienen 100 avisamos que refine
   function runSearch(q) {
@@ -535,7 +542,8 @@ export default function Admin() {
                 </tr>
               )}
               {displayed.map(u => (
-                <tr key={u.id} className="border-b border-line/50 dark:border-line/30 hover:bg-bg-2 dark:hover:bg-bg-2/20">
+                <Fragment key={u.id}>
+                <tr className="border-b border-line/50 dark:border-line/30 hover:bg-bg-2 dark:hover:bg-bg-2/20">
                   <td className="px-3 py-2 text-ink-3 font-mono text-xs">{u.id}</td>
                   <td className="px-3 py-2 font-medium text-ink-0">
                     {u.email}
@@ -553,6 +561,18 @@ export default function Admin() {
                   <td className="px-3 py-2 text-ink-2">{u.monthly_count}</td>
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-2">
+                      {/* De dónde llegó: canal, anuncio de Meta y primera visita
+                          (components/admin/OrigenDelUsuario.jsx). */}
+                      <button
+                        type="button"
+                        onClick={() => alternarOrigen(u.id)}
+                        aria-expanded={origenAbierto.has(u.id)}
+                        aria-label={`De dónde llegó la cuenta ${u.id}`}
+                        title="De dónde llegó: canal, anuncio y primera visita"
+                        className={`p-1 rounded hover:text-ink-0 ${origenAbierto.has(u.id) ? 'text-data-violet' : 'text-ink-3'}`}
+                      >
+                        <Info size={13} />
+                      </button>
                       {!u.is_admin && (
                         giftPickerFor === u.id ? (
                           <div className="flex items-center gap-1">
@@ -619,6 +639,13 @@ export default function Admin() {
                     </div>
                   </td>
                 </tr>
+                {origenAbierto.has(u.id) && (
+                  <tr className="border-b border-line/50 dark:border-line/30 bg-bg-2/40">
+                    <td />
+                    <td colSpan={9} className="px-3 py-3"><OrigenDelUsuario origen={u.origen} creado={u.created_at} /></td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
               {searchActive && displayed.length >= SEARCH_LIMIT && (
                 <tr>

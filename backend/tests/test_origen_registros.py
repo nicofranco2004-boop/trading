@@ -182,6 +182,53 @@ class OrigenDeLosRegistros(unittest.TestCase):
                 for a in f["anuncios"]:
                     self.assertEqual(set(a), {"anuncio", "registros", "confirmaron", "cargaron"})
 
+    # ── 1a. el botón ⓘ de cada usuario en /admin ───────────────────────────
+
+    def _fila_de_usuario(self, email):
+        """La fila de la lista de usuarios de /admin, por el mismo pedido que
+        hace el panel al buscar (comparte el SELECT con la lista entera)."""
+        r = self.client.get("/api/admin/users/search", params={"q": email}, headers=self.h)
+        self.assertEqual(r.status_code, 200, r.text)
+        return next(u for u in r.json() if u["email"] == email)
+
+    def test_cada_usuario_dice_de_que_anuncio_llego(self):
+        visto = (datetime.utcnow() - timedelta(minutes=30)).isoformat(timespec="milliseconds") + "Z"
+        # Lo que manda Login.jsx para quien tocó «Registrarte» en C2.
+        self._registrar(self._email("anuncio"), origen="meta-anuncios/paid/conversion_2026-12",
+                        origen_visto=visto, origen_anuncio="c2_tradingview")
+        o = self._fila_de_usuario(self._email("anuncio"))["origen"]
+        self.assertEqual(o["codigo"], "meta-anuncios/paid/conversion_2026-12")
+        self.assertEqual(o["anuncio"], "c2_tradingview")
+        self.assertEqual(o["canal"], "meta_anuncios")
+        self.assertEqual(o["canal_nombre"], "Meta (anuncios)")
+        self.assertEqual(o["visto"][:13], (datetime.utcnow() - timedelta(minutes=30)).strftime("%Y-%m-%d %H"))
+        self.assertFalse(o["antes_de_anotar"])
+        # El mismo canal que el panel que los cuenta: no hay dos criterios.
+        fila = self._fila(self._panel()["7d"], "meta-anuncios/paid/conversion_2026-12")
+        self.assertEqual(fila["canal"], o["canal"])
+
+        # Uno que llegó desde Google (lo reconoce el navegador, sin código).
+        self._registrar(self._email("google"), origen="sitio/google.com")
+        o = self._fila_de_usuario(self._email("google"))["origen"]
+        self.assertEqual((o["canal"], o["fuente"], o["anuncio"]), ("google", "Google", None))
+
+        # Y uno sin nada: «Sin dato», con la explicación del panel.
+        self._registrar(self._email("nada"))
+        o = self._fila_de_usuario(self._email("nada"))["origen"]
+        self.assertEqual(o["canal"], "sin_dato")
+        self.assertIsNone(o["codigo"])
+        self.assertTrue(o["explica"])
+        self.assertFalse(o["antes_de_anotar"], "se registró hoy: el origen ya se anotaba")
+
+    def test_las_cuentas_de_antes_de_anotar_el_origen(self):
+        from canal_de_origen import ANOTA_DESDE, describir
+        self.assertTrue(describir(None, creado="2026-05-02 10:00:00")["antes_de_anotar"])
+        self.assertFalse(describir(None, creado=ANOTA_DESDE + " 00:00:01")["antes_de_anotar"])
+        # Con origen guardado nunca es «de antes», aunque la fecha lo sea.
+        self.assertFalse(describir("x-1019", creado="2026-05-02")["antes_de_anotar"])
+        # Un código raro no tumba la fila: termina en un canal conocido.
+        self.assertIn(describir("??//")["canal"], IDS)
+
     # ── 1b. cada visita de prueba termina en su canal ───────────────────────
 
     def test_cada_visita_llega_a_su_canal_en_el_panel(self):
