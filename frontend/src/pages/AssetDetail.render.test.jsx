@@ -37,11 +37,12 @@ const LOTE_SCHWAB = { id: 1, broker: 'Schwab', asset: 'NVDA', asset_type: 'STOCK
 const SOLO_SCHWAB = [{ id: 1, name: 'Schwab', currency: 'USD' }]
 let lotes = [LOTE_SCHWAB]
 let brokers = SOLO_SCHWAB
+let operaciones = []
 const RESPUESTAS = {
   '/positions': () => lotes,
   '/brokers': () => brokers,
   '/dolar': () => ({ mep: { venta: 1555, compra: 1550 } }),
-  '/operations': () => [],
+  '/operations': () => operaciones,
   '/prices': () => ({ NVDA: 212.21 }),
   '/tecnico/NVDA/eventos': () => ({ empresa: 'NVDA', eventos: [] }),
   '/tecnico/NVDA/peso': () => peso,
@@ -69,7 +70,7 @@ afterAll(() => { vi.unstubAllGlobals() })
 let montado
 afterEach(async () => {
   if (montado) await montado.desmontar(); montado = null
-  lotes = [LOTE_SCHWAB]; brokers = SOLO_SCHWAB
+  lotes = [LOTE_SCHWAB]; brokers = SOLO_SCHWAB; operaciones = []
 })
 
 async function ficha() {
@@ -127,5 +128,50 @@ describe('ficha del activo: cuántos brokers', () => {
     expect(t).toContain('NVDA · 2 brokers')
     expect(t).toContain('Valor actual · 2 brokers')
     expect(t).not.toContain('3 brokers')
+  })
+})
+
+// Lo que vendiste entero (META en el demo, visto al grabar el video del
+// 13/12/2026): la ficha decía «Valor actual $0 USD» arriba y, en tu operatoria,
+// «Costo promedio —», «Cantidad —» e «Invertido $0». La bandera que decidía
+// «lo tenés» contaba también lo que operaste alguna vez. Ahora arriba va lo
+// mismo que para lo que nunca tuviste (el último precio y la watchlist) y abajo
+// sólo lo que sí hay: lo realizado y el historial.
+describe('ficha del activo: lo que vendiste entero', () => {
+  const VENTA = { id: 7, broker: 'Schwab', asset: 'NVDA', type: 'SELL', date: '2025-08-01', quantity: 25, pnl_usd: 1820 }
+  // «$0» suelto (seguido de algo que no es otro dígito): el monto en cero.
+  const CERO = /\$\s?0(?![\d.,])/
+
+  it('no muestra montos en cero: arriba el último precio, abajo lo realizado', async () => {
+    peso = { peso: null }
+    lotes = []
+    operaciones = [VENTA]
+    const t = await ficha()
+    expect(t).not.toContain('Valor actual')
+    expect(t).not.toMatch(CERO)
+    expect(t).toContain('Último precio')
+    expect(t).toContain('$212,21')
+    expect(t).toContain('Agregar a la watchlist')
+    // Lo que tenés hoy no va: no hay costo, cantidad ni invertido.
+    expect(t).not.toContain('Costo promedio')
+    expect(t).not.toContain('Invertido')
+    expect(t).not.toContain('lotes abiertos')
+    // Tu operatoria sí: la venta y lo que ganaste.
+    expect(t).toContain('Tu operatoria en NVDA')
+    expect(t).toContain('P&L realizado')
+    expect(t).toContain('+$1.820')
+  })
+
+  it('si además tenés un lote abierto, vuelve lo que vale lo tuyo (no se apagó para todos)', async () => {
+    // Sin este caso, esconder el bloque siempre pasaría la prueba de arriba.
+    peso = { peso: null }
+    operaciones = [VENTA]
+    const t = await ficha()
+    expect(t).toContain('Valor actual')
+    expect(t).toContain('$5.305')            // 25 × US$ 212,21
+    expect(t).toContain('Costo promedio')
+    expect(t).toContain('Invertido')
+    expect(t).toContain('P&L realizado')
+    expect(t).not.toContain('Último precio')
   })
 })

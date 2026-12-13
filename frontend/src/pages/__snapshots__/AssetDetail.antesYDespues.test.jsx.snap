@@ -246,14 +246,14 @@ exports[`la ficha del activo, antes y después de compartir sus cuentas > activo
   "pnlPctLinea": null,
   "pnlPctUsd": null,
   "referencia": null,
-  "symbolMiniChart": null,
+  "symbolMiniChart": "YPFD.BA",
   "tenencia": null,
   "tesis": [],
   "titulo": null,
 }
 `;
 
-exports[`la ficha del activo, antes y después de compartir sus cuentas > activo que vendiste entero > todo el texto de la ficha 1`] = `"YPFDYPFDValor actual $0USDAnálisis técnicoComparar con…[gráfico YPFD][liquidez YPFD]Tu operatoria en YPFDCosto promedio—por unidad (USD)Cantidad—0 lotes abiertosInvertido$0costo total (USD)P&L realizado+$411 op cerradaWin rate100%1 ganadas · 0 perdidasMejor trade+$412025-05-03Historial · 2 operaciones2025-01-03 · op · IOL10 u.2025-05-03 · op · IOL10 u.ganada+$41"`;
+exports[`la ficha del activo, antes y después de compartir sus cuentas > activo que vendiste entero > todo el texto de la ficha 1`] = `"YPFDYPFDÚltimo precio—pesos Agregar a la watchlistAnálisis técnicoComparar con…[gráfico YPFD][liquidez YPFD]Tu operatoria en YPFDP&L realizado+$411 op cerradaWin rate100%1 ganadas · 0 perdidasMejor trade+$412025-05-03Historial · 2 operaciones2025-01-03 · op · IOL10 u.2025-05-03 · op · IOL10 u.ganada+$41"`;
 
 exports[`la ficha del activo, antes y después de compartir sus cuentas > cripto en un exchange > lo que recibe el gráfico técnico 1`] = `
 {

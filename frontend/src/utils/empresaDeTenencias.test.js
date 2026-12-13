@@ -91,7 +91,10 @@ describe('las pantallas usan la regla única', () => {
     const src = fuente('../pages/AssetDetail.jsx')
     // Lo tuyo, por tus tenencias; lo que no tenés (no hay tenencias), por el
     // ticker con la regla de buscadorRapido (empresaDeTicker), no una propia.
-    expect(src).toMatch(/tenes\s*\?\s*empresaDeTenencias\(/)
+    // «Lo tuyo» es `loOperaste` (lotes u operaciones: lo vendido entero también
+    // dice su mercado). Hasta el 13/12/2026 se llamaba `tenes`, que ahora es
+    // «lotes abiertos hoy» (hooks/useFichaDelActivo.js).
+    expect(src).toMatch(/loOperaste\s*\?\s*empresaDeTenencias\(/)
     expect(src).toMatch(/:\s*empresaDeTicker\(asset\)/)
     expect(src).not.toMatch(/fundamentals\?ticker=/)
     expect(src).not.toMatch(/inferType/)

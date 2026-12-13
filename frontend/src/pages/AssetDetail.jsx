@@ -4,7 +4,9 @@
 // el mapa de calor, los movers, la watchlist y los eventos (urlDeActivo).
 // Si NO lo tenés: el último precio y la variación del día, el análisis técnico
 // (LecturaTecnica, sin tu precio ni tus compras), agregarlo a la watchlist y
-// el análisis fundamental de la empresa. Antes eso era un modal aparte con un
+// el análisis fundamental de la empresa. Si lo vendiste todo, lo mismo arriba
+// (no un «Valor actual $0») y abajo tu operatoria: lo realizado y el historial.
+// Antes eso era un modal aparte con un
 // gráfico chico de 30 días (AssetQuickView): ahora es una sola pantalla.
 //
 // Drill-down pedido en el design audit (#1): al clickear un activo en la cartera
@@ -75,8 +77,10 @@ export default function AssetDetail() {
   // la pestaña «Gráfico» de Análisis técnico (hooks/useFichaDelActivo.js).
   const {
     loading, otroNombre, positions, brokers, prices, operations,
-    cotizacion, setCotizacion, tcValuacion, tcCedear, tcCripto, agg, tenes, libre, accionLocal, grafico,
+    cotizacion, setCotizacion, tcValuacion, tcCedear, tcCripto, agg, tenes, loOperaste, libre, accionLocal, grafico,
   } = useFichaDelActivo(asset)
+  // `tenes`: lotes abiertos HOY (lo que vale lo tuyo). `loOperaste`: lotes u
+  // operaciones (tu operatoria, y en qué mercado está). Ver useFichaDelActivo.
   // Llegaste por GGAL.BA y lo tenés como GGAL: a TU ficha, con su nombre.
   // Sólo cuando llega el aviso: `navigate` cambia con la dirección y volvía a
   // saltar una vez de más (auditoría 30/10).
@@ -101,7 +105,7 @@ export default function AssetDetail() {
   // La empresa de este activo en "Análisis fundamental", con la misma regla que
   // el buscador (empresaDeTenencias): mira en qué mercado está cada lote, no
   // sólo el ticker. Sin lotes abiertos, deciden las operaciones (tienen broker).
-  const empresa = tenes
+  const empresa = loOperaste
     ? empresaDeTenencias(positions.length ? positions : operations, brokers)
     : empresaDeTicker(asset)
   const name = fciLabel(asset)
@@ -110,7 +114,7 @@ export default function AssetDetail() {
   // ticker (X.BA, o una acción argentina conocida). AAPL en Schwab no: no se
   // opera en BYMA. Bonos y fondos tampoco (el servidor no los lista).
   const papelByma = esFci(asset) ? null
-    : !tenes ? ((asset.endsWith('.BA') || libre.accionLocal) ? asset.replace(/\.BA$/, '') : null)
+    : !loOperaste ? ((asset.endsWith('.BA') || libre.accionLocal) ? asset.replace(/\.BA$/, '') : null)
       : (agg.lots.length ? agg.lots : operations).some(p => isBymaHolding(p)) ? asset.replace(/\.BA$/, '') : null
 
   const sabido = empresa && fundamental?.ticker === empresa.ticker ? fundamental.hay : null
@@ -142,7 +146,8 @@ export default function AssetDetail() {
     <div className="page-shell-wide py-2 sm:py-4">
       <BackBar onBack={() => navigate(-1)} asset={asset} name={name} brokerCount={agg.brokerCount} ordenar={ordenar} />
 
-      {/* Lo que no tenés: el precio de hoy y la watchlist, en vez de tu resultado. */}
+      {/* Lo que no tenés hoy (nunca, o lo vendiste todo): el precio de hoy y la
+          watchlist, en vez de lo que vale lo tuyo (sería «$0»). */}
       {!tenes && (
         <HeroSinTenencia cotizacion={cotizacion}
           alCambiarWatchlist={(enWatchlist) => setCotizacion(c => ({ ...c, enWatchlist }))} />
@@ -225,14 +230,21 @@ export default function AssetDetail() {
           </section>
         )}
 
-        {tenes && <SeccionFicha titulo={`Tu operatoria en ${asset}`}>
+        {loOperaste && <SeccionFicha titulo={`Tu operatoria en ${asset}`}>
+      {(tenes || agg.tradesCount > 0) && (
       <section className="mb-5" aria-label="Resumen de tu operatoria">
         {/* Con ancho, las cajitas se reparten todo el renglón (3 o 6, según si
             vendiste algo): con 6 columnas fijas, 3 cajitas dejaban medio vacío. */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-2">
-          <StatCell label="Costo promedio" value={agg.avgCostUsd != null ? `$${agg.avgCostUsd.toFixed(2).replace('.', ',')}` : '—'} sub="por unidad (USD)" />
-          <StatCell label="Cantidad" value={agg.qty ? formatQty(agg.qty) : '—'} sub={`${agg.lots.length} lote${agg.lots.length !== 1 ? 's' : ''} abierto${agg.lots.length !== 1 ? 's' : ''}`} />
-          <StatCell label="Invertido" value={monto(`$${Math.round(agg.investedUsd).toLocaleString('es-AR')}`)} sub="costo total (USD)" />
+          {/* Lo que tenés hoy. Si lo vendiste todo no hay costo, cantidad ni
+              invertido que mostrar (eran «—», «—» y «$0»). */}
+          {tenes && (
+            <>
+              <StatCell label="Costo promedio" value={agg.avgCostUsd != null ? `$${agg.avgCostUsd.toFixed(2).replace('.', ',')}` : '—'} sub="por unidad (USD)" />
+              <StatCell label="Cantidad" value={agg.qty ? formatQty(agg.qty) : '—'} sub={`${agg.lots.length} lote${agg.lots.length !== 1 ? 's' : ''} abierto${agg.lots.length !== 1 ? 's' : ''}`} />
+              <StatCell label="Invertido" value={monto(`$${Math.round(agg.investedUsd).toLocaleString('es-AR')}`)} sub="costo total (USD)" />
+            </>
+          )}
           {agg.tradesCount > 0 && (
             <>
               <StatCell
@@ -251,6 +263,7 @@ export default function AssetDetail() {
           )}
         </div>
       </section>
+      )}
 
       {/* Lotes e historial, uno al lado del otro cuando hay ancho y están los
           dos (uno solo ocupa todo el renglón). */}

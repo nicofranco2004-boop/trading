@@ -129,6 +129,17 @@ function symbolFor(p, brokers) {
 // pedir un gráfico que la API no puede devolver.
 const esFci = (sym) => String(sym || '').toUpperCase().startsWith('FCI:')
 
+// Cómo se mira un activo del que HOY no tenés lotes: { accionLocal, simboloPrecio }.
+// Si nunca lo operaste, decide el ticker (miradaSinTenencia). Si lo vendiste
+// todo, deciden tus operaciones, que dicen el broker: tu GGAL de IOL vendido se
+// mira en BYMA (GGAL.BA), tu ADR de Schwab vendido, en Nueva York. UNA regla para
+// el precio de arriba de la ficha, el gráfico y la marca «acción argentina».
+function miradaSinLotes(asset, operaciones) {
+  if (!operaciones.length) return miradaSinTenencia(asset)
+  const accionLocal = esAccionLocal(asset, operaciones)
+  return { accionLocal, simboloPrecio: accionLocal ? `${asset.replace(/\.BA$/, '')}.BA` : asset }
+}
+
 // ¿Este lote u operación tuyo es el activo que pediste con otro nombre? El
 // mapa del Merval y el buscador mandan GGAL.BA y tu lote se llama GGAL; el del
 // S&P manda BRK-B y lo tenés como BRK.B o como el CEDEAR BRKB. Pedido con
@@ -218,8 +229,10 @@ export function useFichaDelActivo(asset, { conCotizacion = true, aceptaOtroNombr
           if (vigente()) setPrices(p)
         } catch { /* silent */ }
       }
-      if (conCotizacion && !myLots.length && !opsDelActivo.length) {
-        const { simboloPrecio } = miradaSinTenencia(asset)
+      // Lo que HOY no tenés (nunca lo tuviste, o lo vendiste todo): su último
+      // precio va arriba, en lugar de un «Valor actual» que sumaría cero.
+      if (conCotizacion && !myLots.some(p => !p.is_cash)) {
+        const { simboloPrecio } = miradaSinLotes(asset, opsDelActivo)
         const q = encodeURIComponent(simboloPrecio)
         const [precio, previo, wl] = await Promise.all([
           api.get(`/prices?symbols=${q}`).catch(() => ({})),
@@ -292,14 +305,19 @@ export function useFichaDelActivo(asset, { conCotizacion = true, aceptaOtroNombr
     }
   }, [positions, operations, brokers, prices, tcValuacion, tcCedear, tcCripto, costBasis])
 
-  // Lo tenés si tenés lotes o lo operaste (vendido entero cuenta).
-  const tenes = positions.length > 0 || operations.length > 0
-  // Lo que no tenés no tiene lotes que digan su mercado: decide el ticker. Si
-  // lo vendiste todo, deciden tus operaciones (tienen broker): sin esto, tu
-  // GGAL de IOL vendido se graficaba con el ADR de Nueva York (10 acciones).
-  const libre = miradaSinTenencia(asset)
-  const accionLocal = !tenes ? libre.accionLocal
-    : esAccionLocal(asset, agg.lots.length ? agg.lots : operations)
+  // Son DOS preguntas distintas, y mezclarlas dio «Valor actual $0» en la
+  // ficha de lo que vendiste entero (13/12/2026):
+  //   · `tenes`: lo tenés HOY (lotes abiertos). Decide lo que vale lo tuyo:
+  //     valor actual, costo promedio, cantidad, invertido.
+  //   · `loOperaste`: tenés lotes o lo operaste (vendido entero cuenta). Decide
+  //     «Tu operatoria» (lo realizado, el historial) y en qué mercado está.
+  const tenes = agg.lots.length > 0
+  const loOperaste = positions.length > 0 || operations.length > 0
+  // Sin lotes no hay quien diga su mercado: si lo vendiste todo, deciden tus
+  // operaciones (tienen broker): sin esto, tu GGAL de IOL vendido se graficaba
+  // con el ADR de Nueva York (10 acciones). Si nunca lo tuviste, el ticker.
+  const libre = miradaSinLotes(asset, operations)
+  const accionLocal = tenes ? esAccionLocal(asset, agg.lots) : libre.accionLocal
 
   // Lo que le llega al gráfico técnico (LecturaTecnica), sin `titulo` ni `key`,
   // que pone cada pantalla. null: un fondo (FCI) no tiene serie de precios.
@@ -307,7 +325,9 @@ export function useFichaDelActivo(asset, { conCotizacion = true, aceptaOtroNombr
     if (esFci(asset) || (agg.lots.length > 0 && esFci(symbolFor(agg.lots[0], brokers)))) return null
     return {
       asset,
-      symbolMiniChart: agg.lots.length > 0 ? symbolFor(agg.lots[0], brokers) : tenes ? null : libre.simboloPrecio,
+      // Sin lotes, el mismo símbolo que el precio de arriba (también si lo
+      // vendiste todo: antes quedaba sin gráfico de 30 días si no había velas).
+      symbolMiniChart: tenes ? symbolFor(agg.lots[0], brokers) : libre.simboloPrecio,
       lotes: positions,
       operaciones: operations,
       pnlPctUsd: agg.lots.length > 0 ? agg.pnlPct : null,
@@ -328,7 +348,7 @@ export function useFichaDelActivo(asset, { conCotizacion = true, aceptaOtroNombr
 
   return {
     loading, otroNombre, positions, brokers, prices, operations, pesoEnCartera,
-    cotizacion, setCotizacion, tcValuacion, tcCedear, tcCripto, agg, tenes, libre, accionLocal, grafico,
+    cotizacion, setCotizacion, tcValuacion, tcCedear, tcCripto, agg, tenes, loOperaste, libre, accionLocal, grafico,
   }
 }
 

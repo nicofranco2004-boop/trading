@@ -11,6 +11,12 @@
 // nombre). Si una foto
 // cambia, la ficha cambió: no se regenera, se busca qué se rompió.
 //
+// La única foto cambiada a propósito: «vendiste entero» (13/12/2026). La de
+// antes había congelado un error: «Valor actual $0», «Costo promedio —»,
+// «Cantidad —» e «Invertido $0» de algo que ya no tenés. Ahora va el último
+// precio arriba (en BYMA: lo vendiste en IOL) y el mismo gráfico de 30 días
+// que lo que nunca tuviste. Lo prueba AssetDetail.render.test.jsx.
+//
 // La ficha entera montada (testing/navegadorMinimo.js) con los pedidos al
 // servidor simulados en la frontera (utils/api), como en
 // AssetDetail.render.test.jsx. El gráfico se reemplaza por uno que anota lo
