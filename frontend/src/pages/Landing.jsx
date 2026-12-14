@@ -138,7 +138,9 @@ function Hero() {
           <div data-ctas-heroe="" className="flex flex-col sm:flex-row gap-2.5 mb-3 max-w-[480px] sm:max-w-none">
             <Link to={registro} onClick={() => trackEvent('portada_boton', { boton: 'registro_heroe' })}
                   className={`${BOTON_1} w-full sm:w-auto px-7 py-4 text-[17px] font-semibold`}>
-              {CTA_PRUEBA}<ArrowRight size={18} strokeWidth={2.2} />
+              {/* «Registrarse», no «Probar 20 días gratis» (Nico, 14/12/2026):
+                  la oferta ya la dice el anuncio y el registro. */}
+              Registrarse<ArrowRight size={18} strokeWidth={2.2} />
             </Link>
             <Link to="/login" onClick={() => trackEvent('portada_boton', { boton: 'ingresar_heroe' })}
                   className={`${BOTON_2} w-full sm:w-auto px-7 py-4 text-[17px]`}>
