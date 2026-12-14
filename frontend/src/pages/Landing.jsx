@@ -7,7 +7,8 @@
 // reportes. Lo único que no hace es operar.
 //
 // De arriba hacia abajo:
-//   Héroe            título + los brokers mandándole todo a Rendi (HubBrokers)
+//   Héroe            título + registrarse / ingresar grandes + los brokers
+//                    mandándole todo a Rendi (HubBrokers)
 //   Cinta            brokers con los que funciona
 //   Video            «Mirá Rendi en un minuto» (VideoRendi)
 //   Qué hace         seis pestañas que pasan solas cada 4 s (RecorridoModulos)
@@ -47,6 +48,9 @@ import { CTA_PRUEBA, OFERTA, cupoDe } from '../data/prueba'
 import { GARANTIAS } from '../data/propuesta'
 import { GUIAS_DE_BROKERS } from '../data/guiasDeBrokers'
 import { useAlVerse } from '../hooks/useAlVerse'
+import { trackEvent } from '../utils/analytics'
+// Los botones de registro llevan los utm_* de la visita (anuncio → portada → registro).
+import { linkDeRegistroDeLaVisita } from '../utils/linkDeRegistro'
 
 // El demo se abre con una carga completa (no con el router): arranca la app
 // con su propio estado de demo.
@@ -90,7 +94,7 @@ function NavBar() {
         </nav>
         <div className="ml-auto flex items-center gap-2.5">
           <Link to="/login" className="hidden min-[420px]:inline text-sm text-ink-1 hover:text-ink-0 px-1.5 py-2">Ingresar</Link>
-          <Link to="/login?mode=register" className={`${BOTON_1} text-sm px-3.5 py-2`}>Probar gratis</Link>
+          <Link to={linkDeRegistroDeLaVisita()} className={`${BOTON_1} text-sm px-3.5 py-2`}>Probar gratis</Link>
         </div>
       </div>
     </header>
@@ -103,9 +107,10 @@ const MODULOS_CHIPS = ['Cartera unificada', 'Ganancia en dólares', 'Salud de ca
   'Análisis fundamental', 'Comparador', 'Alertas', 'Mervall-E AI', 'Reportes']
 
 function Hero() {
+  const registro = linkDeRegistroDeLaVisita()
   return (
     <section className="relative overflow-hidden">
-      <div className="relative max-w-[1180px] mx-auto px-4 sm:px-6 py-10 lg:py-16 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] gap-10 items-center">
+      <div className="relative max-w-[1180px] mx-auto px-4 sm:px-6 pt-7 pb-10 lg:py-16 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] gap-10 items-center">
         <div className="min-w-0">
           {/* H1 único de la portada. El {' '} no se ve (el segundo renglón es un
               bloque y el espacio al final de una línea no se dibuja), pero sin él
@@ -122,22 +127,36 @@ function Hero() {
             Revisá la salud de tu cartera, analizá cada activo y compará antes de decidir. Todo lo que
             hoy hacés con cinco apps y un Excel, en una sola.
           </p>
-          <ul className="flex flex-wrap gap-1.5 mb-7" aria-label="Lo que hace Rendi">
-            {MODULOS_CHIPS.map(m => (
-              <li key={m} className="text-[12.5px] text-ink-1 border border-line-2 rounded-full px-2.5 py-1 bg-bg-1/60">{m}</li>
-            ))}
-          </ul>
-          <div data-ctas-heroe="" className="flex flex-wrap gap-2.5 mb-4">
-            <Link to="/login?mode=register" className={`${BOTON_1} px-5 py-3`}>
-              {CTA_PRUEBA}<ArrowRight size={16} strokeWidth={2.2} />
+          {/* Registrarse e ingresar, grandes y ANTES de los chips (2026-12-14,
+              idea de Nico): desde un anuncio casi todos entran por el celular,
+              y ahí los botones tienen que verse sin bajar. En el celular ocupan
+              todo el ancho, uno abajo del otro; en la compu van lado a lado.
+              «Ingresar» va acá también porque el de la barra de arriba se
+              esconde en los celulares de menos de 420 px. El atributo
+              data-ctas-heroe lo mira BarraCtaCelular para saber cuándo mostrar
+              su botón fijo. */}
+          <div data-ctas-heroe="" className="flex flex-col sm:flex-row gap-2.5 mb-3 max-w-[480px] sm:max-w-none">
+            <Link to={registro} onClick={() => trackEvent('portada_boton', { boton: 'registro_heroe' })}
+                  className={`${BOTON_1} w-full sm:w-auto px-7 py-4 text-[17px] font-semibold`}>
+              {CTA_PRUEBA}<ArrowRight size={18} strokeWidth={2.2} />
             </Link>
-            <button type="button" onClick={abrirDemo} className={`${BOTON_2} px-5 py-3`}>
-              <Eye size={16} strokeWidth={2} />Ver demo sin registrarme
-            </button>
+            <Link to="/login" onClick={() => trackEvent('portada_boton', { boton: 'ingresar_heroe' })}
+                  className={`${BOTON_2} w-full sm:w-auto px-7 py-4 text-[17px]`}>
+              Ingresar
+            </Link>
           </div>
-          <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] text-ink-2">
+          <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] text-ink-2 mb-3">
             {GARANTIAS.map(t => (
               <li key={t} className="inline-flex items-center gap-1.5"><Tilde className="!w-3.5 !h-3.5" />{t}</li>
+            ))}
+          </ul>
+          <button type="button" onClick={abrirDemo}
+                  className="inline-flex items-center gap-1.5 text-[14px] text-ink-1 hover:text-ink-0 underline underline-offset-4 decoration-line-2 mb-7">
+            <Eye size={15} strokeWidth={2} />Ver demo sin registrarme
+          </button>
+          <ul className="flex flex-wrap gap-1.5" aria-label="Lo que hace Rendi">
+            {MODULOS_CHIPS.map(m => (
+              <li key={m} className="text-[12.5px] text-ink-1 border border-line-2 rounded-full px-2.5 py-1 bg-bg-1/60">{m}</li>
             ))}
           </ul>
         </div>
@@ -335,7 +354,7 @@ function PlanCard({ nombre, bajada, precio, nota, items, cta, pro }) {
         ${fmtArs(precio)} <small className="text-sm text-ink-3 font-medium tracking-normal">/ mes</small>
       </p>
       <p className="text-[12.5px] text-ink-3 mb-[18px]">{nota}</p>
-      <Link to="/login?mode=register" className={`${pro ? BOTON_1 : BOTON_2} w-full py-3 mb-5`}>{cta}</Link>
+      <Link to={linkDeRegistroDeLaVisita()} className={`${pro ? BOTON_1 : BOTON_2} w-full py-3 mb-5`}>{cta}</Link>
       <ul className="grid gap-2.5">
         {items.map(t => <li key={t} className="flex gap-2.5 text-[14.5px] text-ink-1"><Tilde className="mt-[3px]" /><span>{t}</span></li>)}
       </ul>
@@ -360,7 +379,7 @@ function Pricing() {
       </div>
       <p className="text-center text-sm text-ink-2 mt-6">
         No te pedimos la tarjeta para probar.{' '}
-        <Link to="/login?mode=register" className="text-ink-0 hover:text-data-violet">Creá tu cuenta</Link> y arrancá tus {TRIAL_TOTAL_DAYS} días hoy.
+        <Link to={linkDeRegistroDeLaVisita()} className="text-ink-0 hover:text-data-violet">Creá tu cuenta</Link> y arrancá tus {TRIAL_TOTAL_DAYS} días hoy.
       </p>
     </section>
   )
@@ -468,7 +487,7 @@ function CtaFinal() {
           <h2 className="text-[clamp(28px,4vw,44px)] font-semibold tracking-tight text-ink-0 mb-3">Tu cartera entera, en una pantalla.</h2>
           <p className="text-ink-1 mb-6">{OFERTA}. En cinco minutos ya la estás mirando.</p>
           <div className="flex flex-wrap gap-2.5 justify-center">
-            <Link to="/login?mode=register" className={`${BOTON_1} px-5 py-3`}>{CTA_PRUEBA}<ArrowRight size={16} strokeWidth={2.2} /></Link>
+            <Link to={linkDeRegistroDeLaVisita()} className={`${BOTON_1} px-5 py-3`}>{CTA_PRUEBA}<ArrowRight size={16} strokeWidth={2.2} /></Link>
             <button type="button" onClick={abrirDemo} className={`${BOTON_2} px-5 py-3`}>Ver demo sin registrarme</button>
           </div>
         </div>
@@ -500,7 +519,7 @@ function BarraCtaCelular() {
   return (
     <div aria-hidden={!ve}
          className={`md:hidden fixed inset-x-0 bottom-0 z-30 flex gap-2 px-4 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom,0px))] bg-bg-0/90 backdrop-blur-md border-t border-line-2 transition-transform duration-300 ${ve ? 'translate-y-0' : 'translate-y-[110%]'}`}>
-      <Link to="/login?mode=register" tabIndex={ve ? 0 : -1} className={`${BOTON_1} flex-1 py-3 text-[14.5px]`}>{CTA_PRUEBA}</Link>
+      <Link to={linkDeRegistroDeLaVisita()} tabIndex={ve ? 0 : -1} className={`${BOTON_1} flex-1 py-3 text-[14.5px]`}>{CTA_PRUEBA}</Link>
       <button type="button" tabIndex={ve ? 0 : -1} onClick={abrirDemo} className={`${BOTON_2} px-3.5 py-3 text-[14.5px]`}>Ver demo</button>
     </div>
   )
@@ -554,7 +573,7 @@ function Footer() {
           <div className="md:col-span-2">
             <h3 className={titulo}>Cuenta</h3>
             <ul className="space-y-2 text-sm">
-              <li><Link to="/login?mode=register" className={link}>{CTA_PRUEBA}</Link></li>
+              <li><Link to={linkDeRegistroDeLaVisita()} className={link}>{CTA_PRUEBA}</Link></li>
               <li><Link to="/login" className={link}>Iniciar sesión</Link></li>
               <li><button type="button" onClick={abrirDemo} className={`${link} text-left`}>Probar demo</button></li>
             </ul>
