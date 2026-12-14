@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
-  textoDelRegistro, REGISTRO_SP500, REGISTRO_TRADINGVIEW, REGISTRO_DE_SIEMPRE,
+  textoDelRegistro, REGISTRO_SP500, REGISTRO_TRADINGVIEW, REGISTRO_DOLAR, REGISTRO_DE_SIEMPRE,
   REGISTRO_TITULO, REGISTRO_BAJADA, DESPUES_DE_LA_PRUEBA,
 } from './propuesta'
 import { fmtArs, PLUS_PRICE_ARS_MONTHLY } from './pricing'
@@ -12,7 +12,7 @@ import { anuncioDeLaDireccion } from '../utils/origen'
 
 const link = contenido =>
   `?utm_source=meta-anuncios&utm_medium=paid&utm_campaign=Conversion_2026-12&utm_content=${contenido}`
-const VERSIONES = { REGISTRO_DE_SIEMPRE, REGISTRO_SP500, REGISTRO_TRADINGVIEW }
+const VERSIONES = { REGISTRO_DE_SIEMPRE, REGISTRO_SP500, REGISTRO_TRADINGVIEW, REGISTRO_DOLAR }
 
 describe('textoDelRegistro', () => {
   it('quien viene del anuncio del S&P 500 ve la misma pregunta que el anuncio', () => {
@@ -27,6 +27,16 @@ describe('textoDelRegistro', () => {
     expect(REGISTRO_TRADINGVIEW.titulo).toBe('¿Te parece caro TradingView?')
     // El precio sale de pricing.js: si cambia el plan, cambia la página sola.
     expect(REGISTRO_TRADINGVIEW.bajada).toContain(`$${fmtArs(PLUS_PRICE_ARS_MONTHLY)} por mes`)
+  })
+
+  it('quien viene del video v3 (C5) ve la pregunta del dólar', () => {
+    expect(textoDelRegistro(anuncioDeLaDireccion(link('C5_Video_promo_registro')))).toBe(REGISTRO_DOLAR)
+    expect(textoDelRegistro(anuncioDeLaDireccion(link('C5_Video_promo_portada')))).toBe(REGISTRO_DOLAR)
+    expect(REGISTRO_DOLAR.titulo).toBe('¿Tu plata le está ganando al dólar?')
+  })
+
+  it('la copia del carrusel de TradingView que va a la portada sigue viendo TradingView', () => {
+    expect(textoDelRegistro(anuncioDeLaDireccion(link('C2_TradingView_portada')))).toBe(REGISTRO_TRADINGVIEW)
   })
 
   it('cualquier otro anuncio, o ninguno, ve la versión de siempre', () => {

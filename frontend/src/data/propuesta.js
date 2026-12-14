@@ -84,16 +84,28 @@ export const REGISTRO_TRADINGVIEW = {
   },
 }
 
+/** El registro para quien viene del video v3 (C5, «Tenía plata en Cocos, IOL y
+ *  Binance y nunca sabía si le estaba ganando al dólar»). El título lo eligió
+ *  Nico el 14/12/2026; la bajada y la pantalla son las de siempre, que ya
+ *  contestan eso: toda la cartera junta, en dólares MEP. */
+export const REGISTRO_DOLAR = {
+  titulo: '¿Tu plata le está ganando al dólar?',
+  bajada: REGISTRO_BAJADA,
+  imagen: REGISTRO_DE_SIEMPRE.imagen,
+}
+
 // Qué anuncio trajo a la persona, por su nombre (utm_content, ya en minúsculas
 // por utils/origen.js): empieza con c4 / c2 o nombra el tema.
 const ANUNCIO_SP500 = /^c4[_-]|sp-?500|s-p-500/
 const ANUNCIO_TRADINGVIEW = /^c2[_-]|tradingview/
+const ANUNCIO_DOLAR = /^c5[_-]/
 
 /** La versión del registro según el anuncio que trajo a la persona (null si no
  *  vino de un anuncio): la del S&P 500, la de TradingView o la de siempre. */
 export function textoDelRegistro(anuncio) {
   if (anuncio && ANUNCIO_SP500.test(anuncio)) return REGISTRO_SP500
   if (anuncio && ANUNCIO_TRADINGVIEW.test(anuncio)) return REGISTRO_TRADINGVIEW
+  if (anuncio && ANUNCIO_DOLAR.test(anuncio)) return REGISTRO_DOLAR
   return REGISTRO_DE_SIEMPRE
 }
 
