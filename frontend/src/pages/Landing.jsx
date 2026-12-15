@@ -43,7 +43,7 @@ import RecorridoModulos from '../components/landing/RecorridoModulos'
 import VideoRendi from '../components/landing/VideoRendi'
 // El botón de la prueba es el MISMO texto en la home, las landings de SEO, el
 // blog y la guía.
-import { CTA_PRUEBA, OFERTA, cupoDe } from '../data/prueba'
+import { OFERTA, cupoDe } from '../data/prueba'
 // Las garantías de debajo de los botones: las mismas que el registro.
 import { GARANTIAS } from '../data/propuesta'
 import { GUIAS_DE_BROKERS } from '../data/guiasDeBrokers'
@@ -138,7 +138,8 @@ function Hero() {
           <div data-ctas-heroe="" className="flex flex-col sm:flex-row gap-2.5 mb-3 max-w-[480px] sm:max-w-none">
             <Link to={registro} onClick={() => trackEvent('portada_boton', { boton: 'registro_heroe' })}
                   className={`${BOTON_1} w-full sm:w-auto px-7 py-4 text-[17px] font-semibold`}>
-              {/* «Registrarse», no «Probar 20 días gratis» (Nico, 14/12/2026):
+              {/* «Registrarse», no «Probar 20 días gratis» (Nico, 14/12/2026; el
+                  15/12 pidió lo mismo en la barra del celular, el cierre y el pie):
                   la oferta ya la dice el anuncio y el registro. */}
               Registrarse<ArrowRight size={18} strokeWidth={2.2} />
             </Link>
@@ -489,7 +490,7 @@ function CtaFinal() {
           <h2 className="text-[clamp(28px,4vw,44px)] font-semibold tracking-tight text-ink-0 mb-3">Tu cartera entera, en una pantalla.</h2>
           <p className="text-ink-1 mb-6">{OFERTA}. En cinco minutos ya la estás mirando.</p>
           <div className="flex flex-wrap gap-2.5 justify-center">
-            <Link to={linkDeRegistroDeLaVisita()} className={`${BOTON_1} px-5 py-3`}>{CTA_PRUEBA}<ArrowRight size={16} strokeWidth={2.2} /></Link>
+            <Link to={linkDeRegistroDeLaVisita()} className={`${BOTON_1} px-5 py-3`}>Registrarse<ArrowRight size={16} strokeWidth={2.2} /></Link>
             <button type="button" onClick={abrirDemo} className={`${BOTON_2} px-5 py-3`}>Ver demo sin registrarme</button>
           </div>
         </div>
@@ -521,7 +522,7 @@ function BarraCtaCelular() {
   return (
     <div aria-hidden={!ve}
          className={`md:hidden fixed inset-x-0 bottom-0 z-30 flex gap-2 px-4 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom,0px))] bg-bg-0/90 backdrop-blur-md border-t border-line-2 transition-transform duration-300 ${ve ? 'translate-y-0' : 'translate-y-[110%]'}`}>
-      <Link to={linkDeRegistroDeLaVisita()} tabIndex={ve ? 0 : -1} className={`${BOTON_1} flex-1 py-3 text-[14.5px]`}>{CTA_PRUEBA}</Link>
+      <Link to={linkDeRegistroDeLaVisita()} tabIndex={ve ? 0 : -1} className={`${BOTON_1} flex-1 py-3 text-[14.5px]`}>Registrarse</Link>
       <button type="button" tabIndex={ve ? 0 : -1} onClick={abrirDemo} className={`${BOTON_2} px-3.5 py-3 text-[14.5px]`}>Ver demo</button>
     </div>
   )
@@ -575,7 +576,7 @@ function Footer() {
           <div className="md:col-span-2">
             <h3 className={titulo}>Cuenta</h3>
             <ul className="space-y-2 text-sm">
-              <li><Link to={linkDeRegistroDeLaVisita()} className={link}>{CTA_PRUEBA}</Link></li>
+              <li><Link to={linkDeRegistroDeLaVisita()} className={link}>Registrarse</Link></li>
               <li><Link to="/login" className={link}>Iniciar sesión</Link></li>
               <li><button type="button" onClick={abrirDemo} className={`${link} text-left`}>Probar demo</button></li>
             </ul>
