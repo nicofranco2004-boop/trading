@@ -33,7 +33,6 @@ import { fmtArs, PLUS_PRICE_ARS_MONTHLY, PRO_PRICE_ARS_MONTHLY } from '../data/p
 import {
   PLUS_FEATURES, PRO_FEATURES,
   TRIAL_TOTAL_DAYS, TRIAL_PRO_DAYS, TRIAL_PLUS_DAYS, CUPO_CHAT } from '../data/planCatalog'
-import { pedirAlServidor } from '../utils/api'
 import { whatsappUrl } from '../utils/support'
 import SupportWhatsAppFab, { WhatsAppIcon } from '../components/SupportWhatsAppFab'
 import { ESPACIO_ABAJO_CELULAR } from '../components/mobile/espacioAbajo'
@@ -44,17 +43,19 @@ import VideoRendi from '../components/landing/VideoRendi'
 // El botón de la prueba es el MISMO texto en la home, las landings de SEO, el
 // blog y la guía.
 import { OFERTA, cupoDe } from '../data/prueba'
-// Las garantías de debajo de los botones: las mismas que el registro.
-import { GARANTIAS } from '../data/propuesta'
+// Las garantías de debajo de los botones: las mismas que el registro. Y lo que
+// dice el registro según el anuncio, para el título (ver Hero).
+import { GARANTIAS, REGISTRADOS, versionDelAnuncio } from '../data/propuesta'
+import { anuncioDeLaVisita } from '../utils/origen'
 import { GUIAS_DE_BROKERS } from '../data/guiasDeBrokers'
 import { useAlVerse } from '../hooks/useAlVerse'
 import { trackEvent } from '../utils/analytics'
 // Los botones de registro llevan los utm_* de la visita (anuncio → portada → registro).
-import { linkDeRegistroDeLaVisita } from '../utils/linkDeRegistro'
+import { linkDeRegistroDeLaVisita, LINK_DEL_DEMO } from '../utils/linkDeRegistro'
 
 // El demo se abre con una carga completa (no con el router): arranca la app
-// con su propio estado de demo.
-const abrirDemo = () => { window.location.href = '/?demo=1' }
+// con su propio estado de demo, en la cartera de ejemplo (LINK_DEL_DEMO).
+const abrirDemo = () => { window.location.href = LINK_DEL_DEMO }
 
 // ─── Piezas chicas ───────────────────────────────────────────────────────────
 
@@ -94,7 +95,11 @@ function NavBar() {
         </nav>
         <div className="ml-auto flex items-center gap-2.5">
           <Link to="/login" className="hidden min-[420px]:inline text-sm text-ink-1 hover:text-ink-0 px-1.5 py-2">Ingresar</Link>
-          <Link to={linkDeRegistroDeLaVisita()} className={`${BOTON_1} text-sm px-3.5 py-2`}>Probar gratis</Link>
+          {/* «Registrarse», como el héroe, la barra del celular, el cierre y el
+              pie (26ecb6d): era el único botón de la portada que decía «Probar
+              gratis». El mismo texto en la cabecera de la guía, el blog y las
+              landings de búsqueda (GuidePage, BlogPost, KeywordLanding). */}
+          <Link to={linkDeRegistroDeLaVisita()} className={`${BOTON_1} text-sm px-3.5 py-2`}>Registrarse</Link>
         </div>
       </div>
     </header>
@@ -108,6 +113,13 @@ const MODULOS_CHIPS = ['Cartera unificada', 'Ganancia en dólares', 'Salud de ca
 
 function Hero() {
   const registro = linkDeRegistroDeLaVisita()
+  // Quien llega de un anuncio con pregunta propia («¿Le ganás al S&P 500?»,
+  // «¿Tu plata le está ganando al dólar?») ve esa misma pregunta, como en el
+  // registro (diciembre 2026: los anuncios traían visitas y ningún registro, y
+  // la portada abría con otra frase). Se lee una vez al montar: la dirección o
+  // el origen guardado (utils/origen.js). Sin anuncio —y en el HTML ya escrito
+  // para Google, donde no hay navegador— la portada es la de siempre.
+  const [delAnuncio] = useState(() => versionDelAnuncio(anuncioDeLaVisita()))
   return (
     <section className="relative overflow-hidden">
       <div className="relative max-w-[1180px] mx-auto px-4 sm:px-6 pt-7 pb-10 lg:py-16 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] gap-10 items-center">
@@ -116,16 +128,27 @@ function Hero() {
               bloque y el espacio al final de una línea no se dibuja), pero sin él
               un robot o un lector de pantalla leía «inversiones,en»: el salto de
               línea del código JSX no deja ningún espacio. */}
-          <h1 className="text-[clamp(38px,5.6vw,68px)] leading-none font-semibold tracking-tighter text-ink-0 mb-6">
-            Todas tus inversiones,{' '}
-            <span className="block headline-sweep">en un solo lugar.</span>
-          </h1>
+          {delAnuncio ? (
+            <h1 className="text-[clamp(38px,5.6vw,68px)] leading-none font-semibold tracking-tighter text-ink-0 text-balance mb-6">
+              {delAnuncio.titulo}
+            </h1>
+          ) : (
+            <h1 className="text-[clamp(38px,5.6vw,68px)] leading-none font-semibold tracking-tighter text-ink-0 mb-6">
+              Todas tus inversiones,{' '}
+              <span className="block headline-sweep">en un solo lugar.</span>
+            </h1>
+          )}
           {/* Las palabras que busca la gente (Cocos, IOL, Schwab, Binance,
-              dólares, cartera) van acá, en el primer párrafo. */}
+              dólares, cartera) van acá, en el primer párrafo. Con anuncio, la
+              bajada del registro para esa pregunta (data/propuesta.js). */}
           <p className="text-[clamp(16px,1.5vw,18px)] text-ink-1 leading-relaxed max-w-[34em] mb-6">
-            Juntá Cocos, IOL, Balanz, Schwab y Binance y mirá cuánto ganás de verdad, en dólares.
-            Revisá la salud de tu cartera, analizá cada activo y compará antes de decidir. Todo lo que
-            hoy hacés con cinco apps y un Excel, en una sola.
+            {delAnuncio ? delAnuncio.bajada : (
+              <>
+                Juntá Cocos, IOL, Balanz, Schwab y Binance y mirá cuánto ganás de verdad, en dólares.
+                Revisá la salud de tu cartera, analizá cada activo y compará antes de decidir. Todo lo que
+                hoy hacés con cinco apps y un Excel, en una sola.
+              </>
+            )}
           </p>
           {/* Registrarse e ingresar, grandes y ANTES de los chips (2026-12-14,
               idea de Nico): desde un anuncio casi todos entran por el celular,
@@ -419,11 +442,17 @@ function GuiasPorBroker() {
 
 // ─── Fundador ────────────────────────────────────────────────────────────────
 // Prueba social: "¿quién está atrás?" (cara y nombre) y "¿lo usa alguien?"
-// (inversores reales, vía /api/stats/public). La foto vive en /founder.jpg; si
-// no está, quedan las iniciales.
+// (REGISTRADOS, data/propuesta.js). La foto vive en /founder.jpg; si no está,
+// quedan las iniciales.
+//
+// El contador decía la cuenta en vivo de /api/stats/public («1.261 inversores
+// ya consolidan…») y el registro, el número redondo de los anuncios («+1.200
+// inversores ya se registraron»): dos cifras distintas para lo mismo en dos
+// pantallas seguidas (revisión del 16/12/2026). Ahora es la misma frase en los
+// dos lados, y además sale en el HTML ya escrito: antes ese HTML decía «En
+// etapa temprana» y el número aparecía después, cuando contestaba el servidor.
 
 function FounderBlock() {
-  const [users, setUsers] = useState(null)
   // La foto se prueba antes de mostrarla: si /founder.jpg no existe, el
   // fallback de la SPA devuelve index.html con 200, que no decodifica como
   // imagen. `onError` de <img> con un 200-text/html es poco confiable.
@@ -431,21 +460,12 @@ function FounderBlock() {
 
   useEffect(() => {
     let alive = true
-    pedirAlServidor('/stats/public', {}, { freno: false })
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (alive && d && typeof d.users === 'number') setUsers(d.users) })
-      .catch(() => {})
     const probe = new Image()
     probe.onload = () => { if (alive && probe.naturalWidth > 0) setPhotoOk(true) }
     probe.onerror = () => {}
     probe.src = '/founder.jpg'
     return () => { alive = false }
   }, [])
-
-  // El contador aparece sólo con una base presentable: "3 inversores" es peor
-  // que no decir nada. Por debajo, el mensaje de etapa temprana.
-  const SHOW_COUNT_MIN = 25
-  const showCount = users != null && users >= SHOW_COUNT_MIN
 
   return (
     <section className="max-w-[780px] mx-auto px-4 sm:px-6 py-16">
@@ -468,11 +488,7 @@ function FounderBlock() {
               <p className="text-sm font-semibold text-ink-0">Nicolás Pussetto</p>
               <p className="text-[13px] text-ink-3">Fundador de Rendi</p>
             </div>
-            <p className="text-xs text-ink-2 sm:ml-auto">
-              {showCount ? (
-                <><span className="text-ink-0 font-semibold tabular">{users.toLocaleString('es-AR')}</span> inversores ya consolidan su cartera en Rendi</>
-              ) : 'En etapa temprana: sumate a los primeros.'}
-            </p>
+            <p className="text-xs text-ink-2 sm:ml-auto">{REGISTRADOS}</p>
           </div>
         </div>
       </div>

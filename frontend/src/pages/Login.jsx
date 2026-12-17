@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Sparkles, ArrowRight, Eye, EyeOff, Check } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { enableDemoMode } from '../utils/demo'
+import { ENTRADA_DEL_DEMO } from '../utils/linkDeRegistro'
 import { track } from '../utils/track'
 import { trackEvent } from '../utils/analytics'
 import { trackMetaEvent } from '../utils/metaPixel'
@@ -376,8 +377,9 @@ export default function Login() {
   const abrirDemo = () => {
     track('demo_mode_started')
     enableDemoMode()
-    // Forzar reload para que AuthContext detecte el flag y monte el demo user
-    window.location.href = '/'
+    // Forzar reload para que AuthContext detecte el flag y monte el demo user,
+    // en la cartera de ejemplo (utils/linkDeRegistro.js, ENTRADA_DEL_DEMO).
+    window.location.href = ENTRADA_DEL_DEMO
   }
 
   return (

@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
-  textoDelRegistro, REGISTRO_SP500, REGISTRO_TRADINGVIEW, REGISTRO_DOLAR, REGISTRO_DE_SIEMPRE,
+  textoDelRegistro, versionDelAnuncio, REGISTRO_SP500, REGISTRO_TRADINGVIEW, REGISTRO_DOLAR, REGISTRO_DE_SIEMPRE,
   REGISTRO_TITULO, REGISTRO_BAJADA, DESPUES_DE_LA_PRUEBA,
 } from './propuesta'
 import { fmtArs, PLUS_PRICE_ARS_MONTHLY } from './pricing'
@@ -56,6 +56,24 @@ describe('textoDelRegistro', () => {
     expect(alt.length).toBeGreaterThan(10)
     expect(pie).toMatch(/cuenta de ejemplo$/)
     expect(encuadre).toMatch(/^object-(left|right|center)$/)
+  })
+})
+
+describe('versionDelAnuncio — lo que lee la portada para su título', () => {
+  it('es la misma versión que el registro para cada anuncio con pregunta propia', () => {
+    for (const nombre of ['C4_Imagenes_sueltas', 'C2_TradingView', 'C2_TradingView_portada', 'C5_Video_promo_portada', 'C5_Video_promo_registro']) {
+      const anuncio = anuncioDeLaDireccion(link(nombre))
+      expect(versionDelAnuncio(anuncio), nombre).toBe(textoDelRegistro(anuncio))
+      expect(versionDelAnuncio(anuncio), nombre).not.toBe(REGISTRO_DE_SIEMPRE)
+    }
+  })
+
+  it('sin anuncio, o con uno sin pregunta propia, null: la portada queda como siempre', () => {
+    // La portada sin anuncio es también el HTML ya escrito que lee Google.
+    expect(versionDelAnuncio(null)).toBe(null)
+    expect(versionDelAnuncio(undefined)).toBe(null)
+    expect(versionDelAnuncio('c40_otro')).toBe(null)
+    expect(versionDelAnuncio('c3_mas_tranquilo')).toBe(null)
   })
 })
 

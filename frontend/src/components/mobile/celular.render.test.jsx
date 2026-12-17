@@ -25,6 +25,7 @@ import MobileSearch from '../../pages/MobileSearch'
 import fuenteDeApp from '../../App.jsx?raw'
 import fuenteDePublicas from '../../paginasPublicas.js?raw'
 import { CTA_PRUEBA } from '../../data/prueba'
+import { LINK_DEL_DEMO } from '../../utils/linkDeRegistro'
 
 const dibujar = (Componente, { u = usuario, c = cliente, props = {} } = {}) => {
   usuario = u; cliente = c
@@ -233,10 +234,11 @@ describe('páginas públicas con la sesión abierta', () => {
   })
   it('al visitante no se le esconde nada de más', () => {
     const afuera = (n) => dibujar(modulos[archivoDe[n]], { u: null, c: null })
-    // Guía: el encabezado con "Iniciar sesión" y la tarjeta de la demo.
+    // Guía: el encabezado con "Iniciar sesión" y la tarjeta de la demo (que
+    // abre en la cartera de ejemplo: utils/linkDeRegistro.js).
     expect(afuera('Guia')).toMatch(/>\s*Iniciar sesión\s*</)
-    expect(rutas(afuera('Guia'))).toContain('/?demo=1')
-    // Landing de búsqueda: el "Probar gratis" de arriba, el botón grande y el
+    expect(rutas(afuera('Guia'))).toContain(LINK_DEL_DEMO)
+    // Landing de búsqueda: el "Registrarse" de arriba, el botón grande y el
     // del final — los tres llevan a registrarse (se mira a dónde, no el texto).
     const cedears = afuera('LandingCedears')
     expect(rutas(cedears).filter(r => r === '/login?mode=register').length).toBeGreaterThanOrEqual(3)

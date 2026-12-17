@@ -14,6 +14,18 @@
 const DE_LA_CAMPANA = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']
 export const REGISTRO = '/login?mode=register'
 
+// El otro link de las páginas públicas hacia adentro: el demo. Vive acá y no
+// en utils/demo.js porque ése trae la cartera de ejemplo entera y la portada no
+// la tiene que bajar para tener un link.
+//
+// Abre en el Dashboard («Estado de la cartera»): la cartera de ejemplo en
+// dólares, su ganancia y cómo viene el año contra el mercado, que es lo que
+// prometen los anuncios. Hasta diciembre 2026 abría en «/», que con sesión es
+// «El mercado hoy»: quien quería ver qué hace Rendi con SU plata veía el
+// mercado. Lo usan la portada, el registro, la guía y «Empezar» de la guía.
+export const ENTRADA_DEL_DEMO = '/dashboard'
+export const LINK_DEL_DEMO = `${ENTRADA_DEL_DEMO}?demo=1`
+
 /** `/login?mode=register` + los `utm_*` que trae `search` (la parte de la dirección después del `?`). */
 export function linkDeRegistro(search) {
   let params

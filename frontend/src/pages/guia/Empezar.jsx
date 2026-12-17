@@ -8,6 +8,7 @@ import AdvisorNote from '../../components/guide/AdvisorNote'
 // tiene plan Free — arranca la prueba.
 import { PLUS_FEATURES, PRO_FEATURES, TRIAL_TOTAL_DAYS } from '../../data/planCatalog'
 import { PRUEBA_EN_UNA_LINEA, cupoDe } from '../../data/prueba'
+import { LINK_DEL_DEMO } from '../../utils/linkDeRegistro'
 
 const brokersDe = (plan) => {
   const v = cupoDe(plan, 'Brokers')
@@ -70,7 +71,7 @@ export default function Empezar() {
           inversor ficticio (hasta 12 h): sólo para quien todavía no entró. */}
       <SoloVisitantes>
       <p>
-        Antes de cargar tu data real, podés <a href="/?demo=1">probar la demo</a>{' '}
+        Antes de cargar tu data real, podés <a href={LINK_DEL_DEMO}>probar la demo</a>{' '}
         — es Rendi con datos de un inversor ficticio. Ves todo sin riesgo de
         ensuciar tu cuenta.
       </p>

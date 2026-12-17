@@ -9,6 +9,7 @@ import { ToastProvider } from './components/Toast'
 import ConfirmarHost from './components/ConfirmarHost'
 import { initAnalytics } from './utils/analytics'
 import { initMetaPixel } from './utils/metaPixel'
+import { initClarity } from './utils/clarity'
 import { isChunkLoadError, recargarUnaVez } from './utils/chunkErrors'
 import { escucharInstalador } from './utils/instalarApp'
 import { anotarOrigen } from './utils/origen'
@@ -26,10 +27,13 @@ anotarOrigen()
 // (ver utils/copiasSinDueno.js).
 ordenarCopiasSinDueno()
 
-// Inicializar GA4 y el Meta Pixel (Facebook/Instagram Ads) al arranque.
-// No-op fuera de rendi.finance (servidor local, previews): ver utils/medicion.js.
+// Inicializar GA4, el Meta Pixel (Facebook/Instagram Ads) y Microsoft Clarity
+// (grabaciones del sitio público) al arranque. No-op fuera de rendi.finance
+// (servidor local, previews): ver utils/medicion.js. Clarity, además, sólo con
+// VITE_CLARITY_ID puesta y sin una cuenta abierta: ver utils/clarity.js.
 initAnalytics()
 initMetaPixel()
+initClarity()
 
 // Chrome en Android avisa UNA vez, al cargar, que Rendi se puede instalar. Hay
 // que estar escuchando desde ya para que el cartel «Descargar app» tenga el

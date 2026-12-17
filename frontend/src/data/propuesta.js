@@ -21,7 +21,10 @@ export const GARANTIAS = ['Sin tarjeta', 'Sólo lectura', 'No pedimos las claves
 /** Cuántos se registraron, para quien llega frío y no conoce a nadie que use
  *  Rendi. Medido en la base el 11/12/2026: 1.262 cuentas propias (sin contar
  *  los clientes que cargan los asesores). Es el mismo «+1.200 registrados» de
- *  los anuncios; si se cambia, se cambia en los dos lados. */
+ *  los anuncios; si se cambia, se cambia en los dos lados. Lo dicen el
+ *  registro (pages/Login.jsx) y el bloque del fundador de la portada: hasta el
+ *  16/12/2026 la portada ponía la cuenta en vivo de /api/stats/public («1.261
+ *  inversores») al lado de este «+1.200», y las dos cifras no coincidían. */
 export const REGISTRADOS = '+1.200 inversores ya se registraron'
 
 /** Lo que cuesta después de la prueba, en la misma pantalla del registro: quien
@@ -100,13 +103,24 @@ const ANUNCIO_SP500 = /^c4[_-]|sp-?500|s-p-500/
 const ANUNCIO_TRADINGVIEW = /^c2[_-]|tradingview/
 const ANUNCIO_DOLAR = /^c5[_-]/
 
+/** La versión que contesta el anuncio que trajo a la persona (el nombre que da
+ *  utils/origen.js, anuncioDeLaVisita): la del S&P 500, la de TradingView o la
+ *  del dólar. null si no vino de un anuncio o si es uno sin pregunta propia.
+ *  La usan el registro (textoDelRegistro) y el título de la portada
+ *  (pages/Landing.jsx), que sin anuncio queda como está: es también el HTML ya
+ *  escrito que lee Google. */
+export function versionDelAnuncio(anuncio) {
+  if (!anuncio) return null
+  if (ANUNCIO_SP500.test(anuncio)) return REGISTRO_SP500
+  if (ANUNCIO_TRADINGVIEW.test(anuncio)) return REGISTRO_TRADINGVIEW
+  if (ANUNCIO_DOLAR.test(anuncio)) return REGISTRO_DOLAR
+  return null
+}
+
 /** La versión del registro según el anuncio que trajo a la persona (null si no
- *  vino de un anuncio): la del S&P 500, la de TradingView o la de siempre. */
+ *  vino de un anuncio): la del anuncio (versionDelAnuncio) o la de siempre. */
 export function textoDelRegistro(anuncio) {
-  if (anuncio && ANUNCIO_SP500.test(anuncio)) return REGISTRO_SP500
-  if (anuncio && ANUNCIO_TRADINGVIEW.test(anuncio)) return REGISTRO_TRADINGVIEW
-  if (anuncio && ANUNCIO_DOLAR.test(anuncio)) return REGISTRO_DOLAR
-  return REGISTRO_DE_SIEMPRE
+  return versionDelAnuncio(anuncio) || REGISTRO_DE_SIEMPRE
 }
 
 /** Las cuatro ventajas del panel del registro, sólo en la compu (en el celular

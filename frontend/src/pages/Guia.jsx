@@ -14,6 +14,7 @@ import { useAuth } from '../contexts/AuthContext'
 import CabeceraPublica, { SoloVisitantes } from '../components/CabeceraPublica'
 import PageMeta from '../components/PageMeta'
 import { MervallEIcono } from '../components/ai/MervallE'
+import { LINK_DEL_DEMO } from '../utils/linkDeRegistro'
 
 // Sección EXTRA para cuentas de asesor. No va en SECTIONS porque no se le muestra a
 // un usuario común: el índice la antepone solo si el tier es 'advisor', y a quien
@@ -198,7 +199,7 @@ export default function Guia() {
                 las preguntas viven en la portada pública. */}
             <SoloVisitantes>
             <a
-              href="/?demo=1"
+              href={LINK_DEL_DEMO}
               className="block border border-line/60 hover:border-line-3 rounded-sm px-4 py-3 transition-colors"
             >
               <div className="text-sm font-medium text-ink-1 mb-0.5">Probar demo</div>

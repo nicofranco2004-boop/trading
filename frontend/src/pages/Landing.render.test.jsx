@@ -5,6 +5,7 @@ import { HelmetProvider } from 'react-helmet-async'
 import Landing from './Landing.jsx'
 import { PLUS_FEATURES, PRO_FEATURES, CUPO_CHAT } from '../data/planCatalog'
 import { cupoDe } from '../data/prueba'
+import { REGISTRADOS } from '../data/propuesta'
 
 // La home como la lee un visitante: se renderiza de verdad y se lee el texto,
 // no las props. El paso 05 ("Le preguntás lo que necesites") decía los cupos
@@ -44,5 +45,24 @@ describe('la home dice los cupos del chat que da el plan', () => {
     const i = texto.search(/coach/i)
     expect(i === -1 ? null : texto.slice(Math.max(0, i - 60), i + 60),
       'la home dice "coach" acá').toBeNull()
+  })
+})
+
+describe('sin anuncio, la portada abre como siempre', () => {
+  // El título cambia según el anuncio que trajo a la persona (Hero, con
+  // data/propuesta.js versionDelAnuncio). Sin navegador —que es como se escribe
+  // el HTML que lee Google— no hay anuncio: tiene que salir el de siempre.
+  it('el título de siempre', () => {
+    expect(texto).toContain('Todas tus inversiones, en un solo lugar.')
+    expect(texto).not.toContain('¿Le ganás al')
+  })
+})
+
+describe('cuántos se registraron: la misma cifra que el registro', () => {
+  // La portada decía la cuenta en vivo («1.261 inversores») y el registro el
+  // número de los anuncios («+1.200»): dos cifras para lo mismo.
+  it('la portada dice REGISTRADOS, y ya en el HTML escrito', () => {
+    expect(texto).toContain(REGISTRADOS)
+    expect(texto).not.toContain('En etapa temprana')
   })
 })

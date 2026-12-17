@@ -108,11 +108,18 @@ export const PRO_FEATURES = {
   ],
   // Vs Plus quedó reducido a propósito: desde que el Plus tiene las métricas
   // completas, TODO lo que separa al Pro es la IA — más los brokers.
+  //
+  // Son DOS cupos de IA y cada renglón dice cuál es (revisión de la portada,
+  // diciembre): los análisis del botón «Analizar» y las consultas del
+  // chat. La portada dice las consultas por semana del chat y esta tarjeta
+  // decía sólo los análisis, con otro número: se leía como el mismo cupo.
+  // (Sin cifras en este comentario: test_promesas_vs_producto.py lee el bloque
+  // entero como texto y un número que no sabe leer lo pone en rojo.)
   diff: {
     title: 'Vs Plus',
     items: [
-      '30× más análisis IA (60/sem vs 2/sem)',
-      'Chat libre con Mervall-E AI (vs 12 preguntas guiadas)',
+      '30× más análisis IA (60/sem vs 2/sem), los del botón «Analizar»',
+      'Chat libre con Mervall-E AI: 40 consultas/sem (vs 12 preguntas guiadas)',
       'IA con causalidad y memoria persistente',
       'Repreguntá sobre cualquier análisis (follow-ups)',
       'Brokers ilimitados (Plus: 3)',
