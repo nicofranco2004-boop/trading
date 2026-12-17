@@ -392,7 +392,7 @@ class TrialAuditFixes(TrialBase):
     def test_la_etapa_sigue_al_tier_real_no_al_calendario(self):
         # Cron caído: pasó el primer día de Plus pero TODAVÍA tiene Pro.
         tr.start(self.conn, self.uid)
-        self._viajar(10)
+        self._viajar(tr.TRIAL_PRO_DAYS)
         self.assertEqual(self._tier(), "pro")
         self.assertEqual(tr.status(self.conn, self.uid)["stage"], "pro",
                          "la app no puede decir Plus mientras el gate da Pro")
@@ -537,7 +537,7 @@ class TrialEmbudo(TrialBase):
     def test_el_que_sigue_probando_y_no_pago_no_entra_en_el_denominador(self):
         """Todavía no tuvo su chance de decidir: contarlo abajo hace que el
         número parezca peor de lo que es."""
-        terminado = self._otro("term@rendi.test", dias_atras=20)   # ya terminó
+        terminado = self._otro("term@rendi.test", dias_atras=tr.TRIAL_TOTAL_DAYS)   # ya terminó
         self._otro("curso@rendi.test")                              # en curso
         # El cobro tiene que quedar DESPUÉS del arranque del trial para contar.
         self._suscribir(terminado, cuando=datetime.utcnow() - timedelta(days=5))
@@ -562,7 +562,7 @@ class TrialEmbudo(TrialBase):
         for i in range(3):                       # 3 en curso, todos convierten
             u = self._otro(f"curso{i}@rendi.test")
             self._suscribir(u)
-        self._otro("term2@rendi.test", dias_atras=20)   # 1 vencido, no convierte
+        self._otro("term2@rendi.test", dias_atras=tr.TRIAL_TOTAL_DAYS)   # 1 vencido, no convierte
         self.conn.commit()
         f = tr.funnel(self.conn)
         self.assertEqual(f["terminados"], 1)
@@ -575,7 +575,7 @@ class TrialEmbudo(TrialBase):
     def test_el_que_pago_Y_ademas_vencio_se_cuenta_una_sola_vez(self):
         """El denominador es una UNIÓN, no una suma: si el que pagó y además se
         le venció entrara dos veces, la tasa se hundiría sola."""
-        u = self._otro("ambos@rendi.test", dias_atras=20)        # vencido
+        u = self._otro("ambos@rendi.test", dias_atras=tr.TRIAL_TOTAL_DAYS)        # vencido
         self._suscribir(u, cuando=datetime.utcnow() - timedelta(days=5))
         f = tr.funnel(self.conn)
         self.assertEqual(f["decidieron"], 1, "se contó dos veces a la misma persona")

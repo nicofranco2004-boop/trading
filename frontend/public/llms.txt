@@ -31,7 +31,7 @@ Rendi está en español (Argentina) y cobra en pesos. Funciona en la web y se in
 
 ## Planes
 
-- Prueba gratis de 20 días, sin tarjeta.
+- Prueba gratis de 30 días, sin tarjeta.
 - Plus: ARS 8.900 por mes. Hasta 3 brokers, todas las métricas de riesgo, todos los detectores de comportamiento, reportes históricos, alertas sin tope, export CSV.
 - Pro: ARS 15.900 por mes. Todo lo del Plus, brokers ilimitados, chat libre con Mervall-E AI y más análisis con IA.
 - Detalle: https://rendi.finance/planes

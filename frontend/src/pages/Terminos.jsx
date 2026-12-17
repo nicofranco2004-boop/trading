@@ -18,7 +18,7 @@ import PageMeta from '../components/PageMeta'
 // La fecha de esta versión se escribe UNA vez: la usan el renglón «Última
 // actualización» y la descripción para Google. Eran dos textos a mano y
 // nada impedía que se actualizara uno solo.
-const ACTUALIZACION = '4 de octubre de 2026'
+const ACTUALIZACION = '17 de diciembre de 2026'
 const MES_ACTUALIZACION = ACTUALIZACION.replace(/^\d+ de /, '')  // «4 de octubre de 2026» → «octubre de 2026»
 
 export default function Terminos() {
@@ -214,8 +214,8 @@ export default function Terminos() {
               actualice este párrafo Y la fecha de arriba. */}
           <p>
             Quien crea una cuenta en Rendi arranca con una{' '}
-            <strong className="text-ink-0">prueba gratuita de 20 días</strong>, sin tarjeta: los
-            primeros 10 días con el plan Pro y los 10 siguientes con el plan Plus. Al terminar la
+            <strong className="text-ink-0">prueba gratuita de 30 días</strong>, sin tarjeta: los
+            primeros 15 días con el plan Pro y los 15 siguientes con el plan Plus. Al terminar la
             prueba, para seguir usando Rendi tenés que elegir uno de los dos planes pagos
             (<strong className="text-ink-0">"Plus"</strong> o{' '}
             <strong className="text-ink-0">"Pro"</strong>); mientras no lo elijas, tu cuenta queda

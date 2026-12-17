@@ -170,17 +170,18 @@ class ElAvisoDeVencimiento(unittest.TestCase):
 class ElAvisoInternoDePruebasTerminadas(unittest.TestCase):
     """El mail agregado que le llega al admin cuando el cron cierra pruebas."""
 
-    def test_dice_los_dias_de_hoy_y_distingue_free_de_pausa(self):
+    def test_no_dice_un_largo_de_prueba_y_distingue_free_de_pausa(self):
         from billing import subscriptions
-        from billing.trial import TRIAL_TOTAL_DAYS
         # Dirección de verdad a propósito: las de dominios de prueba se filtran
         # antes de armar el mail (y `_send` está reemplazado, no sale nada).
         with patch.object(emails, "_send", return_value=True) as send:
             subscriptions._notify_admin_trials_ended(["ana.prueba@gmail.com"])
         self.assertTrue(send.called)
         mail = _lo_que_se_mando(send)
-        # Decía "la prueba de 15 días" con la prueba ya en 20.
-        self.assertIn(f"prueba de {TRIAL_TOTAL_DAYS} días", mail)
+        # Decía "la prueba de 15 días" con la prueba ya en 20. Desde el
+        # 17/12/2026 conviven pruebas de 20 días (las de antes) y de 30, y el
+        # mail junta a varias personas: no dice un largo, así no miente nunca.
+        self.assertNotRegex(mail, r"prueba (gratis )?de \d+ días")
         self.assertIn("en pausa", mail)
 
 

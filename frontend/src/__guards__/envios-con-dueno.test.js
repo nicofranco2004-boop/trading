@@ -131,7 +131,6 @@ const SIN_FRENO = {
   'pages/ClaimAccount.jsx': 'reclamar una cuenta creada por un asesor: antes de tener sesión',
   'pages/AdvisorAccessRequest.jsx': 'la vista previa del pedido de acceso: pantalla pública (responder sí frena)',
   'pages/ReportPublic.jsx': 'el informe público por link: sin sesión',
-  'pages/Landing.jsx': 'los números públicos de la portada: sin sesión',
 }
 
 describe('lo que sale sin pasar por utils/api', () => {

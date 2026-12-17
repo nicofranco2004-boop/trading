@@ -133,7 +133,7 @@ class CampanaGiftPlanTest(AnchorNullBase):
         """La campaña abierta tampoco puede pisarle la prueba: el mail le
         promete de regalo lo que ya está usando gratis."""
         uid, email = self._user()
-        self._en_trial(uid, dias_transcurridos=8)   # ya en la etapa Plus
+        self._en_trial(uid, dias_transcurridos=tr.TRIAL_PRO_DAYS + 1)   # ya en la etapa Plus
         res = self._dry_run(only_gifted=False)
         self.assertNotIn(email, self._emails(res))
         self.assertEqual(res["excluded_in_trial"], 1)
@@ -160,7 +160,7 @@ class CampanaGiftPlanTest(AnchorNullBase):
         vuelve a la campaña. La exclusión es por prueba VIGENTE, no por haberla
         usado alguna vez."""
         uid, email = self._user()
-        self._en_trial(uid, dias_transcurridos=20)   # venció hace 5 días
+        self._en_trial(uid, dias_transcurridos=tr.TRIAL_TOTAL_DAYS)   # ya venció
         self.conn.execute("UPDATE users SET tier=NULL WHERE id=?", (uid,))
         self.conn.commit()
         res = self._dry_run(only_gifted=False)
@@ -201,10 +201,10 @@ class RestoreTierTrialTest(AnchorNullBase):
         self.assertEqual(self._tier(uid), "pro")
 
     def test_repara_trial_en_la_etapa_plus(self):
-        """Día 10: le toca Plus, no Pro. La etapa sale del CALENDARIO — pedirla
+        """Primer día de Plus: le toca Plus, no Pro. La etapa sale del CALENDARIO — pedirla
         por el tier efectivo sería circular, porque el tier es lo que está roto."""
         uid, email = self._user()
-        self._en_trial(uid, dias_transcurridos=10)
+        self._en_trial(uid, dias_transcurridos=tr.TRIAL_PRO_DAYS)
         self.conn.execute("UPDATE users SET tier=NULL WHERE id=?", (uid,))
         self.conn.commit()
         res = self._restore(email)
@@ -241,7 +241,7 @@ class RestoreTierTrialTest(AnchorNullBase):
     def test_trial_vencido_no_se_repara(self):
         """Terminó la prueba: que sea Free es correcto, no un desperfecto."""
         uid, email = self._user()
-        self._en_trial(uid, dias_transcurridos=20)
+        self._en_trial(uid, dias_transcurridos=tr.TRIAL_TOTAL_DAYS)
         self.conn.execute("UPDATE users SET tier=NULL WHERE id=?", (uid,))
         self.conn.commit()
         res = self._restore(email)

@@ -263,7 +263,7 @@ class LargoDeLaEtapaProTest(Base):
             hour=hora_de_arranque, minute=59, second=0, microsecond=0)
         fin0 = datetime.fromisoformat(r["trial_ends_at"]).replace(
             hour=hora_de_arranque, minute=59, second=0, microsecond=0)
-        for dia in range(1, 12):
+        for dia in range(1, tr.TRIAL_PRO_DAYS + 4):
             d = timedelta(days=dia - 1)
             self.conn.execute(
                 "UPDATE users SET trial_started_at=?, trial_ends_at=?, credit_active_until=? "

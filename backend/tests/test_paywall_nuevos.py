@@ -396,13 +396,14 @@ class LaCasillaQueYaUsoLaPrueba(Base):
 
 
 class ElAlta(Base):
-    def test_la_prueba_dura_20_dias_repartidos_10_y_10(self):
-        """No es decoración: son los días que prometen la pantalla y los mails."""
-        self.assertEqual(tr.TRIAL_PRO_DAYS, 10)
-        self.assertEqual(tr.TRIAL_PLUS_DAYS, 10)
-        self.assertEqual(tr.TRIAL_TOTAL_DAYS, 20)
+    def test_la_prueba_dura_30_dias_repartidos_15_y_15(self):
+        """No es decoración: son los días que prometen la pantalla y los mails.
+        Hasta el 17/12/2026 eran 20 (10 y 10)."""
+        self.assertEqual(tr.TRIAL_PRO_DAYS, 15)
+        self.assertEqual(tr.TRIAL_PLUS_DAYS, 15)
+        self.assertEqual(tr.TRIAL_TOTAL_DAYS, 30)
 
-    def test_arranca_en_pro_con_los_20_dias(self):
+    def test_arranca_en_pro_con_todos_los_dias(self):
         uid = self._usuario()
         st = tr.status(self.conn, uid)
         self.assertEqual(st["stage"], "pro")
