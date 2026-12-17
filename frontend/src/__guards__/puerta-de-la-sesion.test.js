@@ -21,7 +21,7 @@ const SRC = join(__dirname, '..')
 const MAIN = join(SRC, '..', '..', 'backend', 'main.py')
 
 // Las rutas del servidor que ponen la cookie de sesión, clasificadas.
-const ENTRADAS = ['/api/auth/register', '/api/auth/login', '/api/auth/verify-email', '/api/auth/reset-password', '/api/auth/claim']
+const ENTRADAS = ['/api/auth/register', '/api/auth/login', '/api/auth/verify-email', '/api/auth/reset-password', '/api/auth/claim', '/api/auth/google']
 const NO_SON_ENTRADAS = {
   '/api/auth/change-password': 'rota la cookie de la MISMA persona: sale por utils/api diciendo quién es, y el servidor la rechaza si la sesión es de otra',
 }

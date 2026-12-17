@@ -365,4 +365,10 @@ describe('dónde está enchufado', () => {
     expect(login).toMatch(/password, name: name\.trim\(\), \.\.\.\(origenParaElRegistro\(\) \|\| \{\}\)/)
     expect(login).toMatch(/if \(mode === 'register'\) olvidarOrigen\(\)/)
   })
+
+  it('«Continuar con Google» también lo manda, y lo olvida sólo si se creó la cuenta', () => {
+    const login = readFileSync(new URL('../pages/Login.jsx', import.meta.url), 'utf8')
+    expect(login).toMatch(/JSON\.stringify\(\{ credential, \.\.\.\(origenParaElRegistro\(\) \|\| \{\}\)/)
+    expect(login).toMatch(/if \(data\.nuevo\) \{\s*\/\/[^\n]*\n\s*olvidarOrigen\(\)/)
+  })
 })

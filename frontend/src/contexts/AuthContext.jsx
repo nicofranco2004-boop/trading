@@ -321,8 +321,18 @@ export function AuthProvider({ children }) {
   // El guardián __guards__/claves-del-navegador.test.js da rojo si algo guarda
   // la sesión, o fija la persona al entrar, fuera de acá.
   // `evento`: 'sign_up' (verificar el mail) o 'login', para las métricas.
-  async function entrar({ evento = 'login' } = {}) {
+  // `metodo`: 'email' o 'google' («Continuar con Google», pages/Login.jsx), el
+  // `method` que GA4 usa para separar los registros y los ingresos.
+  async function entrar({ evento = 'login', metodo = 'email' } = {}) {
     entrandoALaSesion()
+    // Entrar a una cuenta de verdad termina el demo, venga por donde venga
+    // (contraseña, Google, verificar el mail…). Con la marca puesta, la próxima
+    // vez que se abre la app AuthProvider arrancaba en el demo y escondía la
+    // sesión recién abierta.
+    if (isDemoMode()) {
+      track('demo_mode_exited')
+      disableDemoMode()
+    }
     // Plan Asesor: si quedó un contexto de cliente colgado (logout sin
     // "Volver" en la misma pestaña SPA), el header stale rompería TODOS los
     // requests del user nuevo con 403. Identity change = contexto afuera.
@@ -356,12 +366,12 @@ export function AuthProvider({ children }) {
     // Analytics: trackear login. El registro (verificar el mail) manda
     // sign_up también.
     if (evento === 'sign_up') {
-      trackEvent('sign_up', { method: 'email' })
+      trackEvent('sign_up', { method: metodo })
       // Meta Pixel: evento de conversión de registro. Es el que optimizan las
       // campañas de Meta Ads y con el que medimos el costo por signup.
       trackMetaEvent('CompleteRegistration', { content_name: 'signup', status: true })
     } else {
-      trackEvent('login', { method: 'email' })
+      trackEvent('login', { method: metodo })
     }
     if (me.id) setUserId(me.id)
     // El user sale completo de /auth/me (tier incluido): un asesor aterriza
