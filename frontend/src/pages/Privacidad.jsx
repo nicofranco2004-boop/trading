@@ -480,6 +480,17 @@ export default function Privacidad() {
             enlace privado (como un informe compartido), Google no recibe esa parte de la
             dirección y el píxel de Meta no se activa. Qué recibe cada una está en la sección 5.
           </p>
+          {/* Clarity se carga sólo con VITE_CLARITY_ID puesta (utils/clarity.js): por
+              eso «podemos usar» y no entra en las «dos herramientas» de arriba. Si
+              cambia lo que graba o dónde, cambia esta frase. */}
+          <p>
+            En las páginas públicas (la portada, el demo, el registro) también podemos usar{' '}
+            <strong className="text-ink-0">Microsoft Clarity</strong>, que graba cómo se recorre
+            el sitio (clics, desplazamiento y lo que se ve en la pantalla) para encontrar lo que
+            confunde y mejorar las páginas; no graba si tenés tu cuenta abierta en ese navegador
+            ni en las páginas con datos tuyos, y guarda cookies como <Code>_clck</Code> y{' '}
+            <Code>_clsk</Code>.
+          </p>
           <p className="mt-4"><strong className="text-ink-0">Cómo evitarlas.</strong> Rendi funciona igual sin ellas:</p>
           <ul>
             <li>Bloqueá las cookies de terceros o usá un bloqueador de contenido en tu navegador.</li>

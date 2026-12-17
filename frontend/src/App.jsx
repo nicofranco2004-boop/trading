@@ -37,6 +37,7 @@ import { trackRoute } from './utils/track'
 import { registrarPantalla } from './utils/uso'
 import { actualizarDireccionParaGoogle, trackPageView } from './utils/analytics'
 import { sincronizarPixelConLaDireccion, trackMetaPageView } from './utils/metaPixel'
+import { sincronizarClarity } from './utils/clarity'
 import { useAutoUpdate } from './utils/autoUpdate'
 import { RESUMEN_DEL_ASESOR } from './utils/navegacion'
 // Las páginas públicas salen de una sola lista (ver paginasPublicas.js): la
@@ -199,6 +200,8 @@ export function RouteTracker() {
   useEffect(() => {
     actualizarDireccionParaGoogle()
     sincronizarPixelConLaDireccion()
+    // Clarity se apaga al entrar a una cuenta o a una dirección con datos.
+    sincronizarClarity()
   }, [location.pathname, location.search])
   return null
 }
