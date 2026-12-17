@@ -11,6 +11,7 @@ import RendiLogo from '../components/RendiLogo'
 import PageMeta from '../components/PageMeta'
 import { pedirAlServidor } from '../utils/api'
 import AceptarLegales, { LEGALES_SIN_ACEPTAR } from '../components/AceptarLegales'
+import BotonGoogle, { GOOGLE_DISPONIBLE } from '../components/BotonGoogle'
 import PanelDelRegistro from '../components/PanelDelRegistro'
 import { DESPUES_DE_LA_PRUEBA, GARANTIAS, REGISTRADOS } from '../data/propuesta'
 import { OFERTA } from '../data/prueba'
@@ -285,6 +286,85 @@ export default function Login() {
     }
   }
 
+  // «Continuar con Google» (components/BotonGoogle.jsx): Google le da al
+  // navegador un `credential` y acá se manda a /api/auth/google. Lo mismo que
+  // el formulario —el origen para el informe por anuncio, la casilla de los
+  // legales (el aviso debajo del botón dice que continuar es aceptarlos), los
+  // mismos mensajes de error— y entra por la misma puerta (AuthContext.entrar).
+  // El servidor dice qué pasó:
+  //   · nuevo             → se creó la cuenta: Lead + sign_up_submitted, los
+  //                         dos eventos que el registro con mail manda al
+  //                         llegar a /verify-email;
+  //   · completo_registro → el mail quedó verificado recién (cuenta nueva o una
+  //                         que no había confirmado): entra como «sign_up»
+  //                         (CompleteRegistration) y va a la bienvenida, como
+  //                         después de /verify-email. Si no, entra como «login».
+  async function alVolverDeGoogle(credential) {
+    setError('')
+    setInfo('')
+    setEmailExists(false)
+    if (!credential) {
+      setError('No pudimos confirmar tu cuenta de Google. Probá de nuevo.')
+      return
+    }
+    if (mode === 'register') trackEvent('sign_up_click', { method: 'google' })
+    setLoading(true)
+    try {
+      let res
+      const ctrl = new AbortController()
+      const timeoutId = setTimeout(() => ctrl.abort(), 20000)
+      try {
+        res = await pedirAlServidor('/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential, ...(origenParaElRegistro() || {}), acepta_terminos: true }),
+          signal: ctrl.signal,
+        }, { freno: false })
+      } catch (netErr) {
+        if (netErr.name === 'AbortError') {
+          registroFrenado('servidor_lento')
+          throw new Error('El servidor está tardando más de lo normal. Esperá unos segundos y probá de nuevo.')
+        }
+        registroFrenado('sin_conexion')
+        throw new Error('No hay conexión con el servidor. Revisá tu internet y probá de nuevo.')
+      } finally {
+        clearTimeout(timeoutId)
+      }
+
+      let data = {}
+      try {
+        data = await res.json()
+      } catch {
+        registroFrenado(`respuesta_rara_${res.status}`)
+        throw new Error(res.status >= 500
+          ? 'El servidor está teniendo problemas. Probá de nuevo en un minuto.'
+          : 'Respuesta inesperada del servidor. Probá de nuevo.')
+      }
+      if (!res.ok) {
+        registroFrenado(`google_${res.status}`)
+        const backendMsg = typeof data.detail === 'string' ? data.detail : (data.detail?.error || data.detail?.message)
+        let friendly
+        if (res.status === 429) friendly = 'Demasiados intentos. Esperá un minuto antes de intentar de nuevo.'
+        // 503 trae su propio mensaje (Google no disponible); otro 5xx, no.
+        else if (res.status >= 500 && res.status !== 503) friendly = 'El servidor está teniendo problemas. Probá de nuevo en un minuto.'
+        else friendly = backendMsg || 'No pudimos entrar con Google. Probá de nuevo.'
+        throw new Error(friendly)
+      }
+      if (data.nuevo) {
+        // La cuenta ya quedó creada con su origen: se olvida (ver handleSubmit).
+        olvidarOrigen()
+        trackMetaEvent('Lead', { content_name: 'signup_submitted' })
+        trackEvent('sign_up_submitted', { method: 'google' })
+      }
+      await entrar({ evento: data.completo_registro ? 'sign_up' : 'login', metodo: 'google' })
+      navigate(data.completo_registro ? '/onboarding' : destinoPostLogin())
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const inputClass = 'w-full bg-bg-2 border border-line rounded-lg px-3 py-2 text-sm text-ink-0 placeholder-ink-3 focus:outline-none focus:border-rendi-accent focus:ring-2 focus:ring-rendi-accent/20 transition-colors'
 
   // «Registrarse» lleva al lado (compu) o arriba (celular) el panel con qué es
@@ -361,6 +441,12 @@ export default function Login() {
               Registrarse
             </button>
           </div>
+          )}
+
+          {/* «Continuar con Google»: sólo si la compilación trae el client ID
+              (VITE_GOOGLE_CLIENT_ID); sin él, la pantalla queda como siempre. */}
+          {GOOGLE_DISPONIBLE && (
+            <BotonGoogle onCredencial={alVolverDeGoogle} ocupado={loading} />
           )}
 
           <form onSubmit={handleSubmit} onFocus={alTocarElFormulario} className="space-y-4" noValidate>

@@ -125,7 +125,7 @@ const FETCH_DIRECTO = {
 const SIN_FRENO = {
   'contexts/AuthContext.jsx': 'despierta al servidor (/api/health) cada 4 minutos: no manda nada',
   'utils/uso.js': 'el uso de la app: dice la persona; de una pestaña por recargarse sigue siendo de ella',
-  'pages/Login.jsx': 'despertar al servidor, entrar, crear la cuenta, «olvidé mi contraseña»: antes de tener sesión',
+  'pages/Login.jsx': 'despertar al servidor, entrar, crear la cuenta, «Continuar con Google», «olvidé mi contraseña»: antes de tener sesión',
   'pages/VerifyEmail.jsx': 'verificar el mail y reenviar el código: antes de tener sesión',
   'pages/ResetPassword.jsx': 'cambiar la contraseña con el link del mail: antes de tener sesión',
   'pages/ClaimAccount.jsx': 'reclamar una cuenta creada por un asesor: antes de tener sesión',

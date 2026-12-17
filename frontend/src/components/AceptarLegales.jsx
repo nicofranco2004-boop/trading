@@ -7,6 +7,9 @@
 //     reclama la cuenta que el asesor le cargó.
 // Vive en un solo lugar a propósito: si mañana cambia el texto o se agrega un
 // tercer documento, se cambia una vez y las dos pantallas dicen lo mismo.
+// «Continuar con Google» (components/BotonGoogle.jsx) no lleva casilla: el
+// aviso debajo del botón dice que continuar es aceptarlos, con los mismos dos
+// links; si se agrega un documento acá, va también allá.
 //
 // La casilla NO es lo único que frena: el servidor rechaza el alta sin
 // `acepta_terminos` (main.py, `/api/auth/register` y `/api/auth/claim`) y guarda
