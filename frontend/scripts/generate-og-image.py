@@ -58,7 +58,7 @@ LOGOS   = AQUI.parent / 'public' / 'logos'
 # Cambiar el arte = subir la versión acá Y en los dos lugares que la nombran
 # (`index.html` y `PageMeta.jsx`). El test no deja que se desincronicen.
 # El archivo viejo NO se borra: los posteos que ya salieron apuntan ahí.
-OG_VERSION = 'v3'   # v2 → v3 el 15/10: cambió el precio dibujado en el pie
+OG_VERSION = 'v4'   # v3 → v4 el 17/12: la prueba pasó a 30 días (antes, v2 → v3 el 15/10: precio del pie)
 OUT     = AQUI.parent / 'public' / f'og-image-{OG_VERSION}.png'
 
 # Los números que se muestran. Una cartera de ejemplo, coherente entre sí.
@@ -72,7 +72,7 @@ VEREDICTOS = [
 ]
 BROKERS = ['Cocos', 'Balanz', 'IOL', 'Bull Market', 'Binance', '+9 más']
 TICKERS = ['NVDA', 'GGAL', 'BTC', 'MELI']
-DIAS_DE_PRUEBA = 20
+DIAS_DE_PRUEBA = 30
 # ⭐ EL PIE SE DERIVA, NO SE ESCRIBE. Este era el QUINTO lugar donde vivía el
 # precio a mano, y el 15/10 —cuando Plus pasó a 8.900 y Pro a 15.900— habría
 # quedado dibujado dentro del PNG anunciando los de septiembre, en la única

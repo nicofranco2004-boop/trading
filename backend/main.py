@@ -34816,7 +34816,9 @@ def admin_email_feedback_prueba(data: TrialFeedbackEmailIn, uid: int = Depends(g
             # final), así que nadie espera para siempre por un cron caído o
             # una cuenta vieja.
             pendientes = {k: m for k, (m, hasta) in _trial.ventanas_de_aviso(
-                              d["trial_started_at"], d["trial_ends_at"]).items()
+                              d["trial_started_at"], d["trial_ends_at"],
+                              _trial.etapas_de(conn, vid, d["trial_started_at"],
+                                               d["trial_ends_at"])[0]).items()
                           if k not in avisos_enviados[vid] and ahora < hasta}
             proximo = min(pendientes.items(), key=lambda kv: kv[1]) if pendientes else None
             espera = None

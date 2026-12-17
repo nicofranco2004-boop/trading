@@ -12,7 +12,7 @@ import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ logout: () => {} }) }))
 vi.mock('../../hooks/usePlanFeatures', () => ({
-  usePlanFeatures: () => ({ trial: { total_days: 20 } }),
+  usePlanFeatures: () => ({ trial: { total_days: 30, pro_days: 15 } }),
 }))
 vi.mock('../../utils/track', () => ({ track: () => {} }))
 vi.mock('../../utils/api', () => ({ api: { get: vi.fn(), post: vi.fn(), getBlob: vi.fn() } }))
@@ -32,16 +32,17 @@ describe('MuroElegirPlan — el cartel dice lo que de verdad pasó', () => {
     expect(html).toContain('Terminó tu plan')
     expect(html).not.toContain('Ya usaste tu prueba')
     expect(html).not.toContain('días de prueba')
-    // Pagaba Plus, o le regalaron días: no "usó Pro los primeros 10 días".
-    expect(html).not.toContain('primeros 10 días')
+    // Pagaba Plus, o le regalaron días: no "usó Pro los primeros 15 días".
+    expect(html).not.toContain('primeros 15 días')
     // Tiene cosas cargadas y las conserva: la frase de lo guardado sigue.
     expect(html).toContain('2 brokers y 40 movimientos')
   })
 
-  it('al que hizo su prueba: «Terminaron tus 20 días de prueba»', () => {
+  it('al que hizo su prueba: «Terminaron tus 30 días de prueba»', () => {
     const html = dibujar('prueba_terminada')
-    expect(html).toContain('Terminaron tus 20 días de prueba')
-    expect(html).toContain('El que usaste los primeros 10 días')
+    // Los dos números salen del backend (`trial.total_days` y `trial.pro_days`).
+    expect(html).toContain('Terminaron tus 30 días de prueba')
+    expect(html).toContain('El que usaste los primeros 15 días')
     expect(html).not.toContain('Terminó tu plan')
   })
 

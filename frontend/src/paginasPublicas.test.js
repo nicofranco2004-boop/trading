@@ -161,7 +161,7 @@ describe('robots.txt como lo lee Google', () => {
   it('no le cierra a Google lo que las páginas necesitan para dibujarse', () => {
     const robots = leer('public/robots.txt')
     const archivos = ['/assets/x.js', '/assets/x.css', '/assets/x.woff2', '/founder.jpg',
-      '/og-image-v3.png', '/video/rendi-en-un-minuto.jpg', '/rss.xml', '/sitemap.xml']
+      '/og-image-v4.png', '/video/rendi-en-un-minuto.jpg', '/rss.xml', '/sitemap.xml']
     const cerrados = archivos.filter((a) => !googleDejaEntrar(robots, a))
     expect(cerrados, `robots.txt cierra: ${cerrados.join(', ')}`).toEqual([])
   })

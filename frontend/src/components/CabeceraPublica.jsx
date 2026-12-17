@@ -9,7 +9,7 @@
 // ahora es esta pieza.
 //
 // SoloVisitantes es la misma regla para lo demás que sólo tiene sentido sin
-// sesión: "Probar 20 días gratis", "Probar demo" (con sesión, te cambiaba tu
+// sesión: "Probar N días gratis", "Probar demo" (con sesión, te cambiaba tu
 // cuenta por la de la demo durante horas), "Preguntas frecuentes" (vive en la
 // portada pública, que con sesión no se ve).
 

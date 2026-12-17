@@ -20,8 +20,8 @@
 //
 // ⚠️ Que estos números coincidan con los del backend (`billing/trial.py`) NO
 // queda al cuidado de nadie: lo compara `backend/tests/test_promesas_vs_producto.py`.
-// Si alguien cambia la prueba de 20 a 14 días y se olvida de la landing, ese
-// test se pone rojo. Sin eso, la home seguiría ofreciendo 20 días para siempre.
+// Si alguien cambia la prueba de 30 a 14 días y se olvida de la landing, ese
+// test se pone rojo. Sin eso, la home seguiría ofreciendo 30 días para siempre.
 
 /** El nombre del cupo de chat. Es lo que se ve en la tabla de planes Y la llave
  *  con la que nueve pantallas buscan el número (`cupoDe(plan, CUPO_CHAT)`): si
@@ -33,9 +33,9 @@
 // digan lo mismo lo vigila data/cupoDe.etiquetas.test.js.
 export const CUPO_CHAT = 'Chat Mervall-E AI / sem'
 
-export const TRIAL_TOTAL_DAYS = 20
-export const TRIAL_PRO_DAYS = 10
-export const TRIAL_PLUS_DAYS = 10
+export const TRIAL_TOTAL_DAYS = 30
+export const TRIAL_PRO_DAYS = 15
+export const TRIAL_PLUS_DAYS = 15
 
 export const FREE_FEATURES = {
   essentials: [

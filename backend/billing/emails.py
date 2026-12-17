@@ -2078,10 +2078,10 @@ def send_trials_ended_admin(*, emails_list: list) -> bool:
     if not to:
         return False
     n = len(limpios)
-    # Los días salen de billing/trial.py: decía "la prueba de 15 días" con la
-    # prueba ya en 20, y "pasaron a Free" cuando las cuentas nuevas quedan en
+    # Sin el número de días: decía "la prueba de 15 días" con la prueba ya en
+    # 20, y desde el paso a 15+15 conviven en el mismo aviso pruebas de 20 y de
+    # 30 días. Y "pasaron a Free" estaba mal: las cuentas nuevas quedan en
     # pausa (no tienen plan gratis).
-    from billing.trial import TRIAL_TOTAL_DAYS
     plural = "prueba gratis terminó" if n == 1 else "pruebas gratis terminaron"
     subject = f"Rendi · {n} {plural}"
     filas = "".join(
@@ -2091,7 +2091,7 @@ def send_trials_ended_admin(*, emails_list: list) -> bool:
     body_html = f"""
       <h1 style="font-size:22px;font-weight:700;margin:0 0 16px;">{n} {plural}</h1>
       <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 16px;">
-        Se les terminó la prueba de {TRIAL_TOTAL_DAYS} días sin que eligieran un plan.
+        Se les terminó la prueba gratis sin que eligieran un plan.
         Las cuentas que ya existían antes de la prueba pasaron a Free; las que
         nacieron sin plan gratis quedaron en pausa hasta que elijan uno. No son
         bajas: nunca pagaron. El mail de cierre les llega por su propia secuencia.

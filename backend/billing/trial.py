@@ -1,7 +1,8 @@
 """La prueba gratis — TRIAL_PRO_DAYS de Pro y TRIAL_PLUS_DAYS de Plus, encadenados.
 
-(Hoy 10 + 10 = 20 días. Nació como 7 + 8 = 15, cuando era un extra encima del
-plan gratis; los números viven SÓLO en las constantes de abajo.)
+(Hoy 15 + 15 = 30 días. Nació como 7 + 8 = 15, cuando era un extra encima del
+plan gratis, y pasó por 10 + 10 = 20; los números viven SÓLO en las constantes
+de abajo.)
 
 Por qué encadenado y no "elegí un plan": pedirle a alguien que elija entre Pro
 y Plus lo obliga a entender la tabla de precios ANTES de usar el producto, y el
@@ -48,16 +49,84 @@ from importing.traspaso_a_mano import no_es_un_pase
 log = logging.getLogger("billing.trial")
 
 # ─── Parámetros (cambiarlos NO requiere tocar nada más) ─────────────────────
-TRIAL_PRO_DAYS = 10         # días en Pro
-TRIAL_PLUS_DAYS = 10        # días en Plus, después de Pro
-TRIAL_TOTAL_DAYS = TRIAL_PRO_DAYS + TRIAL_PLUS_DAYS   # 20
+TRIAL_PRO_DAYS = 15         # días en Pro
+TRIAL_PLUS_DAYS = 15        # días en Plus, después de Pro
+TRIAL_TOTAL_DAYS = TRIAL_PRO_DAYS + TRIAL_PLUS_DAYS   # 30
 
 # ⚠️ Estos tres números NO se escriben en ningún otro lugar. Antes eran 7+8=15,
 # cuando la prueba era un extra opcional encima del plan gratis. Desde el
 # 2026-10-15 la prueba ES la puerta de entrada (no hay plan gratis para quien se
-# registra), así que pasó a 10+10=20. Cualquier cosa que diga "15 días", "7 días
-# de Pro" o "una semana de Pro" en un texto, un mail o un test está midiendo con
-# la regla vieja: derivar de acá, nunca escribir el número.
+# registra), así que pasó a 10+10=20, y en diciembre de 2026 a 15+15=30 (pedido
+# de Nico: "un mes de prueba, 15 de Pro y 15 de Plus"). Cualquier cosa que diga
+# "20 días", "10 días de Pro" o "una semana de Pro" en un texto, un mail o un
+# test está midiendo con una regla vieja: derivar de acá, nunca escribir el número.
+
+# ─── La prueba anterior, para quien ya la tenía corriendo ───────────────────
+# El vencimiento de cada prueba queda GRABADO al arrancar (credit_active_until =
+# trial_ends_at), así que cambiar las constantes no lo mueve. Pero el paso de
+# Pro a Plus se CALCULA desde trial_started_at, y con la constante nueva a quien
+# iba por el día 8 de una prueba de 10+10 lo dejaba en Pro hasta el día 15 y le
+# quedaban 5 de Plus, con el mail "mañana termina tu Pro" corrido. Por eso cada
+# prueba se mide con LAS SUYAS (`etapas_de`): las que arrancaron con 20 días
+# terminan como empezaron, 10 + 10.
+PRUEBA_ANTERIOR_PRO_DAYS = 10
+PRUEBA_ANTERIOR_PLUS_DAYS = 10
+PRUEBA_ANTERIOR_TOTAL_DAYS = PRUEBA_ANTERIOR_PRO_DAYS + PRUEBA_ANTERIOR_PLUS_DAYS
+# El primer día en que ALGUNA prueba viva puede pasar a Plus: las consultas del
+# cron traen a todos desde ahí y después cada uno se mide con lo suyo.
+MIN_PRO_DAYS = min(TRIAL_PRO_DAYS, PRUEBA_ANTERIOR_PRO_DAYS)
+
+
+def _fecha(x):
+    if not x:
+        return None
+    if isinstance(x, datetime):
+        return x
+    try:
+        return datetime.fromisoformat(str(x).replace("Z", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def etapas_de(conn, user_id, started_at=None, ends_at=None) -> tuple:
+    """(días de Pro, días de Plus) de LA PRUEBA DE ESTA PERSONA.
+
+    El largo con el que arrancó sale de su renglón 'trial' del ledger
+    (days_delta = el total que se le dio al activar). Ese número no lo cambia un
+    regalo de días (`extender` escribe 'comp'), así que alargarle la prueba a
+    alguien de la versión vieja no la convierte en la nueva. Sin renglón (el
+    alta sin tope no voltea si el ledger falla), se mira el largo entre el
+    arranque y el vencimiento, con el corte en el medio de las dos pruebas."""
+    total = None
+    try:
+        r = conn.execute(
+            """SELECT days_delta FROM credit_ledger
+                WHERE user_id=? AND kind='trial'
+                ORDER BY created_at DESC, id DESC LIMIT 1""", (user_id,)).fetchone()
+        if r and r["days_delta"] is not None:
+            total = float(r["days_delta"])
+    except Exception as ex:
+        log.warning("etapas_de: no se pudo leer el ledger uid=%s: %s", user_id, ex)
+    if total is None:
+        if started_at is None or ends_at is None:
+            try:
+                row = conn.execute(
+                    "SELECT trial_started_at, trial_ends_at FROM users WHERE id=?",
+                    (user_id,)).fetchone()
+                if row:
+                    started_at = started_at or row["trial_started_at"]
+                    ends_at = ends_at or row["trial_ends_at"]
+            except Exception:
+                pass
+        ini, fin = _fecha(started_at), _fecha(ends_at)
+        if ini and fin:
+            total = (fin - ini).total_seconds() / 86400
+            if total < (PRUEBA_ANTERIOR_TOTAL_DAYS + TRIAL_TOTAL_DAYS) / 2:
+                return PRUEBA_ANTERIOR_PRO_DAYS, PRUEBA_ANTERIOR_PLUS_DAYS
+        return TRIAL_PRO_DAYS, TRIAL_PLUS_DAYS
+    if total <= PRUEBA_ANTERIOR_TOTAL_DAYS + 0.01:
+        return PRUEBA_ANTERIOR_PRO_DAYS, PRUEBA_ANTERIOR_PLUS_DAYS
+    return TRIAL_PRO_DAYS, TRIAL_PLUS_DAYS
 
 
 def paywall_nuevos() -> bool:
@@ -188,13 +257,15 @@ def extender(conn, user_id: int, dias: int, nota: str) -> Optional[str]:
     return nuevo
 
 
-def stage_by_calendar(started_at, now=None):
+def stage_by_calendar(started_at, now=None, pro_days=None):
     """Qué etapa le TOCA por calendario: 'pro' la primera semana, 'plus' después.
     None si no hay fecha de arranque legible.
 
     Es la regla de los TRIAL_PRO_DAYS días, y vive acá para que exista una sola
     vez: si mañana el trial pasa a 5+10, cambiar la constante tiene que alcanzar
-    — un panel de admin con su propia copia del 7 seguiría reparando mal."""
+    — un panel de admin con su propia copia del 7 seguiría reparando mal.
+
+    `pro_days`: los de ESA prueba (`etapas_de`). Sin él, la constante actual."""
     if not started_at:
         return None
     try:
@@ -209,7 +280,7 @@ def stage_by_calendar(started_at, now=None):
     # "12 en la semana de Pro" mientras las 12 personas ya tenían Plus en su
     # app. Reproducido con la cohorte del día 7 hora por hora.
     hoy = (now or datetime.utcnow()).date()
-    return "pro" if (hoy - ini.date()).days < TRIAL_PRO_DAYS else "plus"
+    return "pro" if (hoy - ini.date()).days < (pro_days or TRIAL_PRO_DAYS) else "plus"
 
 
 def dias_restantes(hasta, ahora=None) -> int:
@@ -258,7 +329,8 @@ def repair_stage(conn, user_id: int):
     # sea. Restaurarle el tier le devolvería acceso que ya se terminó.
     if str(cau) <= datetime.utcnow().isoformat():
         return None
-    return stage_by_calendar(row["trial_started_at"])
+    pro, _ = etapas_de(conn, user_id, row["trial_started_at"], row["trial_ends_at"])
+    return stage_by_calendar(row["trial_started_at"], pro_days=pro)
 
 
 def _email_of(conn, user_id: int):
@@ -572,6 +644,10 @@ def status(conn, user_id: int) -> dict:
         until_dt = datetime.fromisoformat(str(cau).replace("Z", "")) if cau else None
     except (TypeError, ValueError):
         return out
+    # Los días de ESTA prueba: quien arrancó con la de 10+10 la ve así hasta el final.
+    pro_days, plus_days = etapas_de(conn, user_id, started,
+                                    row["trial_ends_at"] if "trial_ends_at" in keys else None)
+    out.update(pro_days=pro_days, plus_days=plus_days, total_days=pro_days + plus_days)
     # El crédito vigente tiene que ser EL DEL TRIAL, no cualquiera. Este era el
     # cuarto lector de credit_active_until y el único que nunca preguntó de quién
     # era ese crédito — y justo el que alimenta la UI. Como trial_started_at
@@ -595,7 +671,7 @@ def status(conn, user_id: int) -> dict:
             real = _q.get_tier(conn, user_id)
             out["stage"] = real if real in ("pro", "plus") else None
         except Exception:
-            out["stage"] = stage_by_calendar(started_dt, now)
+            out["stage"] = stage_by_calendar(started_dt, now, pro_days)
         # Días completos que faltan para que se termine TODO el trial.
         out["days_left"] = dias_restantes(until_dt, now)
         # Días que faltan para el cambio de Pro a Plus (None si ya pasó). Por
@@ -607,7 +683,7 @@ def status(conn, user_id: int) -> dict:
         # — contra el UTC, de 21 a 24 decía "mañana" un día antes.
         if out["stage"] == "pro":
             from fechas import dia_art
-            cambio = started_dt.date() + timedelta(days=TRIAL_PRO_DAYS)
+            cambio = started_dt.date() + timedelta(days=pro_days)
             out["days_to_switch"] = max(0, (cambio - dia_art(now)).days)
     return out
 
@@ -634,13 +710,17 @@ def step_down_due_trials(conn) -> int:
     #
     # El replace('T',' ') es porque trial_started_at lo escribe Python con 'T' y
     # date() de SQLite necesita el formato con espacio.
-    cutoff = (datetime.utcnow().date() - timedelta(days=TRIAL_PRO_DAYS)).isoformat()
+    #
+    # El corte de la consulta es el MÁS TEMPRANO de las pruebas vivas
+    # (MIN_PRO_DAYS); después cada fila se mide con los días de SU prueba.
+    hoy_utc = datetime.utcnow().date()
+    cutoff = (hoy_utc - timedelta(days=MIN_PRO_DAYS)).isoformat()
     try:
         rows = conn.execute(
             # `name` entra para el saludo del mail del paso a Plus: sin esa
             # columna, `_name(r)` revienta con KeyError y el step-down se cae
             # entero — o sea, nadie pasa a Plus por un mail.
-            """SELECT id, email, name, trial_started_at FROM users
+            """SELECT id, email, name, trial_started_at, trial_ends_at FROM users
                 WHERE tier='pro'
                   AND trial_started_at IS NOT NULL
                   AND date(replace(trial_started_at,'T',' ')) <= ?
@@ -658,6 +738,12 @@ def step_down_due_trials(conn) -> int:
     except Exception as ex:
         log.error("step_down_due_trials query falló: %s", ex)
         return 0
+    etapas = {}
+    for r in rows:
+        etapas[r["id"]] = etapas_de(conn, r["id"], r["trial_started_at"], r["trial_ends_at"])
+    rows = [r for r in rows
+            if _fecha(r["trial_started_at"])
+            and (hoy_utc - _fecha(r["trial_started_at"]).date()).days >= etapas[r["id"]][0]]
     if not rows:
         return 0
     n, bajados = 0, []
@@ -696,7 +782,7 @@ def step_down_due_trials(conn) -> int:
                             from_plan, from_period, to_plan, to_period,
                             active_until_before, active_until_after, note)
                        VALUES (?, 'trial_step', 0, 0, 'pro', NULL, 'plus', NULL, NULL, NULL, ?)""",
-                    (r["id"], f"Trial: terminó la semana de Pro, sigue {TRIAL_PLUS_DAYS} días en Plus"),
+                    (r["id"], f"Trial: terminó la etapa de Pro, sigue {etapas[r['id']][1]} días en Plus"),
                 )
             except Exception:
                 pass
@@ -729,7 +815,7 @@ def step_down_due_trials(conn) -> int:
                             # perdía sin que nada se cayera.
                             to=r["email"],
                             user_name=(r["name"] or r["email"].split("@")[0]),
-                            plus_days=TRIAL_PLUS_DAYS, pro_days=TRIAL_PRO_DAYS))
+                            plus_days=etapas[r["id"]][1], pro_days=etapas[r["id"]][0]))
     return n
 
 
@@ -775,7 +861,7 @@ MAIL_BIENVENIDA_REINTENTO_DIAS = 1
 MAIL_FIN_VENTANA_DIAS = 7
 
 
-def ventanas_de_aviso(trial_started_at, trial_ends_at) -> dict:
+def ventanas_de_aviso(trial_started_at, trial_ends_at, pro_days=None) -> dict:
     """Entre qué momentos le corresponde a esta prueba cada aviso automático
     {kind: (desde, hasta)}. El cron (`send_due_trial_emails`) lo manda en su
     primera corrida a partir de `desde`, si todavía no salió, y lo reintenta
@@ -788,6 +874,7 @@ def ventanas_de_aviso(trial_started_at, trial_ends_at) -> dict:
                             Plus (la primera corrida del día TRIAL_PRO_DAYS)
       · quedan pocos días → ahora < trial_ends_at <= ahora + MAIL_AVISO_DIAS_ANTES d
       · terminó           → ahora − MAIL_FIN_VENTANA_DIAS d < trial_ends_at <= ahora
+    `pro_days`: los de ESA prueba (`etapas_de`); sin él, TRIAL_PRO_DAYS.
     Existe para que otro mail (el de feedback que manda el admin) pueda ver
     que mañana a esa persona le llega uno de estos y esperar. Si cambia una
     condición del cron hay que cambiarla acá: test_feedback_prueba corre el
@@ -803,8 +890,9 @@ def ventanas_de_aviso(trial_started_at, trial_ends_at) -> dict:
     out = {}
     if ini:
         dia = datetime.combine(ini.date(), datetime.min.time())
-        out[MAIL_PRO_ENDING] = (dia + timedelta(days=TRIAL_PRO_DAYS - 1),
-                                dia + timedelta(days=TRIAL_PRO_DAYS))
+        pd = pro_days or TRIAL_PRO_DAYS
+        out[MAIL_PRO_ENDING] = (dia + timedelta(days=pd - 1),
+                                dia + timedelta(days=pd))
     if fin:
         out[MAIL_ENDING_SOON] = (fin - timedelta(days=MAIL_AVISO_DIAS_ANTES), fin)
         out[MAIL_ENDED] = (fin, fin + timedelta(days=MAIL_FIN_VENTANA_DIAS))
@@ -1004,7 +1092,7 @@ def send_due_trial_emails(conn, tanda=None) -> int:
             # al paso a Plus, en cualquier corrida de ese día; el reintento vale
             # mientras siga en Pro. El job baja a Plus ANTES de mandar avisos,
             # así que el tier lo decide.
-            """SELECT id, email, name FROM users
+            """SELECT id, email, name, trial_started_at, trial_ends_at FROM users
                 WHERE tier = 'pro'
                   AND trial_ends_at IS NOT NULL
                   AND credit_active_until = trial_ends_at
@@ -1012,16 +1100,22 @@ def send_due_trial_emails(conn, tanda=None) -> int:
                   AND trial_started_at IS NOT NULL
                   AND date(replace(trial_started_at,'T',' ')) <= ?""",
             (now.isoformat(),
-             (now.date() - timedelta(days=TRIAL_PRO_DAYS - 1)).isoformat()),
+             (now.date() - timedelta(days=MIN_PRO_DAYS - 1)).isoformat()),
         ).fetchall()
     except Exception as ex:
         log.error("trial mails (pro_ending) falló: %s", ex)
         rows = []
     for r in rows:
-        if _avisar_una_vez(conn, r["id"], MAIL_PRO_ENDING, lambda r=r:
+        # La consulta trae desde la víspera MÁS temprana (MIN_PRO_DAYS); acá
+        # cada uno se mide con los días de SU prueba.
+        pro, plus = etapas_de(conn, r["id"], r["trial_started_at"], r["trial_ends_at"])
+        ini = _fecha(r["trial_started_at"])
+        if not ini or (now.date() - ini.date()).days < pro - 1:
+            continue
+        if _avisar_una_vez(conn, r["id"], MAIL_PRO_ENDING, lambda r=r, pro=pro, plus=plus:
                            emails.send_trial_pro_ending(to=r["email"], user_name=_name(r),
-                                                        plus_days=TRIAL_PLUS_DAYS,
-                                                        pro_days=TRIAL_PRO_DAYS),
+                                                        plus_days=plus,
+                                                        pro_days=pro),
                            tanda):
             sent += 1
 
@@ -1057,7 +1151,8 @@ def send_due_trial_emails(conn, tanda=None) -> int:
             # ventanas sí lo tienen): sin él, a quien terminó el trial y después
             # recibió un regalo de Pro le llegaba "tu cuenta volvió a Free"
             # empujándolo a pagar algo que ya tenía (audit 2026-08-10).
-            """SELECT id, email, name, requires_plan FROM users
+            """SELECT id, email, name, requires_plan, trial_started_at, trial_ends_at
+                 FROM users
                 WHERE trial_ends_at IS NOT NULL AND trial_ends_at <= ?
                   AND trial_ends_at > ?
                   AND (credit_active_until IS NULL
@@ -1075,7 +1170,9 @@ def send_due_trial_emails(conn, tanda=None) -> int:
         if _avisar_una_vez(conn, r["id"], MAIL_ENDED, lambda r=r:
                            emails.send_trial_ended(to=r["email"], user_name=_name(r),
                                                    stats=_trial_stats(conn, r["id"]),
-                                                   total_days=TRIAL_TOTAL_DAYS,
+                                                   total_days=sum(etapas_de(
+                                                       conn, r["id"], r["trial_started_at"],
+                                                       r["trial_ends_at"])),
                                                    requiere_plan=bool(r["requires_plan"])),
                            tanda):
             sent += 1
@@ -1292,7 +1389,9 @@ def activos(conn, limit: int = 200) -> dict:
         fin = prueba_viva(conn, r, ahora)
         if not fin:
             continue
-        etapa = stage_by_calendar(r["trial_started_at"], ahora)
+        etapa = stage_by_calendar(
+            r["trial_started_at"], ahora,
+            etapas_de(conn, r["id"], r["trial_started_at"], r["trial_ends_at"])[0])
         salida["total"] += 1
         salida["en_plus" if etapa == "plus" else "en_pro"] += 1
         if len(salida["usuarios"]) < max(1, limit):
@@ -1523,7 +1622,8 @@ def funnel(conn, days: int = 90) -> dict:
     etapas = {"durante_pro": 0, "durante_plus": 0, "despues": 0}
     try:
         for r in conn.execute(
-            f"""SELECT u.trial_started_at ini, MIN(l.created_at) pago
+            f"""SELECT u.id uid, u.trial_started_at ini, u.trial_ends_at fin,
+                       MIN(l.created_at) pago
                  FROM users u {_PAGO}
                 WHERE u.trial_started_at >= ? AND {_DESPUES}
                 GROUP BY u.id""", (since,)):
@@ -1532,9 +1632,10 @@ def funnel(conn, days: int = 90) -> dict:
                      - datetime.fromisoformat(str(r["ini"]).replace("Z", ""))).days
             except (TypeError, ValueError):
                 continue
-            if d < TRIAL_PRO_DAYS:
+            pro, plus = etapas_de(conn, r["uid"], r["ini"], r["fin"])
+            if d < pro:
                 etapas["durante_pro"] += 1
-            elif d < TRIAL_TOTAL_DAYS:
+            elif d < pro + plus:
                 etapas["durante_plus"] += 1
             else:
                 etapas["despues"] += 1
@@ -1958,6 +2059,9 @@ def progreso(conn, days: int = 30, limit: int = 200, detalle: bool = False) -> d
         uid = int(r["id"])
         inicio = _dia_de(r["trial_started_at"]) or hoy
         fin_dia = _dia_de(r["trial_ends_at"])
+        # Los días de ESTA prueba (las que arrancaron con 10+10 terminan así).
+        pro_de_esta, plus_de_esta = etapas_de(conn, uid, r["trial_started_at"],
+                                              r["trial_ends_at"])
         fin = prueba_viva(conn, r, ahora)
         # "Pagó" va primero: entró plata, y ése es el desenlace de la prueba
         # aunque por fecha todavía le queden días.
@@ -2001,12 +2105,14 @@ def progreso(conn, days: int = 30, limit: int = 200, detalle: bool = False) -> d
             "name": r["name"],
             "estado": estado,
             "vencida": vencida,
-            "stage": stage_by_calendar(r["trial_started_at"], ahora) if fin else None,
+            "stage": (stage_by_calendar(r["trial_started_at"], ahora, pro_de_esta)
+                      if fin else None),
             "inicio": inicio,
             "termina": fin_dia,
             # "día 7 de 20". Si ya terminó muestra el total, no un número que
             # sigue creciendo para siempre.
-            "dia": min(max(1, transcurridos), TRIAL_TOTAL_DAYS),
+            "dia": min(max(1, transcurridos), pro_de_esta + plus_de_esta),
+            "total_dias": pro_de_esta + plus_de_esta,
             "days_left": dias_restantes(fin, ahora) if fin else 0,
             "tiene": {
                 "brokers": _brokers_de(conn, uid),

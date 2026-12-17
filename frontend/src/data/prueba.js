@@ -18,7 +18,7 @@ import { TRIAL_TOTAL_DAYS, TRIAL_PRO_DAYS, TRIAL_PLUS_DAYS } from './planCatalog
 /** El botón de las páginas públicas. El mismo texto que el de la home. */
 export const CTA_PRUEBA = `Probar ${TRIAL_TOTAL_DAYS} días gratis`
 
-/** La oferta, tal cual la dicen los anuncios: «20 días gratis, sin tarjeta».
+/** La oferta, tal cual la dicen los anuncios: «30 días gratis, sin tarjeta».
  *  La usan el cierre de la portada, la descripción de /planes y el panel del
  *  registro (adonde llega el botón «Registrarte» de los anuncios). */
 export const OFERTA = `${TRIAL_TOTAL_DAYS} días gratis, sin tarjeta`

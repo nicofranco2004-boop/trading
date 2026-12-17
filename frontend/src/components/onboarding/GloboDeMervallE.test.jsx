@@ -60,7 +60,7 @@ describe('las piezas puras', () => {
     expect(esperaDespuesDe('a')).toBeGreaterThanOrEqual(15)
     expect(esperaDespuesDe('a')).toBeLessThanOrEqual(18)
     const saludo = '¡Hola, Ana! Soy Mervall-E, y te voy a ayudar a armar tu Rendi.'
-      + 'Arrancás con 10 días de Rendi Pro y después 10 de Plus, gratis y sin tarjeta.'
+      + 'Arrancás con 15 días de Rendi Pro y después 15 de Plus, gratis y sin tarjeta.'
       + 'Para mostrarte tu plata necesito tu historial. Son un par de minutos.'
     const total = [...saludo].reduce((ms, c) => ms + esperaDespuesDe(c), 0)
     expect(total).toBeLessThan(5000)

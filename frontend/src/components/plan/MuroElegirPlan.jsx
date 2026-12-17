@@ -1,6 +1,6 @@
 // MuroElegirPlan — la pantalla del día 21 para el que nació sin plan gratis.
 // ════════════════════════════════════════════════════════════════════════════
-// Se terminó su prueba de 20 días y no eligió un plan, así que la cuenta queda
+// Se terminó su prueba gratis y no eligió un plan, así que la cuenta queda
 // EN PAUSA. Esta pantalla es la única salida: elegir un plan, o cerrar sesión.
 //
 // Tres decisiones de diseño que son la pantalla, no adorno:
@@ -12,7 +12,7 @@
 //   2. La app se ve DESENFOCADA detrás. Lo que más espanta no es el precio,
 //      es el miedo a haber perdido lo cargado; mostrar la cartera atrás dice
 //      "está todo acá" mejor que cualquier frase.
-//   3. Pro va marcado como "el que usaste los primeros 10 días" y en celular
+//   3. Pro va marcado como "el que usaste los primeros N días" y en celular
 //      va ARRIBA de Plus: le estamos pidiendo que elija justo lo que probó.
 //
 // El muro REAL lo aplica el backend (402 `plan_requerido` en cualquier
@@ -83,7 +83,7 @@ export function hermanosDe(nodo) {
 }
 
 // `cartel`: la frase arriba de la tarjeta destacada, o null para no ponerla.
-// "El que usaste los primeros 10 días" es verdad sólo para quien hizo la
+// "El que usaste los primeros N días" es verdad sólo para quien hizo la
 // prueba: al que se le terminó un plan (p. ej. pagaba Plus) le mentía.
 function TarjetaPlan({ plan, anual, destacado, cartel, onElegir }) {
   const p = PLANES[plan]
@@ -233,6 +233,9 @@ export default function MuroElegirPlan({ anual, onCambiarPeriodo, resumen, motiv
   // /api/plan/features es uno de los endpoints que la pausa deja pasar.
   // Sin el dato, la frase omite el número en vez de inventarlo.
   const dias = trial?.total_days
+  // Lo mismo para la etapa Pro: eran "10" a mano. Son los de SU prueba (la
+  // vieja de 10+10 y la de 15+15 conviven un tiempo), así que salen del backend.
+  const diasPro = trial?.pro_days
 
   // ⚠️ Hay TRES formas de llegar a esta pantalla (el backend las distingue en
   // `motivo_de_pausa`) y decirle la equivocada es mentirle. Las dos primeras:
@@ -404,7 +407,8 @@ export default function MuroElegirPlan({ anual, onCambiarPeriodo, resumen, motiv
           </div>
           <div className="order-1 sm:order-2">
             <TarjetaPlan plan="pro" anual={anual} destacado onElegir={elegir}
-              cartel={terminoElPlan ? null : 'El que usaste los primeros 10 días'} />
+              cartel={terminoElPlan ? null
+                : (diasPro ? `El que usaste los primeros ${diasPro} días` : 'El que usaste en tu prueba')} />
           </div>
         </div>
 

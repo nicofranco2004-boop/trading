@@ -178,7 +178,7 @@ class TrialLifecycle(TrialBase):
         # La garantía de diseño: el error cae a favor del usuario. Sin cron,
         # sigue en Pro (de más), nunca sin nada.
         tr.start(self.conn, self.uid)
-        self._viajar(10)                     # debería estar en Plus hace 3 días
+        self._viajar(tr.TRIAL_PRO_DAYS + 3)  # debería estar en Plus hace 3 días
         self.assertEqual(self._tier(), "pro")
         # Y cuando el cron finalmente corre, se acomoda.
         tr.step_down_due_trials(self.conn)
@@ -624,3 +624,71 @@ class TrialEmbudo(TrialBase):
         self.assertEqual(f["activados"], 0)
         self.assertIsNone(f["pct_convirtieron"])
         self.assertIsNone(f["pct_conversion"])
+
+
+class TrialDeLaVersionAnterior(TrialBase):
+    """Diciembre 2026: la prueba pasó de 10+10 a 15+15. A quien ya la tenía
+    corriendo no se le mueve nada: el vencimiento estaba grabado, y el paso a
+    Plus y sus mails se miden con los días de SU prueba (`etapas_de`), no con
+    la constante nueva. Sin esto, alguien en su día 9 seguía en Pro hasta el 15
+    y le quedaban 5 de Plus."""
+
+    def _prueba_vieja(self):
+        tr.start(self.conn, self.uid)
+        row = self.conn.execute(
+            "SELECT trial_started_at FROM users WHERE id=?", (self.uid,)).fetchone()
+        fin = _iso(datetime.fromisoformat(row["trial_started_at"])
+                   + timedelta(days=tr.PRUEBA_ANTERIOR_TOTAL_DAYS))
+        # Lo que dejaba grabado la activación de la versión anterior.
+        self.conn.execute("UPDATE users SET credit_active_until=?, trial_ends_at=? WHERE id=?",
+                          (fin, fin, self.uid))
+        self.conn.execute("UPDATE credit_ledger SET days_delta=? WHERE user_id=? AND kind='trial'",
+                          (tr.PRUEBA_ANTERIOR_TOTAL_DAYS, self.uid))
+        self.conn.commit()
+        self.enviados.clear()
+
+    def test_la_nueva_es_de_15_y_15(self):
+        tr.start(self.conn, self.uid)
+        self.assertEqual(tr.etapas_de(self.conn, self.uid),
+                         (tr.TRIAL_PRO_DAYS, tr.TRIAL_PLUS_DAYS))
+        st = tr.status(self.conn, self.uid)
+        self.assertEqual((st["pro_days"], st["plus_days"], st["total_days"]),
+                         (tr.TRIAL_PRO_DAYS, tr.TRIAL_PLUS_DAYS, tr.TRIAL_TOTAL_DAYS))
+
+    def test_la_vieja_pasa_a_plus_el_dia_de_siempre(self):
+        self._prueba_vieja()
+        self.assertEqual(tr.etapas_de(self.conn, self.uid),
+                         (tr.PRUEBA_ANTERIOR_PRO_DAYS, tr.PRUEBA_ANTERIOR_PLUS_DAYS))
+        self._viajar(tr.PRUEBA_ANTERIOR_PRO_DAYS - 1)
+        self.assertEqual(tr.step_down_due_trials(self.conn), 0)
+        self._viajar(1)
+        self.assertEqual(tr.step_down_due_trials(self.conn), 1)
+        self.assertEqual(self._tier(), "plus")
+        st = tr.status(self.conn, self.uid)
+        self.assertEqual(st["total_days"], tr.PRUEBA_ANTERIOR_TOTAL_DAYS)
+
+    def test_la_nueva_no_pasa_a_plus_el_dia_de_la_vieja(self):
+        tr.start(self.conn, self.uid)
+        self._viajar(tr.PRUEBA_ANTERIOR_PRO_DAYS)
+        self.assertEqual(tr.step_down_due_trials(self.conn), 0)
+        self.assertEqual(self._tier(), "pro")
+
+    def test_el_aviso_de_la_vispera_sale_con_sus_dias(self):
+        self._prueba_vieja()
+        self._viajar(tr.PRUEBA_ANTERIOR_PRO_DAYS - 1)
+        self.assertEqual(tr.send_due_trial_emails(self.conn), 1)
+        nombre, kw = self.enviados[0]
+        self.assertEqual(nombre, "send_trial_pro_ending")
+        self.assertEqual((kw["pro_days"], kw["plus_days"]),
+                         (tr.PRUEBA_ANTERIOR_PRO_DAYS, tr.PRUEBA_ANTERIOR_PLUS_DAYS))
+
+    def test_un_regalo_de_dias_no_la_convierte_en_la_nueva(self):
+        self._prueba_vieja()
+        self.assertIsNotNone(tr.extender(self.conn, self.uid, 10, "regalo"))
+        self.assertEqual(tr.etapas_de(self.conn, self.uid)[0], tr.PRUEBA_ANTERIOR_PRO_DAYS)
+
+    def test_sin_renglon_en_el_ledger_mira_el_largo(self):
+        self._prueba_vieja()
+        self.conn.execute("DELETE FROM credit_ledger WHERE user_id=? AND kind='trial'", (self.uid,))
+        self.conn.commit()
+        self.assertEqual(tr.etapas_de(self.conn, self.uid)[0], tr.PRUEBA_ANTERIOR_PRO_DAYS)
