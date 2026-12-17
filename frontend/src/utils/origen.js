@@ -254,6 +254,22 @@ export function origenParaElRegistro(ahora = Date.now()) {
   return { origen: o.codigo, origen_visto: o.visto, ...(o.anuncio ? { origen_anuncio: o.anuncio } : {}) }
 }
 
+/**
+ * Qué anuncio trajo a la persona en esta visita: el de la dirección y, si no
+ * trae uno, el guardado al entrar (pudo llegar por la portada y seguir al
+ * registro, o volver otro día). Lo leen la portada (pages/Landing.jsx) y el
+ * registro (components/PanelDelRegistro.jsx) para contestar lo que dijo el
+ * anuncio con las mismas palabras (data/propuesta.js, versionDelAnuncio): una
+ * sola lectura, así las dos dicen lo mismo. null fuera del navegador (el HTML
+ * ya escrito para Google es siempre la versión de siempre). Nunca tira.
+ */
+export function anuncioDeLaVisita() {
+  if (typeof window === 'undefined') return null
+  try {
+    return anuncioDeLaDireccion(window.location.search) || origenParaElRegistro()?.origen_anuncio || null
+  } catch { return null }
+}
+
 /** Ya se registró con este origen: se borra para que una segunda cuenta en el mismo navegador no lo herede. */
 export function olvidarOrigen() {
   try { borrarDelAlmacen(CATALOGO.origen) } catch { /* nada */ }

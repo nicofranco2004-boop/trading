@@ -44,8 +44,10 @@ import VideoRendi from '../components/landing/VideoRendi'
 // El botón de la prueba es el MISMO texto en la home, las landings de SEO, el
 // blog y la guía.
 import { OFERTA, cupoDe } from '../data/prueba'
-// Las garantías de debajo de los botones: las mismas que el registro.
-import { GARANTIAS } from '../data/propuesta'
+// Las garantías de debajo de los botones: las mismas que el registro. Y lo que
+// dice el registro según el anuncio, para el título (ver Hero).
+import { GARANTIAS, versionDelAnuncio } from '../data/propuesta'
+import { anuncioDeLaVisita } from '../utils/origen'
 import { GUIAS_DE_BROKERS } from '../data/guiasDeBrokers'
 import { useAlVerse } from '../hooks/useAlVerse'
 import { trackEvent } from '../utils/analytics'
@@ -108,6 +110,13 @@ const MODULOS_CHIPS = ['Cartera unificada', 'Ganancia en dólares', 'Salud de ca
 
 function Hero() {
   const registro = linkDeRegistroDeLaVisita()
+  // Quien llega de un anuncio con pregunta propia («¿Le ganás al S&P 500?»,
+  // «¿Tu plata le está ganando al dólar?») ve esa misma pregunta, como en el
+  // registro (diciembre 2026: los anuncios traían visitas y ningún registro, y
+  // la portada abría con otra frase). Se lee una vez al montar: la dirección o
+  // el origen guardado (utils/origen.js). Sin anuncio —y en el HTML ya escrito
+  // para Google, donde no hay navegador— la portada es la de siempre.
+  const [delAnuncio] = useState(() => versionDelAnuncio(anuncioDeLaVisita()))
   return (
     <section className="relative overflow-hidden">
       <div className="relative max-w-[1180px] mx-auto px-4 sm:px-6 pt-7 pb-10 lg:py-16 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] gap-10 items-center">
@@ -116,16 +125,27 @@ function Hero() {
               bloque y el espacio al final de una línea no se dibuja), pero sin él
               un robot o un lector de pantalla leía «inversiones,en»: el salto de
               línea del código JSX no deja ningún espacio. */}
-          <h1 className="text-[clamp(38px,5.6vw,68px)] leading-none font-semibold tracking-tighter text-ink-0 mb-6">
-            Todas tus inversiones,{' '}
-            <span className="block headline-sweep">en un solo lugar.</span>
-          </h1>
+          {delAnuncio ? (
+            <h1 className="text-[clamp(38px,5.6vw,68px)] leading-none font-semibold tracking-tighter text-ink-0 text-balance mb-6">
+              {delAnuncio.titulo}
+            </h1>
+          ) : (
+            <h1 className="text-[clamp(38px,5.6vw,68px)] leading-none font-semibold tracking-tighter text-ink-0 mb-6">
+              Todas tus inversiones,{' '}
+              <span className="block headline-sweep">en un solo lugar.</span>
+            </h1>
+          )}
           {/* Las palabras que busca la gente (Cocos, IOL, Schwab, Binance,
-              dólares, cartera) van acá, en el primer párrafo. */}
+              dólares, cartera) van acá, en el primer párrafo. Con anuncio, la
+              bajada del registro para esa pregunta (data/propuesta.js). */}
           <p className="text-[clamp(16px,1.5vw,18px)] text-ink-1 leading-relaxed max-w-[34em] mb-6">
-            Juntá Cocos, IOL, Balanz, Schwab y Binance y mirá cuánto ganás de verdad, en dólares.
-            Revisá la salud de tu cartera, analizá cada activo y compará antes de decidir. Todo lo que
-            hoy hacés con cinco apps y un Excel, en una sola.
+            {delAnuncio ? delAnuncio.bajada : (
+              <>
+                Juntá Cocos, IOL, Balanz, Schwab y Binance y mirá cuánto ganás de verdad, en dólares.
+                Revisá la salud de tu cartera, analizá cada activo y compará antes de decidir. Todo lo que
+                hoy hacés con cinco apps y un Excel, en una sola.
+              </>
+            )}
           </p>
           {/* Registrarse e ingresar, grandes y ANTES de los chips (2026-12-14,
               idea de Nico): desde un anuncio casi todos entran por el celular,

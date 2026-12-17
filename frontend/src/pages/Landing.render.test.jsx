@@ -46,3 +46,13 @@ describe('la home dice los cupos del chat que da el plan', () => {
       'la home dice "coach" acá').toBeNull()
   })
 })
+
+describe('sin anuncio, la portada abre como siempre', () => {
+  // El título cambia según el anuncio que trajo a la persona (Hero, con
+  // data/propuesta.js versionDelAnuncio). Sin navegador —que es como se escribe
+  // el HTML que lee Google— no hay anuncio: tiene que salir el de siempre.
+  it('el título de siempre', () => {
+    expect(texto).toContain('Todas tus inversiones, en un solo lugar.')
+    expect(texto).not.toContain('¿Le ganás al')
+  })
+})

@@ -31,15 +31,9 @@ import { BellRing, CandlestickChart, Check, CircleDollarSign, Sparkles } from 'l
 import RendiLogo from './RendiLogo'
 import { REGISTRO_VENTAJAS, textoDelRegistro } from '../data/propuesta'
 import { OFERTA, PRUEBA_EN_UNA_LINEA } from '../data/prueba'
-import { anuncioDeLaDireccion, origenParaElRegistro } from '../utils/origen'
-
-// El anuncio que trajo a la persona: el de esta dirección y, si no trae uno, el
-// guardado al entrar (pudo pasar antes por la portada). Nunca tira.
-function anuncioDeLaVisita() {
-  try {
-    return anuncioDeLaDireccion(window.location.search) || origenParaElRegistro()?.origen_anuncio || null
-  } catch { return null }
-}
+// El anuncio que trajo a la persona: el de esta dirección o el guardado al
+// entrar. La misma lectura que usa la portada para su título (utils/origen.js).
+import { anuncioDeLaVisita } from '../utils/origen'
 
 const ICONOS = { dolar: CircleDollarSign, velas: CandlestickChart, alerta: BellRing, ia: Sparkles }
 
