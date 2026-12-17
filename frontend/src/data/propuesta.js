@@ -21,7 +21,10 @@ export const GARANTIAS = ['Sin tarjeta', 'Sólo lectura', 'No pedimos las claves
 /** Cuántos se registraron, para quien llega frío y no conoce a nadie que use
  *  Rendi. Medido en la base el 11/12/2026: 1.262 cuentas propias (sin contar
  *  los clientes que cargan los asesores). Es el mismo «+1.200 registrados» de
- *  los anuncios; si se cambia, se cambia en los dos lados. */
+ *  los anuncios; si se cambia, se cambia en los dos lados. Lo dicen el
+ *  registro (pages/Login.jsx) y el bloque del fundador de la portada: hasta el
+ *  16/12/2026 la portada ponía la cuenta en vivo de /api/stats/public («1.261
+ *  inversores») al lado de este «+1.200», y las dos cifras no coincidían. */
 export const REGISTRADOS = '+1.200 inversores ya se registraron'
 
 /** Lo que cuesta después de la prueba, en la misma pantalla del registro: quien

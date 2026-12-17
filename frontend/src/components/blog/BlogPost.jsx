@@ -111,7 +111,8 @@ export default function BlogPost({
           className="inline-flex items-center gap-1.5 bg-data-violet hover:bg-data-violet/90 text-white rounded-sm px-3 py-1.5 text-xs font-medium"
         >
           <Sparkles size={12} strokeWidth={2} />
-          Probar gratis
+          {/* «Registrarse», como la barra de la portada (diciembre 2026). */}
+          Registrarse
         </Link>
       </CabeceraPublica>
 
