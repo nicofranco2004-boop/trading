@@ -13,6 +13,7 @@ import Tour from './Tour'
 import { PASOS } from './pasos'
 import { CATALOGO } from '../../utils/catalogoDelAlmacen'
 import { recienConfigurado } from '../../utils/bienvenidaObligatoria'
+import { ocultoEnElDemo } from '../../utils/demo'
 
 // Nunca en las pantallas que piden la pantalla entera (login, alta de cuenta,
 // la primera lectura). Tampoco en la sección «Gráfico» (/grafico): su capa tapa
@@ -27,6 +28,9 @@ const TAPA_EL_MENU = /^\/grafico\/?$/
 export const dondeVaNovedades = (pathname) => !PANTALLA_ENTERA.test(pathname) && !TAPA_EL_MENU.test(pathname) && !recienConfigurado()
 
 export default function TourNovedades() {
+  // En el demo no: tapa la pantalla entera, «Crear cuenta» incluido, a quien
+  // vino a mirar una cartera de ejemplo (utils/demo.js, ocultoEnElDemo).
+  if (ocultoEnElDemo('tour-novedades')) return null
   return (
     <Tour id="novedades" pasos={PASOS} entrada={CATALOGO.vioNovedades} etiqueta="Novedades"
       cuando={dondeVaNovedades} />

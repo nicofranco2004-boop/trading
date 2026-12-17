@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { isDemoMode } from './demo'
+import { isDemoMode, ocultoEnElDemo } from './demo'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -23,5 +23,25 @@ describe('preguntar si es la demo nunca puede reventar', () => {
     vi.stubGlobal('window', globalThis)
     vi.stubGlobal('localStorage', { getItem: (k) => (k === 'rendi_demo_mode' ? '1' : null) })
     expect(isDemoMode()).toBe(true)
+  })
+})
+
+// El paseo de novedades y «Tu setup en Rendi» son para cuentas de verdad: en el
+// demo tapaban la pantalla (y su «Crear cuenta») a quien vino a mirar.
+describe('ocultoEnElDemo', () => {
+  it('en el demo esconde el paseo de novedades y la lista de primeros pasos', () => {
+    vi.stubGlobal('window', globalThis)
+    vi.stubGlobal('localStorage', { getItem: (k) => (k === 'rendi_demo_mode' ? String(Date.now()) : null) })
+    expect(ocultoEnElDemo('tour-novedades')).toBe(true)
+    expect(ocultoEnElDemo('lista-primeros-pasos')).toBe(true)
+    // Lo que no está en la lista se sigue viendo en el demo.
+    expect(ocultoEnElDemo('otra-cosa')).toBe(false)
+  })
+
+  it('fuera del demo no esconde nada', () => {
+    vi.stubGlobal('window', globalThis)
+    vi.stubGlobal('localStorage', { getItem: () => null })
+    expect(ocultoEnElDemo('tour-novedades')).toBe(false)
+    expect(ocultoEnElDemo('lista-primeros-pasos')).toBe(false)
   })
 })

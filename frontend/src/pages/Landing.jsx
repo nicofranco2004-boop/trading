@@ -52,11 +52,11 @@ import { GUIAS_DE_BROKERS } from '../data/guiasDeBrokers'
 import { useAlVerse } from '../hooks/useAlVerse'
 import { trackEvent } from '../utils/analytics'
 // Los botones de registro llevan los utm_* de la visita (anuncio → portada → registro).
-import { linkDeRegistroDeLaVisita } from '../utils/linkDeRegistro'
+import { linkDeRegistroDeLaVisita, LINK_DEL_DEMO } from '../utils/linkDeRegistro'
 
 // El demo se abre con una carga completa (no con el router): arranca la app
-// con su propio estado de demo.
-const abrirDemo = () => { window.location.href = '/?demo=1' }
+// con su propio estado de demo, en la cartera de ejemplo (LINK_DEL_DEMO).
+const abrirDemo = () => { window.location.href = LINK_DEL_DEMO }
 
 // ─── Piezas chicas ───────────────────────────────────────────────────────────
 

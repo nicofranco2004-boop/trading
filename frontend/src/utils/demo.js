@@ -93,6 +93,25 @@ export function isDemoMode() {
   }
 }
 
+// ─── Lo que el demo NO muestra ─────────────────────────────────────────────
+// Lo que existe para acompañar a una cuenta de verdad en sus primeros días. En
+// el demo estorba a quien vino a mirar (diciembre 2026, revisión de la portada
+// con los anuncios de Meta):
+//   · 'tour-novedades' — el paseo «Novedades · 1 de 7» (components/tour/
+//     TourNovedades.jsx) oscurece la pantalla entera, también la barra del demo
+//     con su «Crear cuenta», justo al entrar.
+//   · 'lista-primeros-pasos' — «Tu setup en Rendi» (components/home/
+//     OnboardingChecklist.jsx): importar TU historial, instalar la app, activar
+//     notificaciones. En el demo no hay historial propio que importar.
+// Una lista y una pregunta, para que la próxima pieza «sólo para cuentas» se
+// sume acá y no con otro `if` suelto en su componente.
+const SOLO_PARA_CUENTAS = new Set(['tour-novedades', 'lista-primeros-pasos'])
+
+/** ¿Esta pieza se esconde porque la pestaña está en el demo? */
+export function ocultoEnElDemo(pieza) {
+  return SOLO_PARA_CUENTAS.has(pieza) && isDemoMode()
+}
+
 // ⚠️ EL MODO DEMO VENCE. Antes la marca quedaba para siempre: quien probó el
 // demo y volvía otro día a rendi.finance no veía la portada ni podía iniciar
 // sesión — veía el demo otra vez, y la única salida era "Crear cuenta"

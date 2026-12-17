@@ -44,6 +44,13 @@ vi.mock('../utils/demo', async (io) => {
     handleDemoRequest: (m, p, b) => (control.colgado && p.startsWith(control.colgado)
       ? new Promise(() => {})
       : orig.handleDemoRequest(m, p, b)),
+    // Desde diciembre 2026 el demo no muestra la lista de primeros pasos (es
+    // para las cuentas de verdad: utils/demo.js, ocultoEnElDemo). Acá la
+    // cuenta del demo hace de cuenta nueva —es la única forma de tener la app
+    // entera sin servidor— y lo que se mide es justamente esa lista: se deja
+    // como la ve una cuenta de verdad. Que en el demo no aparezca lo prueba
+    // pages/delDemoAlRegistro.render.test.jsx.
+    ocultoEnElDemo: () => false,
   }
 })
 // El muñequito animado de Mervall-E dibuja un SVG que el navegador mínimo no tiene; no muestra datos.

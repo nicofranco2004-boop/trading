@@ -419,9 +419,25 @@ function MuroDePlanGate() {
 
 
 function Layout() {
-  const { user, isDemo, bootstrapped } = useAuth()
+  const { user, isDemo, bootstrapped, exitDemo } = useAuth()
   const isMobile = useIsMobile()
   const { pathname } = useLocation()
+
+  // ─── Del demo al login o al registro ───────────────────────────────────
+  // /login sólo existe SIN sesión (abajo): con sesión, el comodín de AppRoutes
+  // manda todo lo desconocido a «/». El usuario del demo cuenta como sesión, así
+  // que quien tenía el demo abierto (dura 12 h) y tocaba un anuncio o un
+  // «Registrarse» que lleva a /login?mode=register caía en el inicio del demo,
+  // sin formulario (diciembre 2026). El «Crear cuenta» de la barra del demo
+  // andaba porque sale del demo ANTES de navegar; un link directo no.
+  // Acá, en el único lugar por donde pasa cualquier llegada a /login (link,
+  // dirección escrita, botón): se sale del demo y la dirección queda como vino
+  // (con su ?mode=register y sus utm_*), que sin sesión dibuja el formulario.
+  const delDemoAlLogin = isDemo && pathname.startsWith('/login')
+  useEffect(() => {
+    if (delDemoAlLogin) exitDemo()
+  }, [delDemoAlLogin, exitDemo])
+  if (delDemoAlLogin) return <PageFallback />
 
   if (!user) {
     return (

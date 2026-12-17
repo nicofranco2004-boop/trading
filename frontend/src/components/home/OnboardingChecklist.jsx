@@ -88,6 +88,7 @@ import { useToast } from '../Toast'
 import { guardar as guardarEnAlmacen, leer as leerDelAlmacen } from '../../utils/almacen'
 import { CATALOGO } from '../../utils/catalogoDelAlmacen'
 import { rutaParaImportar } from '../../utils/navegacion'
+import { ocultoEnElDemo } from '../../utils/demo'
 
 const CHECKLIST_DISMISSED_KEY = 'rendi_checklist_dismissed'
 const OMITIDOS_KEY = 'rendi_checklist_omitidos'
@@ -374,7 +375,9 @@ export default function OnboardingChecklist({ onDecidida, aLaVista = true } = {}
   // queda ningún paso esperando para aparecer (en el celular, el de las
   // notificaciones espera a revisar ESTE teléfono). En la cuenta de un cliente o
   // con la lista cerrada se sabe de entrada: no se muestra.
-  const decidida = !!clientCtx || dismissed || (state.loaded && !items.some((it) => it.oculto))
+  // En el demo no va (utils/demo.js, ocultoEnElDemo): se sabe de entrada.
+  const enElDemo = ocultoEnElDemo('lista-primeros-pasos')
+  const decidida = enElDemo || !!clientCtx || dismissed || (state.loaded && !items.some((it) => it.oculto))
   useEffect(() => {
     if (decidida) onDecidida?.()
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -423,6 +426,8 @@ export default function OnboardingChecklist({ onDecidida, aLaVista = true } = {}
     }
   }
 
+  if (enElDemo) return null       // «importá TU historial» en una cartera de
+                                  // ejemplo: es para las cuentas de verdad
   if (clientCtx) return null      // en la cuenta de un cliente el checklist
                                   // mezclaba estado del asesor (perfil, flags
                                   // de descubrimiento) con datos del cliente
