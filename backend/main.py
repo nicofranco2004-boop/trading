@@ -5508,25 +5508,12 @@ MAX_NOTES = 500
 _EMAIL_RE = __import__('re').compile(r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$')
 
 
-class RegisterIn(BaseModel):
-    email: str = Field(..., max_length=254)
-    password: str = Field(..., min_length=10, max_length=128)
-    name: Optional[str] = Field(None, max_length=MAX_STR)
-
-    @field_validator('email')
-    @classmethod
-    def email_valid(cls, v):
-        v = v.strip().lower()
-        if not _EMAIL_RE.match(v):
-            raise ValueError('Email inválido')
-        return v
-
-    @field_validator('password')
-    @classmethod
-    def password_strength(cls, v):
-        if len(v) < 10:
-            raise ValueError('La contraseña debe tener al menos 10 caracteres')
-        return v
+class _DatosDelAlta(BaseModel):
+    """Lo que acompaña a TODA alta de cuenta, venga por donde venga: el registro
+    con mail y contraseña (`RegisterIn`) y «Continuar con Google»
+    (`GoogleAuthIn`). Una sola clase para que el origen se limpie igual en las
+    dos puertas: si el día de mañana cambia la regla, el informe por anuncio de
+    /admin no puede contar distinto según cómo se registró la persona."""
 
     # De dónde vino (`?d=x-20261019`, `utm_*`, o el sitio o la marca que
     # reconoció el navegador: ver frontend/src/utils/origen.js) y cuándo abrió
@@ -5561,6 +5548,33 @@ class RegisterIn(BaseModel):
     @classmethod
     def origen_anuncio_limpio(cls, v):
         return _normalizar_origen(v)
+
+
+class RegisterIn(_DatosDelAlta):
+    email: str = Field(..., max_length=254)
+    password: str = Field(..., min_length=10, max_length=128)
+    name: Optional[str] = Field(None, max_length=MAX_STR)
+
+    @field_validator('email')
+    @classmethod
+    def email_valid(cls, v):
+        v = v.strip().lower()
+        if not _EMAIL_RE.match(v):
+            raise ValueError('Email inválido')
+        return v
+
+    @field_validator('password')
+    @classmethod
+    def password_strength(cls, v):
+        if len(v) < 10:
+            raise ValueError('La contraseña debe tener al menos 10 caracteres')
+        return v
+
+
+class GoogleAuthIn(_DatosDelAlta):
+    """«Continuar con Google»: el `credential` (JWT) que le dio Google Identity
+    Services al navegador, más lo mismo que el registro (origen y legales)."""
+    credential: str = Field(..., min_length=20, max_length=4096)
 
 
 _ORIGEN_LARGO_MAX = 60
@@ -5892,6 +5906,132 @@ def _anotar_legales_aceptados(conn, uid: int) -> None:
         log.error("No se pudo anotar la aceptación de los legales uid=%s: %s", uid, ex)
 
 
+def _alta_de_cuenta(conn, *, email: str, name: Optional[str], password_hash: str,
+                    mail_verificado: bool, origen, origen_visto, origen_anuncio) -> int:
+    """LA alta de una cuenta en `users`: la usan el registro con contraseña
+    (`register`) y «Continuar con Google» (`auth_google`). Escribe la fila con
+    todo lo que tiene que nacer con ella —`requires_plan` (el paywall de los
+    nuevos), la constancia de los legales, de qué post y de qué anuncio vino
+    (el informe por anuncio de /admin), el dólar inicial y, si es el admin, los
+    datos viejos con user_id=0— y devuelve el id. NO commitea: lo hace quien la
+    llama, así un error de integridad (mail repetido) deshace todo junto.
+
+    Antes vivía adentro de `register`. Se sacó para que una segunda puerta de
+    alta no tuviera que copiarla: una copia es la columna que una de las dos
+    se olvida de escribir el día que se agrega otra.
+
+    `mail_verificado`: Google ya confirmó el mail; el registro con contraseña
+    lo confirma después con el código (salvo el admin)."""
+    is_admin_signup = _is_admin_email(email)
+    # Registro abierto: TODOS quedan aprobados automáticamente (sin
+    # aprobación manual del admin). El único gate que queda para users no
+    # admin es la verificación de email (OTP). El admin además se
+    # auto-verifica el email (acceso interno directo), y quien entra con
+    # Google ya lo trae verificado por Google.
+    approved = 1
+    email_verified = 1 if (is_admin_signup or mail_verificado) else 0
+    # ¿Nace sin plan gratis? Se decide UNA vez, acá, y queda escrito en
+    # la fila: si mañana se apaga PAYWALL_NUEVOS, quien ya entró con la
+    # marca la conserva (no le cambiamos las reglas a mitad de la prueba).
+    # El admin queda siempre afuera.
+    from billing import trial as _trial
+    requires_plan = 0 if is_admin_signup else (1 if _trial.paywall_nuevos() else 0)
+    # Con red por el mismo motivo: una base sin la columna (Postgres
+    # creado antes de esta migración) no puede tumbar un REGISTRO — es
+    # lo último que se puede permitir romper en un cambio cuyo objetivo
+    # es cobrar. Sin la columna, el alta entra como los de antes.
+    try:
+        # El punto de guardado es LO QUE HACE QUE LA RED FUNCIONE. En
+        # Postgres el INSERT que falla deja la transacción abortada, así
+        # que el plan B de abajo reventaba con `InFailedSqlTransaction` —
+        # otro error, que el `except ERR_INTEGRIDAD` del final no
+        # reconoce. Medido 2026-10-29: un email repetido devolvía 500 en
+        # vez del 409 "ese email ya está registrado"
+        # (test_email_verification::…_returns_409_with_code).
+        with _si_falla_se_deshace_solo_esto(conn, "alta_con_requires_plan"):
+            cur = conn.execute(
+                """INSERT INTO users (email, name, password_hash, is_admin, approved,
+                                     email_verified, requires_plan)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (email, name, password_hash, 1 if is_admin_signup else 0, approved,
+                 email_verified, requires_plan),
+            )
+    except Exception as ex:
+        log.error("INSERT con requires_plan falló (%s); alta sin la marca", ex)
+        cur = conn.execute(
+            """INSERT INTO users (email, name, password_hash, is_admin, approved,
+                                 email_verified)
+               VALUES (?,?,?,?,?,?)""",
+            (email, name, password_hash, 1 if is_admin_signup else 0, approved,
+             email_verified),
+        )
+    uid = cur.lastrowid
+    _anotar_legales_aceptados(conn, uid)
+
+    # De qué post vino. Aparte del INSERT y con red, por el mismo motivo
+    # que `requires_plan`: anotar el origen no puede tumbar un registro.
+    if origen:
+        try:
+            # Con punto de guardado: sin él, en Postgres un fallo acá
+            # abortaba la transacción y el `conn.commit()` del final se
+            # volvía un ROLLBACK — el alta entera se perdía y register
+            # contestaba 200 igual. Anotar de dónde vino no puede costar
+            # la cuenta.
+            with _si_falla_se_deshace_solo_esto(conn, "anotar_origen"):
+                conn.execute(
+                    "UPDATE users SET origen=?, origen_visto_at=? WHERE id=?",
+                    (origen, origen_visto, uid),
+                )
+        except Exception as ex:
+            log.error("No se pudo anotar el origen del registro uid=%s: %s", uid, ex)
+
+    # Qué anuncio lo trajo, en su propio punto de guardado: si falla (una
+    # base sin la columna todavía), el origen de arriba queda anotado.
+    from canal_de_origen import anuncio_para_guardar
+    anuncio = anuncio_para_guardar(origen, origen_anuncio)
+    if anuncio:
+        try:
+            with _si_falla_se_deshace_solo_esto(conn, "anotar_anuncio"):
+                conn.execute("UPDATE users SET origen_anuncio=? WHERE id=?", (anuncio, uid))
+        except Exception as ex:
+            log.error("No se pudo anotar el anuncio del registro uid=%s: %s", uid, ex)
+
+    # SOLO el admin hereda los datos legacy con user_id=0 (datos iniciales del owner).
+    # Esto cierra el agujero: si la DB tiene datos huérfanos, solo el dueño los puede absorber.
+    if is_admin_signup:
+        # Su fila de `users` ya está tomada por el INSERT de arriba, en esta
+        # misma transacción: el turno es suyo. Se pide igual, explícito,
+        # para que el censo (test_turno_en_todas_las_puertas) lo vea: esta
+        # función está en su PIDEN_ADENTRO, y por eso las puertas que la
+        # llaman (register, auth_google) no lo piden en su cuerpo.
+        _tomar_turno_de_la_puerta(conn, uid)
+        for table in ['positions', 'monthly_entries', 'operations', 'config']:
+            conn.execute(f"UPDATE {table} SET user_id=? WHERE user_id=0", (uid,))
+        existing_brokers = [
+            r[0] for r in conn.execute(
+                "SELECT DISTINCT broker FROM positions WHERE user_id=?", (uid,)
+            ).fetchall()
+        ]
+        for bname in existing_brokers:
+            bname_lower = bname.lower()
+            # Inferencia: ARS para brokers AR conocidos, USDT para crypto-
+            # native, USD por default para el resto (Schwab, IBKR, etc.).
+            if bname_lower in ARS_BROKER_NAMES:
+                currency = 'ARS'
+            elif bname_lower in CRYPTO_BROKER_NAMES:
+                currency = 'USDT'
+            else:
+                currency = 'USD'
+            conn.execute(
+                "INSERT OR IGNORE INTO brokers (user_id, name, currency) VALUES (?,?,?)",
+                (uid, bname, currency),
+            )
+
+    conn.execute("INSERT OR IGNORE INTO config VALUES ('tc_mep', '1415', ?)", (uid,))
+    conn.execute("INSERT OR IGNORE INTO config VALUES ('tc_blue', '1415', ?)", (uid,))
+    return uid
+
+
 @app.post("/api/auth/register")
 @reintentar_si_trabada
 def register(data: RegisterIn, request: Request, response: Response,
@@ -5905,111 +6045,11 @@ def register(data: RegisterIn, request: Request, response: Response,
 
     with db_abierta() as conn:
         try:
-            h = pwd_ctx.hash(data.password)
-            # Registro abierto: TODOS quedan aprobados automáticamente (sin
-            # aprobación manual del admin). El único gate que queda para users no
-            # admin es la verificación de email (OTP). El admin además se
-            # auto-verifica el email (acceso interno directo).
-            approved = 1
-            email_verified = 1 if is_admin_signup else 0
-            # ¿Nace sin plan gratis? Se decide UNA vez, acá, y queda escrito en
-            # la fila: si mañana se apaga PAYWALL_NUEVOS, quien ya entró con la
-            # marca la conserva (no le cambiamos las reglas a mitad de la prueba).
-            # El admin queda siempre afuera.
-            from billing import trial as _trial
-            requires_plan = 0 if is_admin_signup else (1 if _trial.paywall_nuevos() else 0)
-            # Con red por el mismo motivo: una base sin la columna (Postgres
-            # creado antes de esta migración) no puede tumbar un REGISTRO — es
-            # lo último que se puede permitir romper en un cambio cuyo objetivo
-            # es cobrar. Sin la columna, el alta entra como los de antes.
-            try:
-                # El punto de guardado es LO QUE HACE QUE LA RED FUNCIONE. En
-                # Postgres el INSERT que falla deja la transacción abortada, así
-                # que el plan B de abajo reventaba con `InFailedSqlTransaction` —
-                # otro error, que el `except ERR_INTEGRIDAD` del final no
-                # reconoce. Medido 2026-10-29: un email repetido devolvía 500 en
-                # vez del 409 "ese email ya está registrado"
-                # (test_email_verification::…_returns_409_with_code).
-                with _si_falla_se_deshace_solo_esto(conn, "alta_con_requires_plan"):
-                    cur = conn.execute(
-                        """INSERT INTO users (email, name, password_hash, is_admin, approved,
-                                             email_verified, requires_plan)
-                           VALUES (?,?,?,?,?,?,?)""",
-                        (data.email, data.name, h, 1 if is_admin_signup else 0, approved,
-                         email_verified, requires_plan),
-                    )
-            except Exception as ex:
-                log.error("INSERT con requires_plan falló (%s); alta sin la marca", ex)
-                cur = conn.execute(
-                    """INSERT INTO users (email, name, password_hash, is_admin, approved,
-                                         email_verified)
-                       VALUES (?,?,?,?,?,?)""",
-                    (data.email, data.name, h, 1 if is_admin_signup else 0, approved,
-                     email_verified),
-                )
-            uid = cur.lastrowid
-            _anotar_legales_aceptados(conn, uid)
-
-            # De qué post vino. Aparte del INSERT y con red, por el mismo motivo
-            # que `requires_plan`: anotar el origen no puede tumbar un registro.
-            if data.origen:
-                try:
-                    # Con punto de guardado: sin él, en Postgres un fallo acá
-                    # abortaba la transacción y el `conn.commit()` del final se
-                    # volvía un ROLLBACK — el alta entera se perdía y register
-                    # contestaba 200 igual. Anotar de dónde vino no puede costar
-                    # la cuenta.
-                    with _si_falla_se_deshace_solo_esto(conn, "anotar_origen"):
-                        conn.execute(
-                            "UPDATE users SET origen=?, origen_visto_at=? WHERE id=?",
-                            (data.origen, data.origen_visto, uid),
-                        )
-                except Exception as ex:
-                    log.error("No se pudo anotar el origen del registro uid=%s: %s", uid, ex)
-
-            # Qué anuncio lo trajo, en su propio punto de guardado: si falla (una
-            # base sin la columna todavía), el origen de arriba queda anotado.
-            from canal_de_origen import anuncio_para_guardar
-            anuncio = anuncio_para_guardar(data.origen, data.origen_anuncio)
-            if anuncio:
-                try:
-                    with _si_falla_se_deshace_solo_esto(conn, "anotar_anuncio"):
-                        conn.execute("UPDATE users SET origen_anuncio=? WHERE id=?", (anuncio, uid))
-                except Exception as ex:
-                    log.error("No se pudo anotar el anuncio del registro uid=%s: %s", uid, ex)
-
-            # SOLO el admin hereda los datos legacy con user_id=0 (datos iniciales del owner).
-            # Esto cierra el agujero: si la DB tiene datos huérfanos, solo el dueño los puede absorber.
-            if is_admin_signup:
-                # Su fila de `users` ya está tomada por el INSERT de arriba, en esta
-                # misma transacción: el turno es suyo. Se pide igual, explícito,
-                # para que el censo (test_turno_en_todas_las_puertas) lo vea.
-                _tomar_turno_de_la_puerta(conn, uid)
-                for table in ['positions', 'monthly_entries', 'operations', 'config']:
-                    conn.execute(f"UPDATE {table} SET user_id=? WHERE user_id=0", (uid,))
-                existing_brokers = [
-                    r[0] for r in conn.execute(
-                        "SELECT DISTINCT broker FROM positions WHERE user_id=?", (uid,)
-                    ).fetchall()
-                ]
-                for bname in existing_brokers:
-                    bname_lower = bname.lower()
-                    # Inferencia: ARS para brokers AR conocidos, USDT para crypto-
-                    # native, USD por default para el resto (Schwab, IBKR, etc.).
-                    if bname_lower in ARS_BROKER_NAMES:
-                        currency = 'ARS'
-                    elif bname_lower in CRYPTO_BROKER_NAMES:
-                        currency = 'USDT'
-                    else:
-                        currency = 'USD'
-                    conn.execute(
-                        "INSERT OR IGNORE INTO brokers (user_id, name, currency) VALUES (?,?,?)",
-                        (uid, bname, currency),
-                    )
-
-            conn.execute("INSERT OR IGNORE INTO config VALUES ('tc_mep', '1415', ?)", (uid,))
-            conn.execute("INSERT OR IGNORE INTO config VALUES ('tc_blue', '1415', ?)", (uid,))
-
+            uid = _alta_de_cuenta(
+                conn, email=data.email, name=data.name,
+                password_hash=pwd_ctx.hash(data.password), mail_verificado=False,
+                origen=data.origen, origen_visto=data.origen_visto,
+                origen_anuncio=data.origen_anuncio)
             conn.commit()
 
             # User NO admin → mandamos código de verificación al email registrado.
@@ -6121,6 +6161,88 @@ def logout(request: Request, response: Response):
     return {"ok": True}
 
 
+def _al_verificar_el_mail(conn, uid: int, email_norm: str, name: Optional[str],
+                          request: Request) -> None:
+    """Lo que pasa UNA vez, cuando una cuenta pasa de mail sin verificar a
+    verificado: cuenta como ingreso, arranca la prueba de quien nace sin plan
+    gratis, manda la bienvenida y avisa al equipo de los primeros registros.
+
+    La llaman las dos puertas por las que se verifica un mail: el código de
+    /verify-email (`verify_email`) y «Continuar con Google» (`auth_google`, que
+    trae el mail ya verificado por Google, sea una cuenta nueva o una que se
+    había registrado con contraseña y nunca confirmó). Antes vivía adentro de
+    `verify_email`; una copia en la segunda puerta habría sido la prueba que
+    no arranca o el mail que no sale el día que se cambie una de las dos.
+
+    Quien la llama ya escribió `email_verified=1` y no la llama si la cuenta ya
+    estaba verificada: es la transición, no cada ingreso. Nunca tira."""
+    # Verificar email = login implícito: cuenta como ingreso (igual no
+    # manda alerta porque es el primer login post-signup).
+    _registrar_ingreso(conn, uid, email_norm, name, request)
+    # Quien nace sin plan gratis arranca su prueba ACÁ, sola (la duración
+    # vive en billing/trial.py).
+    # Acá y no en el registro porque entre registrarse y verificar el mail
+    # pueden pasar días, y arrancarla antes le quemaría la prueba sin que
+    # haya podido entrar una sola vez.
+    #
+    # Best-effort a propósito: si esto falla, el usuario igual queda
+    # logueado y en el peor caso ve la pantalla de elegir plan. Lo que NO
+    # puede pasar es que un error del trial le impida entrar a la cuenta
+    # que acaba de verificar.
+    prueba_arrancada = False
+    try:
+        from billing import trial as _trial
+        if _trial._requiere_plan(conn, uid):
+            res = _trial.start(conn, uid)
+            prueba_arrancada = bool(res.get("ok"))
+            if not prueba_arrancada:
+                # No debería pasar: para un requires_plan, eligibility sólo
+                # dice no si ya la usó o si ya está pagando. Queda loggeado
+                # con el motivo porque el efecto es visible (ve el muro).
+                log.warning(
+                    "trial.start no arrancó para uid=%s (requires_plan): %s",
+                    uid, res.get("reason"))
+    except Exception as ex:
+        log.error("Auto-start del trial falló para uid=%s: %s", uid, ex)
+
+    # Registro completado → mail de bienvenida (best-effort, no bloquea el
+    # login). Se manda una sola vez: esta función solo corre en la transición
+    # no-verificado → verificado (si ya estaba verificado, quien llama corta
+    # antes).
+    #
+    # ⚠️ Si la prueba arrancó, el mail de bienvenida YA SALIÓ: lo manda
+    # `trial.start()` en el momento (billing/trial.py, MAIL_STARTED), a
+    # propósito, porque el primer día decide si la prueba se usa o se
+    # quema. Mandar acá el de "bienvenido al plan gratis" además sería
+    # dos mails en el mismo minuto, y uno de los dos mintiendo: ese
+    # usuario no tiene plan gratis.
+    if not prueba_arrancada:
+        try:
+            from billing import emails
+            emails.send_welcome_free(
+                to=email_norm,
+                user_name=name or email_norm.split("@")[0],
+            )
+        except Exception as ex:
+            log.error("Welcome (free) email failed for uid=%s: %s", uid, ex)
+    # Alerta interna al equipo por cada signup real (primeros N usuarios),
+    # para reachout temprano. Best-effort + gated por count — nunca bloquea.
+    try:
+        signup_count = conn.execute(
+            "SELECT COUNT(*) FROM users WHERE email_verified = 1 AND is_admin = 0"
+        ).fetchone()[0]
+        if signup_count <= ADMIN_SIGNUP_ALERT_LIMIT and ADMIN_NOTIFY_EMAIL:
+            from billing import emails
+            emails.send_new_signup_admin(
+                to=ADMIN_NOTIFY_EMAIL,
+                new_user_email=email_norm,
+                new_user_name=name,
+                count=signup_count,
+            )
+    except Exception as ex:
+        log.error("Admin signup alert failed for uid=%s: %s", uid, ex)
+
+
 @app.post("/api/auth/verify-email")
 def verify_email(data: VerifyEmailIn, request: Request, response: Response):
     """Confirma el email del user con un código OTP de 6 dígitos.
@@ -6174,69 +6296,7 @@ def verify_email(data: VerifyEmailIn, request: Request, response: Response):
                     "UPDATE users SET email_verified = 1 WHERE id = ?",
                     (user["id"],),
                 )
-            # Verificar email = login implícito: cuenta como ingreso (igual no
-            # manda alerta porque es el primer login post-signup).
-            _registrar_ingreso(conn, user["id"], email_norm, user["name"], request)
-            # Quien nace sin plan gratis arranca su prueba de 20 días ACÁ, sola.
-            # Acá y no en el registro porque entre registrarse y verificar el mail
-            # pueden pasar días, y arrancarla antes le quemaría la prueba sin que
-            # haya podido entrar una sola vez.
-            #
-            # Best-effort a propósito: si esto falla, el usuario igual queda
-            # logueado y en el peor caso ve la pantalla de elegir plan. Lo que NO
-            # puede pasar es que un error del trial le impida entrar a la cuenta
-            # que acaba de verificar.
-            prueba_arrancada = False
-            try:
-                from billing import trial as _trial
-                if _trial._requiere_plan(conn, user["id"]):
-                    res = _trial.start(conn, user["id"])
-                    prueba_arrancada = bool(res.get("ok"))
-                    if not prueba_arrancada:
-                        # No debería pasar: para un requires_plan, eligibility sólo
-                        # dice no si ya la usó o si ya está pagando. Queda loggeado
-                        # con el motivo porque el efecto es visible (ve el muro).
-                        log.warning(
-                            "trial.start no arrancó para uid=%s (requires_plan): %s",
-                            user["id"], res.get("reason"))
-            except Exception as ex:
-                log.error("Auto-start del trial falló para uid=%s: %s", user["id"], ex)
-
-            # Registro completado → mail de bienvenida (best-effort, no bloquea el
-            # login). Se manda una sola vez: este branch solo corre en la transición
-            # no-verificado → verificado (si ya estaba verificado, cortamos arriba).
-            #
-            # ⚠️ Si la prueba arrancó, el mail de bienvenida YA SALIÓ: lo manda
-            # `trial.start()` en el momento (billing/trial.py, MAIL_STARTED), a
-            # propósito, porque el primer día decide si la prueba se usa o se
-            # quema. Mandar acá el de "bienvenido al plan gratis" además sería
-            # dos mails en el mismo minuto, y uno de los dos mintiendo: ese
-            # usuario no tiene plan gratis.
-            if not prueba_arrancada:
-                try:
-                    from billing import emails
-                    emails.send_welcome_free(
-                        to=email_norm,
-                        user_name=user["name"] or email_norm.split("@")[0],
-                    )
-                except Exception as ex:
-                    log.error("Welcome (free) email failed for uid=%s: %s", user["id"], ex)
-            # Alerta interna al equipo por cada signup real (primeros N usuarios),
-            # para reachout temprano. Best-effort + gated por count — nunca bloquea.
-            try:
-                signup_count = conn.execute(
-                    "SELECT COUNT(*) FROM users WHERE email_verified = 1 AND is_admin = 0"
-                ).fetchone()[0]
-                if signup_count <= ADMIN_SIGNUP_ALERT_LIMIT and ADMIN_NOTIFY_EMAIL:
-                    from billing import emails
-                    emails.send_new_signup_admin(
-                        to=ADMIN_NOTIFY_EMAIL,
-                        new_user_email=email_norm,
-                        new_user_name=user["name"],
-                        count=signup_count,
-                    )
-            except Exception as ex:
-                log.error("Admin signup alert failed for uid=%s: %s", user["id"], ex)
+            _al_verificar_el_mail(conn, user["id"], email_norm, user["name"], request)
             token = create_token(user["id"], user["password_changed_at"])
             set_auth_cookie(response, token)
             return {
@@ -6246,6 +6306,159 @@ def verify_email(data: VerifyEmailIn, request: Request, response: Response):
             }
         except HTTPException:
             raise
+
+
+# ─── «Continuar con Google» ──────────────────────────────────────────────────
+# El botón de Google (pages/Login.jsx) le da al navegador un `credential` (un
+# JWT firmado por Google) y el navegador lo manda acá. google_login.py lo
+# verifica; acá se decide qué cuenta es:
+#   · mail nuevo          → se da de alta con `_alta_de_cuenta`, igual que el
+#                           registro (paywall, legales, origen y anuncio), pero
+#                           ya verificada, y corre `_al_verificar_el_mail` (la
+#                           prueba, la bienvenida): lo mismo que /verify-email.
+#   · cuenta verificada   → entra, como el login con contraseña.
+#   · cuenta SIN verificar → se verifica (Google acaba de probar que el mail es
+#                           de esta persona) y se le CAMBIA la contraseña por una
+#                           que nadie conoce: si quien se registró con ese mail no
+#                           era el dueño, se queda afuera. El dueño puede ponerse
+#                           una con «¿Olvidaste tu contraseña?».
+# Sin `GOOGLE_CLIENT_ID` en el entorno la función está apagada (503) y el
+# botón no aparece (el frontend lo muestra sólo con VITE_GOOGLE_CLIENT_ID).
+
+GOOGLE_NO_DISPONIBLE = "El ingreso con Google no está disponible en este momento."
+GOOGLE_CREDENCIAL_INVALIDA = "No pudimos confirmar tu cuenta de Google. Probá de nuevo."
+
+
+def _google_client_id() -> str:
+    """Leído en cada pedido y no al importar: así se prende o se apaga con la
+    variable de entorno sin tocar código (y los tests la pueden poner)."""
+    return (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
+
+
+def _clave_inutilizable() -> str:
+    """El hash de una contraseña al azar que nadie conoce ni ve: la cuenta que
+    nace (o se toma) con Google no se puede abrir con contraseña hasta que su
+    dueño se ponga una por «¿Olvidaste tu contraseña?» (que manda el link a su
+    mail, el mismo que acaba de probar con Google). `password_hash` no puede ir
+    vacío: un hash vacío o NULL rompería `pwd_ctx.verify` en el login."""
+    return pwd_ctx.hash(secrets.token_urlsafe(32))
+
+
+@app.post("/api/auth/google")
+def auth_google(data: GoogleAuthIn, request: Request, response: Response):
+    client_id = _google_client_id()
+    if not client_id:
+        raise HTTPException(503, GOOGLE_NO_DISPONIBLE)
+    # Mismo cupo que el login por IP: cada pedido puede costar una lectura de
+    # las llaves de Google y una verificación de firma.
+    _check_rate_limit(request, max_calls=10, window_seconds=60, suffix="google_ip")
+
+    import google_login
+    try:
+        cuenta = google_login.verificar_credencial(data.credential, client_id)
+    except google_login.GoogleNoDisponible as ex:
+        log.error("Login con Google: %s", ex)
+        raise HTTPException(503, GOOGLE_NO_DISPONIBLE)
+    except google_login.CredencialInvalida as ex:
+        log.warning("Login con Google rechazado: %s", ex)
+        raise HTTPException(401, GOOGLE_CREDENCIAL_INVALIDA)
+
+    email_norm = cuenta["email"]
+    if len(email_norm) > 254 or not _EMAIL_RE.match(email_norm):
+        raise HTTPException(400, "Ese mail de Google no se puede usar para una cuenta de Rendi.")
+    nombre = (cuenta.get("name") or "")[:MAX_STR] or None
+
+    nuevo = False
+    completo_registro = False
+    with db_abierta() as conn:
+        row = conn.execute(
+            "SELECT id, name, email, is_admin, email_verified FROM users WHERE email=?",
+            (email_norm,),
+        ).fetchone()
+
+        if row is None:
+            # ── Mail nuevo: el alta, con las MISMAS reglas que el registro ──
+            is_admin_signup = _is_admin_email(email_norm)
+            if not ALLOW_REGISTRATION and not is_admin_signup:
+                raise HTTPException(403, "Registro deshabilitado")
+            # El cupo del registro (el mismo balde): abrir cuentas con Google no
+            # puede ser la forma de saltearlo.
+            _check_rate_limit(request, max_calls=5, window_seconds=300, suffix="register")
+            _exigir_legales(data.acepta_terminos)
+            try:
+                uid = _alta_de_cuenta(
+                    conn, email=email_norm, name=nombre,
+                    password_hash=_clave_inutilizable(), mail_verificado=True,
+                    origen=data.origen, origen_visto=data.origen_visto,
+                    origen_anuncio=data.origen_anuncio)
+                conn.commit()
+            except ERR_INTEGRIDAD:
+                # Dos pedidos a la vez con el mismo mail (doble clic): el otro
+                # ya la creó. Que vuelva a tocar el botón y entra.
+                raise HTTPException(409, "Tu cuenta se acaba de crear. Tocá «Continuar con Google» de nuevo.")
+            nuevo = completo_registro = True
+            is_admin = is_admin_signup
+            nombre_cuenta = nombre
+            # Lo que corre /verify-email al verificar: ingreso, prueba, bienvenida.
+            _al_verificar_el_mail(conn, uid, email_norm, nombre, request)
+
+        elif not row["email_verified"]:
+            # ── Se registró con contraseña y nunca confirmó el mail ──
+            # Google acaba de probar que el mail es de esta persona. La
+            # contraseña de esa fila la eligió quien se registró, que puede no
+            # ser el dueño del mail (alguien que se adelantó a registrarlo):
+            # se reemplaza por una que nadie conoce, y se cierran los códigos y
+            # links pendientes. `password_changed_at` también: corta cualquier
+            # sesión que esa fila hubiera tenido.
+            uid = row["id"]
+            with conn:
+                conn.execute(
+                    """UPDATE users SET email_verified=1, password_hash=?,
+                           password_changed_at=datetime('now') WHERE id=?""",
+                    (_clave_inutilizable(), uid),
+                )
+                conn.execute(
+                    """UPDATE email_verification_codes SET used_at=datetime('now')
+                       WHERE user_id=? AND used_at IS NULL""",
+                    (uid,),
+                )
+                conn.execute(
+                    """UPDATE password_reset_tokens SET used_at=datetime('now')
+                       WHERE user_id=? AND used_at IS NULL""",
+                    (uid,),
+                )
+            completo_registro = True
+            is_admin = bool(row["is_admin"])
+            nombre_cuenta = row["name"]
+            _al_verificar_el_mail(conn, uid, email_norm, row["name"], request)
+
+        else:
+            # ── Cuenta verificada: entra, como con la contraseña ──
+            # La contraseña que tenga sigue sirviendo: Google es otra llave de
+            # la misma puerta, no la reemplaza.
+            uid = row["id"]
+            is_admin = bool(row["is_admin"])
+            nombre_cuenta = row["name"]
+            _registrar_ingreso(conn, uid, row["email"], row["name"], request)
+
+        pca_row = conn.execute(
+            "SELECT password_changed_at FROM users WHERE id=?", (uid,)).fetchone()
+    token = create_token(uid, pca_row["password_changed_at"] if pca_row else None)
+    set_auth_cookie(response, token)
+    # La forma del login (y `verified` del /verify-email), más lo que la
+    # pantalla necesita para medir bien:
+    #   · nuevo             → se creó la cuenta recién: Lead + sign_up_submitted;
+    #   · completo_registro → el mail quedó verificado recién (cuenta nueva o
+    #                         una que no había confirmado): CompleteRegistration
+    #                         y a la bienvenida, como después de /verify-email.
+    return {
+        "token": token,
+        "name": nombre_cuenta or email_norm,
+        "is_admin": is_admin,
+        "verified": True,
+        "nuevo": nuevo,
+        "completo_registro": completo_registro,
+    }
 
 
 @app.post("/api/auth/resend-verification")

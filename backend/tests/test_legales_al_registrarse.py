@@ -13,6 +13,9 @@ Las puertas por las que una persona crea su acceso a Rendi son DOS:
 (La tercera escritura en `users`, `advisor_create_client`, crea una cuenta en
 la que nadie puede entrar hasta el claim: la aceptación es del cliente, no del
 asesor, y se pide en el claim.)
+Desde el 17/12/2026 hay una tercera puerta, `/api/auth/google` («Continuar con
+Google»): también exige `acepta_terminos` para abrir una cuenta nueva. Se
+prueba en tests/test_login_con_google.py.
 
 Corre con: cd backend && python3 -m pytest tests/test_legales_al_registrarse.py
 """

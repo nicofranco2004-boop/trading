@@ -60,6 +60,10 @@ PIDEN_ADENTRO = {
                                "antes de barrer sus tablas (se trababa con la reconstrucción)",
     "_borrar_en_chunks": "empezar de cero: una tanda por transacción, cada una con su turno",
     "_aplicar_remap_fci": "migración de FCI al arrancar: una cuenta por transacción, con su turno",
+    # El alta de una cuenta (registro con contraseña y «Continuar con Google»,
+    # 17/12/2026): sólo escribe la plata cuando el que se registra es el admin
+    # (hereda los datos viejos con user_id=0), y ahí pide el turno.
+    "_alta_de_cuenta": "alta del admin: hereda los datos con user_id=0 con su turno",
 }
 
 # Lo que falta, con el motivo. Sólo puede achicarse (ver el docstring del módulo).
